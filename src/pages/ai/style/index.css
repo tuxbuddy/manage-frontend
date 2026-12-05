@@ -1,0 +1,118 @@
+/*
+ * AI 聊天窗作用域变量。
+ */
+.ai-chat-root {
+  --chat-dialog-mask-bg: rgba(0, 0, 0, 0.25);
+  --td-chat-background-color: #fff;
+  --td-chat-header-color: #efeff0;
+  --chat-user-msg-bg: #bdd4fd;
+  --chat-user-msg-color: #333333;
+  --chat-window-header-bg: #f5f6f7;
+  --chat-history-bg: #ededed;
+  --chat-panel-bg: #f5f6f7;
+  --chat-answer-bg: #fff;
+  --chat-history-item-hover: #e5e5e5;
+  --chat-history-item-active: #dadada;
+  --chat-history-text-color: var(--td-text-color-primary);
+  --chat-history-text-secondary: var(--td-text-color-secondary);
+  --history-sidebar-width-pct: 20%;
+  --history-sidebar-min-width: 122px;
+  --history-sidebar-max-width: 248px;
+  --chat-header-height: 48px;
+  --chat-content-padding-x: 24px;
+  --chat-button-icon-padding: 4px;
+  --chat-sender-outer-spacing: 16px;
+  --chat-suggestion-card-bg: var(--chat-history-bg);
+  --chat-suggestion-card-hover-bg: var(--chat-history-item-hover);
+  --chat-suggestion-card-active-bg: var(--chat-history-item-active);
+  --chat-suggestion-category-color: var(--td-text-color-primary);
+  --chat-suggestion-question-color: rgba(0, 0, 0, 0.55);
+  --md-inline-code-bg: rgba(175, 184, 193, 0.2);
+  --md-inline-code-border: rgba(175, 184, 193, 0.3);
+  --md-inline-code-color: #d73a49;
+  --md-code-bg: #f6f8fa;
+  --md-code-border: #e1e4e8;
+  --md-code-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --md-code-header-bg: #ffffff;
+  --md-code-header-color: #24292f;
+  --md-code-header-border: #e1e4e8;
+  --md-code-lang-color: #0969da;
+  --md-copy-color: #57606a;
+  --md-copy-hover-bg: #f3f4f6;
+  --md-copy-hover-color: #24292f;
+  --md-copy-copied-color: #1a7f37;
+  --md-copy-copied-bg: #dafbe1;
+  --md-pre-bg: #f6f8fa;
+  --md-pre-code-color: #24292f;
+  --md-scrollbar-thumb: rgba(0, 0, 0, 0.2);
+  --md-scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
+  --md-scrollbar-track: rgba(0, 0, 0, 0.05);
+  --md-hljs-comment: #6a737d;
+  --md-hljs-keyword: #d73a49;
+  --md-hljs-number: #005cc5;
+  --md-hljs-string: #032f62;
+  --md-hljs-title: #6f42c1;
+  --md-hljs-type: #005cc5;
+  --md-hljs-tag: #22863a;
+  --md-hljs-regexp: #032f62;
+  --md-hljs-symbol: #e36209;
+  --md-hljs-builtin: #005cc5;
+  --md-hljs-meta: #005cc5;
+  --md-hljs-deletion: #ffeef0;
+  --md-hljs-addition: #e6ffed;
+}
+
+.ai-chat-root.is-dark {
+  --chat-dialog-mask-bg: rgba(0, 0, 0, 0.42);
+  --td-chat-background-color: #2c2c2c;
+  --td-chat-header-color: #2c2c2c;
+  --chat-user-msg-bg: #3a3b3b;
+  --chat-user-msg-color: #ffffff;
+  --chat-window-header-bg: #2c2c2c;
+  --chat-history-bg: #3a3b3b;
+  --chat-panel-bg: #2c2c2c;
+  --chat-answer-bg: #24242c;
+  --chat-history-item-hover: var(--td-gray-color-10, #4b4b4b);
+  --chat-history-item-active: var(--td-gray-color-9, #5e5e5e);
+  --chat-history-text-color: rgba(255, 255, 255, 0.9);
+  --chat-history-text-secondary: rgba(255, 255, 255, 0.6);
+  --chat-suggestion-category-color: #ffffff;
+  --chat-suggestion-question-color: rgba(255, 255, 255, 0.6);
+  --md-inline-code-bg: rgba(255, 255, 255, 0.08);
+  --md-inline-code-border: rgba(255, 255, 255, 0.12);
+  --md-inline-code-color: #e06c75;
+  --md-code-bg: #282c34;
+  --md-code-border: transparent;
+  --md-code-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --md-code-header-bg: #21252b;
+  --md-code-header-color: #abb2bf;
+  --md-code-header-border: rgba(255, 255, 255, 0.1);
+  --md-code-lang-color: #61afef;
+  --md-copy-color: #abb2bf;
+  --md-copy-hover-bg: rgba(255, 255, 255, 0.1);
+  --md-copy-hover-color: #ffffff;
+  --md-copy-copied-color: #98c379;
+  --md-copy-copied-bg: rgba(152, 195, 121, 0.15);
+  --md-pre-bg: #282c34;
+  --md-pre-code-color: #abb2bf;
+  --md-scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --md-scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+  --md-scrollbar-track: rgba(0, 0, 0, 0.2);
+  --md-hljs-comment: #5c6370;
+  --md-hljs-keyword: #c678dd;
+  --md-hljs-number: #d19a66;
+  --md-hljs-string: #98c379;
+  --md-hljs-title: #e5c07b;
+  --md-hljs-type: #e5c07b;
+  --md-hljs-tag: #e06c75;
+  --md-hljs-regexp: #56b6c2;
+  --md-hljs-symbol: #56b6c2;
+  --md-hljs-builtin: #56b6c2;
+  --md-hljs-meta: #61aeee;
+  --md-hljs-deletion: rgba(224, 108, 117, 0.2);
+  --md-hljs-addition: rgba(152, 195, 121, 0.2);
+}
+
+.ai-chat-root t-chat-thinking-content {
+  --td-chat-item-think-bg: var(--chat-history-bg);
+}

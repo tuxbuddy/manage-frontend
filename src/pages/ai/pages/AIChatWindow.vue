@@ -1,0 +1,386 @@
+<template>
+  <div class="chat-page">
+    <div class="chat-header">
+      <div class="header-title">
+        <span class="ai-wordmark ai-wordmark--brand header-logo">AI</span>
+        <span class="header-sep" />
+        <span v-if="currentSummary" class="header-title-text">{{ currentSummary }}</span>
+      </div>
+    </div>
+
+    <div v-if="repositoryAnalysis" class="repository-analysis-bar">
+      <div>
+        <strong>仓库任务辅助分析</strong>
+        <span>
+          {{ repositoryAnalysis.context.repository_name }} · {{ repositoryAnalysis.context.error_code || '无错误码' }}
+        </span>
+      </div>
+      <t-space size="small">
+        <t-tag variant="light">{{ repositoryAnalysis.analysis.status }}</t-tag>
+        <t-button
+          v-if="canRetryRepositoryTask"
+          size="small"
+          variant="outline"
+          :loading="repositoryActionLoading"
+          @click="retryRepositoryTask"
+        >
+          由 旧系统 重试
+        </t-button>
+      </t-space>
+    </div>
+
+    <div class="chat-body">
+      <div v-show="!historyCollapsed" class="history-sidebar-wrap">
+        <div class="history-search-wrap">
+          <t-input v-model="historyKeyword" placeholder="搜索历史会话" clearable class="history-search-input">
+            <template #suffix-icon>
+              <t-icon name="search" />
+            </template>
+          </t-input>
+        </div>
+        <History ref="historyRef" :keyword="historyKeyword" @select="onSelectSession" @new-chat="onNewChat" />
+      </div>
+      <div class="chat-right">
+        <div class="chat-content">
+          <div class="main-content-area">
+            <div class="chat-panel">
+              <PanelHeader title="" :border="false">
+                <template #actions>
+                  <t-button theme="default" variant="text" size="small" @click="handleHistory">
+                    <template #icon><TimeIcon /></template>
+                    历史记录
+                  </t-button>
+                  <t-button theme="default" variant="text" size="small" @click="handleNewChat">
+                    <template #icon><ChatAddIcon /></template>
+                    新增会话
+                  </t-button>
+                </template>
+              </PanelHeader>
+              <div class="chat-panel-body">
+                <t-loading inheritColor :loading="sessionLoading" size="small">
+                  <Chat
+                    ref="chatRef"
+                    @session-placeholder="onSessionPlaceholder"
+                    @session-bound="onSessionBound"
+                    @session-finished="onSessionFinished"
+                  />
+                </t-loading>
+              </div>
+            </div>
+            <div v-show="showProgress" class="progress-panel">
+              <Progress />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ChatToastHost />
+  </div>
+</template>
+
+<script lang="ts" setup>
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { MessagePlugin } from 'tdesign-vue-next';
+import {
+  SSE_EVENT_DETAIL_OPENER_KEY,
+  type SseEventDetailOpenOptions,
+  type SseEventDetailFormat,
+  PROGRESS_PANEL_TITLE_KEY,
+  PROGRESS_PANEL_BODY_KEY,
+  PROGRESS_PANEL_FORMAT_KEY,
+} from '@/pages/ai/utils/sseEventDetail';
+import { ChatAddIcon, TimeIcon } from 'tdesign-icons-vue-next';
+import PanelHeader from '@/pages/ai/components/PanelHeader.vue';
+import Chat from './Chat.vue';
+import History from './History.vue';
+import Progress from './Progress.vue';
+import ChatToastHost from '@/pages/ai/components/ChatToastHost.vue';
+import aiApi, { normalizeApiBody } from '@/service/ai';
+import { repositoryApi } from '@/service';
+import { RepositoryTaskStatus } from '@/pages/repository/types';
+
+const route = useRoute();
+const router = useRouter();
+const repositoryAnalysis = ref<any>(null);
+const repositoryActionLoading = ref(false);
+let repositoryActionPoller: number | undefined;
+
+const canRetryRepositoryTask = computed(() => {
+  const status = repositoryAnalysis.value?.context?.task_status;
+  return status === 'FAILED' || status === 'PARTIAL_SUCCESS';
+});
+
+/** 从会话详情多种响应结构里取 summary */
+function extractSessionSummary(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const o = data as Record<string, unknown>;
+  if (typeof o.summary === 'string' && o.summary.trim()) return o.summary.trim();
+  const session = o.session;
+  if (session && typeof session === 'object') {
+    const s = (session as Record<string, unknown>).summary;
+    if (typeof s === 'string' && s.trim()) return s.trim();
+  }
+  const nested = o.data;
+  if (nested && typeof nested === 'object') {
+    const d = nested as Record<string, unknown>;
+    if (typeof d.summary === 'string' && d.summary.trim()) return d.summary.trim();
+  }
+  return '';
+}
+
+const chatRef = ref<InstanceType<typeof Chat> | null>(null);
+const historyRef = ref<InstanceType<typeof History> | null>(null);
+const sessionLoading = ref(false);
+const currentSummary = ref('');
+/** 历史会话搜索关键词 */
+const historyKeyword = ref('');
+
+const handleNewChat = () => {
+  closeSidePanel();
+  historyRef.value?.clearSelection();
+  chatRef.value?.doNewChat?.();
+  currentSummary.value = '';
+};
+
+const onNewChat = () => {
+  closeSidePanel();
+  chatRef.value?.doNewChat?.();
+  currentSummary.value = '';
+};
+
+const onSelectSession = async (id: string, summaryFromList?: string) => {
+  closeSidePanel();
+  if (id.startsWith('pending-')) {
+    currentSummary.value = '新会话';
+    return;
+  }
+  const listTitle = typeof summaryFromList === 'string' ? summaryFromList.trim() : '';
+  sessionLoading.value = true;
+  try {
+    const raw = await aiApi.getSession(id);
+    const data = normalizeApiBody<Record<string, unknown>>(raw);
+    chatRef.value?.loadSession?.(id, data);
+    const fromApi = extractSessionSummary(data);
+    // 详情优先；无则使用历史列表中的 summary（很多接口列表有、详情无）
+    currentSummary.value = fromApi || listTitle || '';
+  } catch (e) {
+    console.error(e);
+    currentSummary.value = listTitle || '';
+  } finally {
+    sessionLoading.value = false;
+  }
+};
+
+function onSessionPlaceholder(payload: { clientKey: string }) {
+  closeSidePanel();
+  historyRef.value?.addPlaceholderSession?.(payload.clientKey);
+  currentSummary.value = '新会话';
+}
+
+function onSessionBound(payload: { clientKey: string; sessionId: string }) {
+  historyRef.value?.bindPlaceholderToRealId?.(payload.clientKey, payload.sessionId);
+}
+
+function parseSummaryFromResponse(json: unknown): string {
+  if (!json || typeof json !== 'object') return '';
+  const j = json as Record<string, unknown>;
+  if (j.code === 0 && j.data && typeof j.data === 'object') {
+    const d = j.data as Record<string, unknown>;
+    if (typeof d.summary === 'string') return d.summary;
+  }
+  if (typeof j.summary === 'string') return j.summary;
+  return '';
+}
+
+async function onSessionFinished(payload: { sessionId: string }) {
+  const sid = payload.sessionId;
+  if (!sid || sid.startsWith('pending-')) return;
+  try {
+    const json = await aiApi.getSessionSummary(sid);
+    const summary = parseSummaryFromResponse(json);
+    if (!summary) return;
+    historyRef.value?.updateSessionSummary?.(sid, summary);
+    if (historyRef.value?.getCurrentSessionId?.() === sid) {
+      currentSummary.value = summary;
+    }
+  } catch (e) {
+    console.warn('fetch session summary failed', e);
+  }
+}
+
+/** loadRepositoryAnalysis：加载仓库分析上下文，并按会话是否存在恢复或启动分析。 */
+async function loadRepositoryAnalysis() {
+  const analysisId = String(route.query.repository_analysis_id || '').trim();
+  if (!analysisId) return;
+  try {
+    const response: any = await repositoryApi.describeRepositoryAIAnalysis({ analysis_id: analysisId });
+    if (!response?.analysis?.session_id || !response?.instruction) throw new Error('analysis response is incomplete');
+    repositoryAnalysis.value = response;
+    currentSummary.value = `仓库任务 ${response.context?.error_code || response.context?.task_type || ''}`.trim();
+    if (route.query.repository_analysis_start === '1') {
+      const query = { ...route.query };
+      delete query.repository_analysis_start;
+      await router.replace({ path: route.path, query });
+      await chatRef.value?.startPreparedAnalysis?.(response.analysis.session_id, response.instruction);
+      return;
+    }
+    try {
+      const raw = await aiApi.getSession(response.analysis.session_id);
+      const session = normalizeApiBody<Record<string, unknown>>(raw);
+      await chatRef.value?.loadPreparedAnalysis?.(response.analysis.session_id, response.instruction, session);
+    } catch {
+      // 首次 AI 请求发出前，预生成会话尚不存在。
+      await chatRef.value?.startPreparedAnalysis?.(response.analysis.session_id, response.instruction);
+    }
+  } catch (error: any) {
+    MessagePlugin.error(error?.msg || '加载仓库任务分析失败');
+  }
+}
+
+/** retryRepositoryTask：显式创建仓库重试任务并跟踪其执行反馈。 */
+async function retryRepositoryTask() {
+  const sourceTaskId = repositoryAnalysis.value?.analysis?.task_id;
+  const sessionId = repositoryAnalysis.value?.analysis?.session_id;
+  if (!sourceTaskId || !sessionId) return;
+  repositoryActionLoading.value = true;
+  try {
+    const response: any = await repositoryApi.retryRepositoryTask({ task_id: sourceTaskId });
+    const task = response?.task;
+    if (!task?.id) throw new Error('retry response is incomplete');
+    await appendRepositoryFeedback(task.id, 'TASK_CREATED');
+    MessagePlugin.success(`旧系统 重试任务已创建：${task.id}`);
+    trackRepositoryAction(task.id);
+  } catch (error: any) {
+    MessagePlugin.error(error?.msg || '创建重试任务失败');
+  } finally {
+    repositoryActionLoading.value = false;
+  }
+}
+
+/** appendRepositoryFeedback：将用户确认的执行结果关联到分析会话。 */
+async function appendRepositoryFeedback(actionTaskId: string, actionResult: string) {
+  const sessionId = repositoryAnalysis.value?.analysis?.session_id;
+  if (!sessionId) return;
+  const response: any = await repositoryApi.appendRepositoryAIFeedback({
+    session_id: sessionId,
+    action_task_id: actionTaskId,
+    action_result: actionResult,
+  });
+  if (response?.analysis) repositoryAnalysis.value.analysis = response.analysis;
+}
+
+/** trackRepositoryAction：轮询用户创建的任务，并在终态回传反馈。 */
+function trackRepositoryAction(taskId: string) {
+  if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
+  repositoryActionPoller = window.setInterval(async () => {
+    try {
+      const response: any = await repositoryApi.describeRepositoryTask({ task_id: taskId });
+      const status = response?.task?.status;
+      if (![RepositoryTaskStatus.Success, RepositoryTaskStatus.Failed, RepositoryTaskStatus.Canceled,
+        RepositoryTaskStatus.PartialSuccess].includes(status)) return;
+      if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
+      repositoryActionPoller = undefined;
+      const result = RepositoryTaskStatus[status as RepositoryTaskStatus]?.toUpperCase() || 'UNKNOWN';
+      await appendRepositoryFeedback(taskId, result);
+    } catch {
+      // 继续轮询；管理面的短暂错误不得改变仓库任务。
+    }
+  }, 5000);
+}
+
+onMounted(loadRepositoryAnalysis);
+onBeforeUnmount(() => {
+  if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
+});
+
+/** 历史侧栏展开/收起 */
+const historyCollapsed = ref(true);
+const handleHistory = () => {
+  historyCollapsed.value = !historyCollapsed.value;
+};
+
+/** 进展面板（工具卡片 SSE_EVENT_DETAIL 触发打开） */
+const showProgress = ref(false);
+const progressPanelTitle = ref('');
+const progressPanelBody = ref('');
+const progressPanelFormat = ref<SseEventDetailFormat>('plaintext');
+
+const openProgress = () => {
+  showProgress.value = true;
+};
+
+function openProgressWithDetail(opts: SseEventDetailOpenOptions) {
+  progressPanelTitle.value = opts.title;
+  progressPanelBody.value = opts.content;
+  progressPanelFormat.value = opts.format ?? 'plaintext';
+  openProgress();
+}
+
+/**
+ * 关闭进展侧栏。原浮窗版本还会同步调整窗口宽度并平移 position，
+ * 现在路由页里 main + progress 用 flex 比例分配宽度，关掉即可，无需算尺寸。
+ */
+function closeSidePanel() {
+  showProgress.value = false;
+  progressPanelTitle.value = '';
+  progressPanelBody.value = '';
+  progressPanelFormat.value = 'plaintext';
+}
+
+provide('openProgress', openProgress);
+provide('backToChat', closeSidePanel);
+provide(PROGRESS_PANEL_TITLE_KEY, progressPanelTitle);
+provide(PROGRESS_PANEL_BODY_KEY, progressPanelBody);
+provide(PROGRESS_PANEL_FORMAT_KEY, progressPanelFormat);
+provide(SSE_EVENT_DETAIL_OPENER_KEY, openProgressWithDetail);
+</script>
+
+<style lang="less" scoped>
+@import '../style/common.less';
+
+/**
+ * 聊天窗卡片化：白底 + 细边 + 圆角 + 轻阴影，跟主框架灰底背景区隔；
+ * overflow:hidden 让内部 chat-header 顶部圆角自动继承。
+ * 高度策略：flex:1 + min-height:0 让卡片在 .ai-route 弹性容器里精确填满。
+ */
+.chat-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--td-bg-color-container, #fff);
+  border: 1px solid var(--td-border-level-2-color, #dcdcdc);
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+.repository-analysis-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-secondarycontainer);
+
+  > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  span {
+    color: var(--td-text-color-secondary);
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 720px) {
+  .repository-analysis-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+</style>

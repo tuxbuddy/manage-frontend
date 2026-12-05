@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "es2020",
+    "types": ["node", "vitest/globals"]
+  },
+  "include": [
+    "src/pages/repository/**/*.ts",
+    "src/pages/repository/**/*.vue",
+    "src/service/repository.ts"
+  ]
+}

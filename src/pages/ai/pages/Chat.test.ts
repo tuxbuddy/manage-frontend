@@ -1,0 +1,141 @@
+import { defineComponent } from 'vue';
+import { flushPromises, shallowMount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import Chat from './Chat.vue';
+
+const { cancelChatMock } = vi.hoisted(() => ({
+  cancelChatMock: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('vue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue')>()),
+  onMounted: vi.fn(),
+}));
+
+vi.mock('@/service/ai', () => ({
+  default: { cancelChat: cancelChatMock },
+  AI_CHAT_STREAM_URL: '/api/v2/ai/chat',
+  buildAiAuthHeaders: () => ({}),
+}));
+
+vi.mock('@/pages/ai/utils/ChatToast', () => ({
+  ChatToast: {
+    error: vi.fn(),
+    warning: vi.fn(),
+  },
+}));
+
+vi.mock('@/pages/ai/components/ChatAssistantChunkSegments.vue', () => ({
+  default: { template: '<div />' },
+}));
+
+const TChatSenderStub = defineComponent({
+  name: 'TChatSender',
+  emits: ['send', 'stop'],
+  template: '<div />',
+});
+
+describe('AI chat stream cleanup', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('aborts all active SSE requests and releases their readers when unmounted', async () => {
+    const createPendingReader = () => {
+      let resolveRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+      const pendingRead = new Promise<ReadableStreamReadResult<Uint8Array>>((resolve) => {
+        resolveRead = resolve;
+      });
+      return {
+        cancel: vi.fn().mockImplementation(async () => {
+          resolveRead({ done: true, value: undefined });
+        }),
+        read: vi.fn(() => pendingRead),
+      };
+    };
+    const readers = [createPendingReader(), createPendingReader()];
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, body: { getReader: () => readers[0] } })
+      .mockResolvedValueOnce({ ok: true, body: { getReader: () => readers[1] } });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = shallowMount(Chat, {
+      global: {
+        stubs: {
+          TButton: true,
+          TChatList: { template: '<div><slot name="footer" /></div>' },
+          TChatSender: TChatSenderStub,
+          TOption: true,
+          TSelect: true,
+        },
+      },
+    });
+
+    const chat = wrapper.vm as unknown as { loadSession: (id: string, data: unknown) => void };
+    chat.loadSession('session-1', {});
+    wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'first');
+    await flushPromises();
+    chat.loadSession('session-2', {});
+    wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'second');
+    await flushPromises();
+
+    const signals = fetchMock.mock.calls.map((call) => call[1].signal as AbortSignal);
+    expect(readers[0].read).toHaveBeenCalledOnce();
+    expect(readers[1].read).toHaveBeenCalledOnce();
+    expect(signals.every((signal) => !signal.aborted)).toBe(true);
+
+    wrapper.unmount();
+    await flushPromises();
+
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(readers[0].cancel).toHaveBeenCalledOnce();
+    expect(readers[1].cancel).toHaveBeenCalledOnce();
+    expect(wrapper.emitted('session-finished')).toBeUndefined();
+  });
+
+  it('stops only the stream that belongs to the visible session', async () => {
+    const createPendingReader = () => ({
+      cancel: vi.fn().mockResolvedValue(undefined),
+      read: vi.fn(() => new Promise<ReadableStreamReadResult<Uint8Array>>(() => {})),
+    });
+    const readers = [createPendingReader(), createPendingReader()];
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, body: { getReader: () => readers[0] } })
+      .mockResolvedValueOnce({ ok: true, body: { getReader: () => readers[1] } });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = shallowMount(Chat, {
+      global: {
+        stubs: {
+          TButton: true,
+          TChatList: { template: '<div><slot name="footer" /></div>' },
+          TChatSender: TChatSenderStub,
+          TOption: true,
+          TSelect: true,
+        },
+      },
+    });
+    const chat = wrapper.vm as unknown as { loadSession: (id: string, data: unknown) => void };
+
+    chat.loadSession('session-1', {});
+    wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'first');
+    await flushPromises();
+    chat.loadSession('session-2', {});
+    wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'second');
+    await flushPromises();
+
+    chat.loadSession('session-1', {});
+    wrapper.findComponent(TChatSenderStub).vm.$emit('stop');
+    await flushPromises();
+
+    const signals = fetchMock.mock.calls.map((call) => call[1].signal as AbortSignal);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    expect(cancelChatMock).toHaveBeenCalledWith({ session_id: 'session-1' });
+
+    wrapper.unmount();
+  });
+});

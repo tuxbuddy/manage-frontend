@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env*
+**/.env*
+*.pem
+**/*.pem
+*.key
+**/*.key
+node_modules
+dist
+dist-ssr
+.stylelintcache
+.history
+*.local
+*.log
+coverage

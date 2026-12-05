@@ -1,0 +1,2184 @@
+<template>
+  <div class="chat-list-with-scroll-btn">
+    <!-- 欢迎区：仅新会话（用户还未发送消息）时居中展示，发送后自动消失 -->
+    <div v-if="showWelcome" class="welcome-overlay">
+      <div class="welcome-content">
+        <p class="welcome-text">{{ WELCOME_ASSISTANT_TEXT }}</p>
+        <div v-if="cachedSuggestions.length" class="welcome-suggestions">
+          <div
+            v-for="(sug, idx) in cachedSuggestions"
+            :key="idx"
+            class="suggestion-item"
+            role="button"
+            tabindex="0"
+            @click="handleSuggestionClick(sug)"
+          >
+            <div class="suggestion-item__body">
+              <span v-if="sug.category" class="suggestion-item__category">{{ sug.category }}</span>
+              <span :class="['suggestion-item__question', !sug.category && 'suggestion-item__question--solo']">{{ sug.prompt }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <t-chat-list
+      ref="chatRef"
+      :clear-history="false"
+      :data="displayChatList"
+      :text-loading="loading"
+      animation="gradient"
+      :show-scroll-button="false"
+      @scroll="handleChatScroll"
+    >
+      <template #content="{ item, index }">
+        <div v-if="String(item.role || '').toLowerCase() === 'cancel'" class="chat-cancel-plain">
+          {{ getCancelDisplayText(item) }}
+        </div>
+        <template v-else>
+          <template v-for="(chunk, chunkIdx) in getMessageRenderChunks(item)" :key="chunkIdx">
+            <!-- turn_start：一轮次整体可折叠，内含时间轴子片段 -->
+            <div v-if="chunk.kind === 'turn'" class="turn-timeline-block">
+              <div
+                class="turn-timeline-block__header"
+                role="button"
+                tabindex="0"
+                :aria-expanded="chunk.expanded"
+                @click="toggleTurnExpanded(index, chunk.metaContentIndex)"
+                @keydown.enter.prevent="toggleTurnExpanded(index, chunk.metaContentIndex)"
+                @keydown.space.prevent="toggleTurnExpanded(index, chunk.metaContentIndex)"
+              >
+                <span class="ai-wordmark ai-wordmark--brand turn-timeline-block__logo">AI</span>
+                <span class="turn-timeline-block__title"
+                  >第 {{ chunk.turn }} 轮次<template v-if="chunk.turnAgentLabel"
+                    >&nbsp;- {{ chunk.turnAgentLabel }}</template
+                  ></span
+                >
+                <ChevronUpIcon v-if="chunk.expanded" class="turn-timeline-block__chev" aria-hidden="true" />
+                <ChevronDownIcon v-else class="turn-timeline-block__chev" aria-hidden="true" />
+              </div>
+              <div v-show="chunk.expanded" class="turn-timeline-block__body">
+                <ChatAssistantChunkSegments
+                  :chunks="chunk.innerChunks"
+                  :message-index="index"
+                  :message-role="item.role"
+                  :get-event-status="getEventStatus"
+                  :format-file-size="formatFileSize"
+                  @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, index, ci)"
+                  @toggle-sse-expand="toggleSseExpanded"
+                  @suggestion-click="handleSuggestionClick"
+                  @user-confirm-select="handleUserConfirmSelect"
+                  @retry="handleRetry"
+                />
+              </div>
+            </div>
+
+            <ChatAssistantChunkSegments
+              v-else
+              :chunks="[chunk]"
+              :message-index="index"
+              :message-role="item.role"
+              :get-event-status="getEventStatus"
+              :format-file-size="formatFileSize"
+              @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, index, ci)"
+              @toggle-sse-expand="toggleSseExpanded"
+              @suggestion-click="handleSuggestionClick"
+              @user-confirm-select="handleUserConfirmSelect"
+              @retry="handleRetry"
+            />
+          </template>
+          <div
+            v-if="item.role === 'assistant' && getCancelTailText(item)"
+            class="chat-cancel-plain chat-cancel-plain--merged"
+          >
+            {{ getCancelTailText(item) }}
+          </div>
+        </template>
+      </template>
+      <template #footer>
+        <t-chat-sender
+          v-model="query"
+          :loading="isCurrentSessionStreaming"
+          :stop-disabled="false"
+          :textarea-props="{
+            placeholder: '请输入消息...',
+          }"
+          @focus="suggestionJustFilled = false"
+          @send="inputEnter"
+          @stop="onStop"
+        >
+          <template #footer-prefix>
+            <div class="chat-sender-prefix">
+              <!-- 模型选择 -->
+              <t-select
+                v-model="selectedModel"
+                class="chat-sender-select"
+                borderless
+                auto-width
+                size="small"
+                placeholder="模型"
+                :popup-props="{ overlayClassName: 'agent-select-dropdown' }"
+              >
+                <template #prefixIcon>
+                  <!-- 原为 RobotIcon(0.4.x+)，回退 0.3.4 用 ChatIcon 替代 -->
+                  <ChatIcon class="sender-select__icon" />
+                </template>
+                <t-option v-for="m in modelOptions" :key="m.value" :value="m.value" :label="m.label">
+                  <div class="agent-option">
+                    <span class="agent-option__label">{{ m.label }}</span>
+                    <p class="agent-option__desc">{{ m.description }}</p>
+                  </div>
+                </t-option>
+              </t-select>
+            </div>
+          </template>
+        </t-chat-sender>
+      </template>
+    </t-chat-list>
+    <t-button
+      v-show="showScrollToBottomBtn"
+      variant="text"
+      class="t-chat__to-bottom chat-scroll-to-bottom-floating"
+      aria-label="回到底部"
+      @click="onScrollToBottomClick"
+    >
+      <div class="t-chat__to-bottom-inner">
+        <ArrowDownIcon />
+      </div>
+    </t-button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, inject } from 'vue';
+import { ChevronDownIcon, ChevronUpIcon, ChatIcon, ArrowDownIcon } from 'tdesign-icons-vue-next';
+
+import { ChatToast } from '@/pages/ai/utils/ChatToast';
+import ChatAssistantChunkSegments from '@/pages/ai/components/ChatAssistantChunkSegments.vue';
+import TChatList from '@/pages/ai/components/AiChatList.vue';
+import TChatSender from '@/pages/ai/components/AiChatSender.vue';
+import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
+import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
+import '@/pages/ai/style/highlight.css';
+import aiApi, { AI_CHAT_STREAM_URL, buildAiAuthHeaders } from '@/service/ai';
+import { AiHttpError, formatAiChatError } from '@/pages/ai/utils/aiErrors';
+const emit = defineEmits<{
+  'session-placeholder': [{ clientKey: string }];
+  'session-bound': [{ clientKey: string; sessionId: string }];
+  'session-finished': [{ sessionId: string }];
+  'session-failed': [{ sessionId: string; message: string }];
+}>();
+
+function newPendingClientKey(): string {
+  try {
+    return `pending-${crypto.randomUUID()}`;
+  } catch {
+    return `pending-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  }
+}
+
+interface ActiveStreamHandle {
+  key: string;
+  controller: AbortController;
+  reader: ReadableStreamDefaultReader<Uint8Array> | null;
+}
+const activeStreamHandles = new Set<ActiveStreamHandle>();
+let isUnmounted = false;
+const loading = ref(false);
+/**
+ * 正在流式生成中的会话标识（真实 session_id 或 pending-* 占位）。
+ * 用于会话维度控制发送区 loading/stop，避免后台未结束的流阻塞新对话发送。
+ */
+const streamingSessionKeys = ref(new Set<string>());
+
+function addStreamingSessionKey(key: string) {
+  const k = String(key || '').trim();
+  if (!k) return;
+  const next = new Set(streamingSessionKeys.value);
+  next.add(k);
+  streamingSessionKeys.value = next;
+}
+
+function removeStreamingSessionKey(key: string) {
+  const k = String(key || '').trim();
+  if (!k) return;
+  if (!streamingSessionKeys.value.has(k)) return;
+  const next = new Set(streamingSessionKeys.value);
+  next.delete(k);
+  streamingSessionKeys.value = next;
+}
+
+function migrateStreamingSessionKey(from: string, to: string) {
+  const a = String(from || '').trim();
+  const b = String(to || '').trim();
+  if (!a || !b || a === b) return;
+  if (!streamingSessionKeys.value.has(a)) return;
+  const next = new Set(streamingSessionKeys.value);
+  next.delete(a);
+  next.add(b);
+  streamingSessionKeys.value = next;
+}
+
+/** 当前界面会话是否在流式输出中（仅决定输入区停止按钮，与后台其他会话无关） */
+const isCurrentSessionStreaming = computed(() => {
+  const sid = typeof sessionId.value === 'string' && sessionId.value.trim() ? sessionId.value.trim() : '';
+  const pk = pendingHistoryClientKey.value?.trim() || '';
+  if (sid && streamingSessionKeys.value.has(sid)) return true;
+  if (pk && streamingSessionKeys.value.has(pk)) return true;
+  return false;
+});
+
+/** 停止时立刻去掉当前可见会话的流式标记（abort 后 handleData finally 会再清一次，重复安全） */
+function clearStreamingKeysForCurrentView() {
+  const next = new Set(streamingSessionKeys.value);
+  const sid = typeof sessionId.value === 'string' && sessionId.value.trim() ? sessionId.value.trim() : '';
+  const pk = pendingHistoryClientKey.value?.trim() || '';
+  if (sid) next.delete(sid);
+  if (pk) next.delete(pk);
+  streamingSessionKeys.value = next;
+}
+const query = ref('');
+/** 点击 suggestion 后为 true，用于阻止紧接着的回车触发发送 */
+const suggestionJustFilled = ref(false);
+const chatRef = ref<any>(null);
+
+/**
+ * 触底容差（px）：亚像素、dpr、padding、浏览器取整会导致 maxScroll - scrollTop 在 0～20+ 间波动，
+ * 过小会误显「回到底部」；点击后用 scrollTop=极大值 + rAF 再校验。
+ */
+const SCROLL_BOTTOM_THRESHOLD_PX = 32;
+const showScrollToBottomBtn = ref(false);
+let chatListResizeObserver: ResizeObserver | null = null;
+/** 滚动回调 rAF 合并，避免一帧内多次读布局导致闪烁 */
+let scrollVisibilityRaf = 0;
+
+function getChatListScrollEl(): HTMLElement | null {
+  const root = chatRef.value?.$el as HTMLElement | undefined;
+  if (!root) return null;
+  return root.querySelector('.t-chat__list') as HTMLElement | null;
+}
+
+/** 列表是否已在底部（或无可滚动空间） */
+function isListScrolledToBottom(el: HTMLElement): boolean {
+  const { scrollTop, scrollHeight, clientHeight } = el;
+  const maxScroll = scrollHeight - clientHeight;
+  if (maxScroll <= SCROLL_BOTTOM_THRESHOLD_PX) {
+    return true;
+  }
+  // 双向等价：距底部剩余可滚距离 <= 阈值即视为触底
+  const gap = maxScroll - scrollTop;
+  return gap <= SCROLL_BOTTOM_THRESHOLD_PX;
+}
+
+function updateScrollToBottomVisibility() {
+  const el = getChatListScrollEl();
+  if (!el) {
+    showScrollToBottomBtn.value = false;
+    return;
+  }
+  showScrollToBottomBtn.value = !isListScrolledToBottom(el);
+}
+
+/** 原生强制滚到底（不依赖 smooth，避免结束残留 gap） */
+function forceScrollListToBottomNative() {
+  const el = getChatListScrollEl();
+  if (!el) return;
+  el.scrollTop = 9e9;
+}
+
+function scheduleScrollVisibilityUpdate() {
+  if (scrollVisibilityRaf) return;
+  scrollVisibilityRaf = requestAnimationFrame(() => {
+    scrollVisibilityRaf = 0;
+    updateScrollToBottomVisibility();
+  });
+}
+
+/** 布局稳定后再读一次（图片/流式 Markdown 撑高） */
+function syncScrollButtonAfterLayout() {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      updateScrollToBottomVisibility();
+    });
+  });
+}
+
+function bindChatListResizeObserver() {
+  chatListResizeObserver?.disconnect();
+  const list = getChatListScrollEl();
+  if (!list) return;
+  chatListResizeObserver = new ResizeObserver(() => {
+    scheduleScrollVisibilityUpdate();
+  });
+  chatListResizeObserver.observe(list);
+  const inner = list.firstElementChild;
+  if (inner) {
+    chatListResizeObserver.observe(inner);
+  }
+}
+
+const isChecked = ref(true);
+
+interface ModelCategoryItem {
+  id: string;
+  name: string;
+  description?: string;
+  deep_think?: boolean;
+  provider?: string;
+}
+
+/** 模型分类下拉：value 为 category id，请求里用 enable_external_model */
+const modelOptions = ref<
+  Array<{
+    value: string;
+    label: string;
+    description: string;
+    deep_think: boolean;
+  }>
+>([]);
+const selectedModel = ref('');
+
+/** fetchModels：加载当前可用模型列表。 */
+async function fetchModels() {
+  try {
+    const json = (await aiApi.getModels()) as Record<string, unknown>;
+    // 兼容两种 envelope：{data: {models: []}} 与 {models: []}
+    const models: ModelCategoryItem[] =
+      (json?.data as { models?: ModelCategoryItem[] } | undefined)?.models ??
+      (json?.models as ModelCategoryItem[] | undefined) ??
+      [];
+    if (!Array.isArray(models) || models.length === 0) {
+      return;
+    }
+    modelOptions.value = models.map((m) => ({
+      value: m.id,
+      label: m.name || m.id,
+      description: m.description || '',
+      deep_think: Boolean(m.deep_think),
+    }));
+    selectedModel.value = models[0].id;
+  } catch (e) {
+    console.warn('fetch models error', e);
+  }
+}
+
+/** 建议问题：category 与 question 分行展示，点击填入 prompt */
+interface SuggestionItem {
+  category: string;
+  prompt: string;
+}
+
+interface ApiSuggestedQuestion {
+  question?: string;
+  category?: string;
+}
+
+const WELCOME_ASSISTANT_TEXT =
+  '欢迎使用 AI 智能助手，我可以回答包括但不局限于 OpenCloudOS 相关的内容，请问有什么可以帮您？';
+
+const cachedSuggestions = ref<SuggestionItem[]>([]);
+
+function buildWelcomeAssistantMessage(suggestions: SuggestionItem[]) {
+  return {
+    role: 'assistant' as const,
+    variant: 'text' as const,
+    content: [
+      {
+        type: 'text',
+        status: 'complete',
+        data: WELCOME_ASSISTANT_TEXT,
+      },
+      {
+        type: 'suggestion',
+        status: 'complete',
+        data: JSON.parse(JSON.stringify(suggestions)) as SuggestionItem[],
+      },
+    ],
+  };
+}
+
+function createWelcomeMessageSnapshot() {
+  return JSON.parse(JSON.stringify(buildWelcomeAssistantMessage(cachedSuggestions.value)));
+}
+
+// 会话管理
+const sessionId = ref<string | null>(null);
+const isNewChat = ref(true);
+/** 会话内存态：用于会话切换后恢复未结束 SSE 的实时渲染 */
+const sessionLiveChatMap = ref(new Map<string, any[]>());
+/** 侧边栏占位会话 id，收到 SSE 的 session_id 后绑定为真实 id 并清空 */
+const pendingHistoryClientKey = ref<string | null>(null);
+// 输入法组合状态
+const isComposing = ref(false);
+
+onMounted(() => {
+  void Promise.all([fetchModels(), fetchSuggestedQuestions()]);
+  nextTick(() => {
+    bindChatListResizeObserver();
+    updateScrollToBottomVisibility();
+  });
+  // 监听输入法事件 & 粘贴事件
+  setTimeout(() => {
+    const chatSenderEl = document.querySelector('.t-chat-sender__textarea textarea');
+    if (chatSenderEl) {
+      chatSenderEl.addEventListener('compositionstart', handleCompositionStart);
+      chatSenderEl.addEventListener('compositionend', handleCompositionEnd);
+    }
+  }, 100);
+});
+
+/** t-chat-thinking（omi-vueify）的 collapsed-change 可能为 CustomEvent 或 detail 布尔值 */
+const handleThinkingCollapsedEvent = (e: unknown, messageIndex: number, contentIndex: number) => {
+  let collapsed = false;
+  if (typeof e === 'boolean') {
+    collapsed = e;
+  } else if (e && typeof e === 'object' && 'detail' in e) {
+    collapsed = Boolean((e as { detail: unknown }).detail);
+  }
+  const message = chatList.value[messageIndex];
+  if (message && message.content[contentIndex]) {
+    message.content[contentIndex].collapsed = collapsed;
+    chatList.value = [...chatList.value];
+  }
+};
+
+/** 切换 retrieval / plan 的展开收起 */
+function toggleSseExpanded(messageIndex: number, contentIndex: number) {
+  const message = chatList.value[messageIndex];
+  if (message?.content[contentIndex]) {
+    const c = message.content[contentIndex];
+    if (c.type === 'retrieval' || c.type === 'plan') {
+      c.expanded = !c.expanded;
+      chatList.value = [...chatList.value];
+    }
+  }
+}
+
+/** 折叠 / 展开整轮（turn_start） */
+function toggleTurnExpanded(messageIndex: number, contentIndex: number) {
+  const message = chatList.value[messageIndex];
+  const c = message?.content?.[contentIndex];
+  if (c?.type === 'turn_start') {
+    c.expanded = !(c.expanded !== false);
+    chatList.value = [...chatList.value];
+  }
+}
+
+const handleChatScroll = function () {
+  scheduleScrollVisibilityUpdate();
+};
+
+/** 点击「回到底部」：原生滚到底 + 组件 API 双保险，再延迟两帧刷新显隐 */
+function onScrollToBottomClick() {
+  forceScrollListToBottomNative();
+  chatRef.value?.scrollToBottom?.({ behavior: 'auto' });
+  forceScrollListToBottomNative();
+  syncScrollButtonAfterLayout();
+}
+
+/** 将聊天列表滚动到底部，并同步「回到最新」按钮的显示状态（仅未触底时显示） */
+function scrollChatListToBottom() {
+  nextTick(() => {
+    nextTick(() => {
+      forceScrollListToBottomNative();
+      chatRef.value?.scrollToBottom?.({ behavior: 'auto' });
+      forceScrollListToBottomNative();
+      syncScrollButtonAfterLayout();
+    });
+  });
+}
+
+// 清空消息（恢复为默认欢迎语 + 建议问题）
+const clearConfirm = function () {
+  chatList.value = [createWelcomeMessageSnapshot()];
+  sessionId.value = null;
+  pendingHistoryClientKey.value = null;
+  isNewChat.value = true;
+  scrollChatListToBottom();
+};
+
+/** getSession 返回中单条消息的 part（与 SSE 语义对齐） */
+interface SessionHistoryPart {
+  type: string;
+  content?: string;
+  tool_call_id?: string;
+  name?: string;
+  arguments?: unknown;
+  args?: unknown;
+  input?: unknown;
+  result?: unknown;
+  success?: boolean;
+  error?: unknown;
+  [key: string]: unknown;
+}
+
+/** 从会话详情 body 中取消息列表：优先 history（新），其次 messages（旧） */
+function extractSessionHistoryMessages(data: unknown): unknown[] {
+  if (!data || typeof data !== 'object') return [];
+  const d = data as Record<string, unknown>;
+  if (Array.isArray(d.history)) return d.history;
+  if (Array.isArray(d.messages)) return d.messages;
+  return [];
+}
+
+function appendAssistantMarkdown(blocks: Array<Record<string, unknown>>, text: string) {
+  if (!text) return;
+  const last = blocks[blocks.length - 1];
+  if (last?.type === 'markdown') {
+    last.data = String(last.data ?? '') + text;
+  } else {
+    blocks.push({ type: 'markdown', data: text });
+  }
+}
+
+function normalizeHistoryToolCallData(part: SessionHistoryPart) {
+  return {
+    tool_call_id: part.tool_call_id,
+    name: part.name,
+    arguments: part.arguments ?? part.args ?? part.input ?? {},
+  };
+}
+
+function mergeHistoryToolResult(blocks: Array<Record<string, unknown>>, part: SessionHistoryPart) {
+  const id = part.tool_call_id;
+  const prev = [...blocks]
+    .reverse()
+    .find((c) => c.type === 'tool_call' && (c.data as Record<string, unknown>)?.tool_call_id === id);
+  const resultBody =
+    part.result !== undefined && part.result !== null
+      ? typeof part.result === 'string'
+        ? part.result
+        : JSON.stringify(part.result)
+      : typeof part.content === 'string'
+        ? part.content
+        : '';
+  if (prev && prev.data && typeof prev.data === 'object') {
+    const d = prev.data as Record<string, unknown>;
+    d.result = {
+      success: part.success !== false && part.error == null,
+      result: resultBody,
+      error: part.error,
+    };
+  } else {
+    blocks.push({
+      type: 'tool_result',
+      data: {
+        tool_call_id: id,
+        name: part.name,
+        success: part.success,
+        result: resultBody,
+        error: part.error,
+      },
+    });
+  }
+}
+
+/** 将 assistant 的 parts[] 转为与 SSE 流式一致的 content 块；每条 thinking 单独成段、顺序与数组一致 */
+function convertAssistantPartsToContent(
+  parts: SessionHistoryPart[],
+  agentLabel?: string,
+): Array<Record<string, unknown>> {
+  const content: Array<Record<string, unknown>> = [];
+
+  for (const part of parts) {
+    const pt = part?.type;
+    if (pt === 'token_usage' || pt === 'metrics') continue;
+    if (pt === 'thinking') {
+      const txt = typeof part.content === 'string' ? part.content : '';
+      content.push({
+        type: 'thinking',
+        status: 'complete',
+        collapsed: false,
+        data: { title: '思考过程', text: txt },
+      });
+      continue;
+    }
+
+    if (pt === 'turn_start') {
+      const pr = part as Record<string, unknown>;
+      const nested =
+        pr.data && typeof pr.data === 'object' && !Array.isArray(pr.data) ? (pr.data as Record<string, unknown>) : {};
+      const tr = pr.turn ?? nested.turn;
+      const prev = content.filter((x) => x.type === 'turn_start').length;
+      const turn = typeof tr === 'number' && !Number.isNaN(tr) ? tr : Number(tr) || prev + 1;
+      const turnData: Record<string, unknown> = { turn };
+      const an = pr.agent_name ?? nested.agent_name ?? agentLabel;
+      if (typeof an === 'string' && an.trim()) {
+        turnData.agent_name = an.trim();
+      }
+      content.push({
+        type: 'turn_start',
+        data: turnData,
+        expanded: true,
+      });
+      continue;
+    }
+
+    if (pt === 'text') {
+      appendAssistantMarkdown(content, typeof part.content === 'string' ? part.content : '');
+    } else if (pt === 'tool_call') {
+      content.push({
+        type: 'tool_call',
+        data: normalizeHistoryToolCallData(part),
+      });
+    } else if (pt === 'tool_result') {
+      mergeHistoryToolResult(content, part);
+    } else if (
+      pt === 'retrieval' ||
+      pt === 'plan' ||
+      pt === 'todo_update' ||
+      pt === 'citation' ||
+      pt === 'user_confirm' ||
+      pt === 'tool_confirm' ||
+      pt === 'sse_error'
+    ) {
+      const raw = { ...(part as Record<string, unknown>) };
+      delete raw.type;
+      content.push({
+        type: pt,
+        data: raw,
+        ...(pt === 'retrieval' ? { expanded: false } : {}),
+        ...(pt === 'plan' ? { expanded: true } : {}),
+      });
+    } else if (pt) {
+      const fallback = typeof part.content === 'string' ? part.content : `\`\`\`json\n${JSON.stringify(part)}\n\`\`\``;
+      appendAssistantMarkdown(content, fallback);
+    }
+  }
+  return content.length ? content : [{ type: 'markdown', data: '' }];
+}
+
+/** 会话历史中 role=cancel 的展示文案（兼容 parts / 顶层字符串字段） */
+function extractCancelMessageTextFromApi(item: Record<string, unknown>): string {
+  const parts = Array.isArray(item.parts) ? item.parts : null;
+  if (parts?.length) {
+    let acc = '';
+    for (const p of parts as SessionHistoryPart[]) {
+      if (p?.type === 'text' && typeof p.content === 'string') {
+        acc += p.content;
+      } else if (p?.type === 'cancel' && typeof p.content === 'string') {
+        acc += p.content;
+      }
+    }
+    const t = acc.trim();
+    if (t) return t;
+  }
+  const c = item.content;
+  if (typeof c === 'string' && c.trim()) return c.trim();
+  const rc = item.readingContent;
+  if (typeof rc === 'string' && rc.trim()) return rc.trim();
+  const msg = item.message;
+  if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  return '用户取消了对话';
+}
+
+/** 列表项上的 cancel 展示（含接口转换后带 cancelText 的项） */
+function getCancelDisplayText(item: Record<string, unknown>): string {
+  const ct = item.cancelText;
+  if (typeof ct === 'string' && ct.trim()) return ct.trim();
+  return extractCancelMessageTextFromApi(item);
+}
+
+/** 合并到上一条 assistant 后的 cancel 文案（历史拉取时写入 cancelTailText） */
+function getCancelTailText(item: Record<string, unknown>): string {
+  const t = item.cancelTailText;
+  return typeof t === 'string' ? t.trim() : '';
+}
+
+/**
+ * 后端把 cancel 拆成独立 message，会与上一条 assistant 之间多出整行列表间距。
+ * 将紧邻的 assistant + cancel 合并为一条 assistant，cancel 仅作尾部提示文案。
+ */
+function mergeAdjacentAssistantCancelForHistory(apiMessages: any[]): any[] {
+  const out: any[] = [];
+  for (let i = 0; i < apiMessages.length; i++) {
+    const cur = apiMessages[i];
+    const nxt = apiMessages[i + 1];
+    const curRole = String(cur?.role || '').toLowerCase();
+    const nxtRole = nxt ? String(nxt?.role || '').toLowerCase() : '';
+    if (curRole === 'assistant' && nxtRole === 'cancel') {
+      out.push({
+        ...cur,
+        _mergedCancelText: extractCancelMessageTextFromApi(nxt),
+      });
+      i += 1;
+      continue;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+function pickCancelTailFromMerged(item: any): { cancelTailText?: string } {
+  const t = item._mergedCancelText;
+  if (typeof t === 'string' && t.trim()) return { cancelTailText: t.trim() };
+  return {};
+}
+
+/**
+ * 紧随 cancel 或用户手动停止：将助手消息内仍处于进行中的块改为 error/stop，
+ * 与「思考已终止」+ 工具失败徽标等表现一致（见设计图）。
+ */
+function terminateIncompleteAssistantBlocksForCancel(content: Array<Record<string, unknown>>): boolean {
+  let anyChanged = false;
+  content.forEach((block, i) => {
+    const c = block as Record<string, any>;
+    if (!c || typeof c !== 'object') return;
+    const t = c.type;
+    if (t === 'thinking') {
+      if (c.status === 'pending') {
+        content[i] = {
+          ...c,
+          status: 'stop',
+          data: {
+            ...(c.data && typeof c.data === 'object' ? c.data : {}),
+            title: '思考已终止',
+          },
+        };
+        anyChanged = true;
+      }
+      return;
+    }
+    if (t === 'tool_call') {
+      const d = (c.data && typeof c.data === 'object' ? c.data : {}) as Record<string, unknown>;
+      if (d.result == null) {
+        content[i] = {
+          ...c,
+          data: {
+            ...d,
+            result: {
+              success: false,
+              error: '已中断',
+              result: '',
+            },
+          },
+        };
+        anyChanged = true;
+      }
+      return;
+    }
+    if (t === 'retrieval') {
+      const d = (c.data && typeof c.data === 'object' ? c.data : {}) as Record<string, unknown>;
+      if (d.status === 'searching') {
+        content[i] = {
+          ...c,
+          data: {
+            ...d,
+            status: 'error',
+            content: (typeof d.content === 'string' && d.content) || '检索已中断',
+          },
+        };
+        anyChanged = true;
+      }
+      return;
+    }
+    if (t === 'plan') {
+      const d = (c.data && typeof c.data === 'object' ? c.data : {}) as Record<string, unknown>;
+      const steps = Array.isArray(d.steps) ? d.steps : [];
+      let stepChanged = false;
+      const newSteps = steps.map((s: Record<string, unknown>) => {
+        const st = s?.status;
+        if (st === 'running' || st === 'pending') {
+          stepChanged = true;
+          return {
+            ...s,
+            status: 'failed',
+            message: '已中断',
+          };
+        }
+        return s;
+      });
+      if (stepChanged) {
+        content[i] = {
+          ...c,
+          data: { ...d, steps: newSteps },
+        };
+        anyChanged = true;
+      }
+    }
+    if (t === 'todo_update') {
+      const d = (c.data && typeof c.data === 'object' ? c.data : {}) as Record<string, unknown>;
+      const todos = Array.isArray(d.todos) ? d.todos : [];
+      let todoChanged = false;
+      const newTodos = todos.map((item: Record<string, unknown>) => {
+        if (item?.status === 'in_progress' || item?.status === 'pending') {
+          todoChanged = true;
+          return { ...item, status: 'cancelled' };
+        }
+        return item;
+      });
+      if (todoChanged) {
+        content[i] = { ...c, data: { ...d, todos: newTodos } };
+        anyChanged = true;
+      }
+    }
+  });
+  return anyChanged;
+}
+
+const convertApiToTDesignFormat = (apiMessages: any[]) => {
+  const merged = mergeAdjacentAssistantCancelForHistory(apiMessages);
+  return merged.map((item) => {
+    const roleLc = String(item.role || '').toLowerCase();
+    if (roleLc === 'cancel') {
+      return {
+        role: 'cancel',
+        variant: 'text',
+        content: [],
+        cancelText: extractCancelMessageTextFromApi(item),
+      };
+    }
+
+    const parts: SessionHistoryPart[] | undefined = Array.isArray(item.parts) ? item.parts : undefined;
+
+    if (parts && parts.length > 0) {
+      if (String(item.role || '').toLowerCase() === 'user') {
+        let userText = '';
+        for (const p of parts) {
+          if (p?.type === 'text' && typeof p.content === 'string') {
+            userText += p.content;
+          }
+        }
+        return {
+          role: 'user',
+          variant: 'base',
+          content: [{ type: 'text', data: userText }],
+        };
+      }
+      const agentObj = item.agent;
+      const agentLabel =
+        agentObj && typeof agentObj === 'object'
+          ? ((agentObj as Record<string, unknown>).display_name ?? (agentObj as Record<string, unknown>).name)
+          : undefined;
+      const assistantContent = convertAssistantPartsToContent(
+        parts,
+        typeof agentLabel === 'string' ? agentLabel : undefined,
+      );
+      if (item._mergedCancelText) {
+        terminateIncompleteAssistantBlocksForCancel(assistantContent);
+      }
+      return {
+        role: 'assistant',
+        variant: 'text',
+        content: assistantContent,
+        ...pickCancelTailFromMerged(item),
+      };
+    }
+
+    if (String(item.role || '').toLowerCase() === 'user') {
+      return {
+        role: 'user',
+        variant: 'base',
+        content: [
+          {
+            type: 'text',
+            data: item.content || '',
+          },
+        ],
+      };
+    }
+    const content: Array<Record<string, unknown>> = [];
+    const reasoning = typeof item.reasoning === 'string' ? item.reasoning.trim() : '';
+    const textData = item.readingContent ?? item.content ?? '';
+
+    if (reasoning) {
+      content.push({
+        type: 'thinking',
+        status: 'complete',
+        collapsed: false,
+        data: {
+          title: '思考过程',
+          text: reasoning,
+        },
+      });
+    }
+    content.push({
+      type: 'markdown',
+      data: textData,
+    });
+
+    if (item._mergedCancelText) {
+      terminateIncompleteAssistantBlocksForCancel(content);
+    }
+    return {
+      role: 'assistant',
+      variant: 'text',
+      content,
+      ...pickCancelTailFromMerged(item),
+    };
+  });
+};
+
+const loadSession = (id: string, data: any) => {
+  const cached = sessionLiveChatMap.value.get(id);
+  if (cached && cached.length > 0) {
+    sessionId.value = id;
+    pendingHistoryClientKey.value = null;
+    isNewChat.value = false;
+    chatList.value = cached;
+    scrollChatListToBottom();
+    return;
+  }
+
+  sessionId.value = id;
+  pendingHistoryClientKey.value = null;
+  isNewChat.value = false;
+  const source = extractSessionHistoryMessages(data);
+  if (source.length > 0) {
+    chatList.value = convertApiToTDesignFormat(source);
+  } else {
+    chatList.value = [createWelcomeMessageSnapshot()];
+  }
+  sessionLiveChatMap.value.set(id, chatList.value);
+  scrollChatListToBottom();
+};
+
+defineExpose({
+  doNewChat: clearConfirm,
+  loadSession,
+  /** loadPreparedAnalysis：恢复由仓库任务预先建立的分析会话。 */
+  loadPreparedAnalysis: async (preparedSessionId: string, prompt: string, data: any) => {
+    const source = extractSessionHistoryMessages(data);
+    if (source.length > 0) {
+      loadSession(preparedSessionId, data);
+      return;
+    }
+    clearConfirm();
+    if (!selectedModel.value) await fetchModels();
+    sessionId.value = preparedSessionId;
+    pendingHistoryClientKey.value = null;
+    isNewChat.value = true;
+    inputEnter(prompt);
+  },
+  /** startPreparedAnalysis：使用预生成会话和上下文启动仓库分析。 */
+  startPreparedAnalysis: async (preparedSessionId: string, prompt: string) => {
+    clearConfirm();
+    if (!selectedModel.value) await fetchModels();
+    sessionId.value = preparedSessionId;
+    pendingHistoryClientKey.value = null;
+    isNewChat.value = true;
+    inputEnter(prompt);
+  },
+});
+
+// 打开进展页面（由 AIChatWindow provide）
+const openProgress = inject<() => void>('openProgress', () => {});
+/** 进展侧栏详情：流式 tool_result 等自动推送「应出现在进展里」的最新内容；纯 text 不写入进展面板 */
+const openProgressDetail = inject<SseEventDetailOpener | null>(SSE_EVENT_DETAIL_OPENER_KEY, null);
+
+// 输入法组合开始
+const handleCompositionStart = () => {
+  isComposing.value = true;
+};
+
+// 输入法组合结束
+const handleCompositionEnd = () => {
+  isComposing.value = false;
+};
+
+// 组件卸载时清理事件监听器
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  activeStreamHandles.forEach((handle) => {
+    handle.controller.abort();
+    handle.reader?.cancel().catch(() => undefined);
+  });
+  activeStreamHandles.clear();
+  if (scrollVisibilityRaf) {
+    cancelAnimationFrame(scrollVisibilityRaf);
+    scrollVisibilityRaf = 0;
+  }
+  chatListResizeObserver?.disconnect();
+  chatListResizeObserver = null;
+  const chatSenderEl = document.querySelector('.t-chat-sender__textarea textarea');
+  if (chatSenderEl) {
+    chatSenderEl.removeEventListener('compositionstart', handleCompositionStart);
+    chatSenderEl.removeEventListener('compositionend', handleCompositionEnd);
+  }
+});
+
+// 点击建议问题时填充到输入框
+const handleSuggestionClick = (sug: SuggestionItem) => {
+  query.value = sug.prompt;
+  suggestionJustFilled.value = true;
+};
+
+const chatList = ref([createWelcomeMessageSnapshot()]);
+
+/** 新会话 & 只有欢迎消息时展示欢迎区；用户发送第一条后 chatList 变长 → 自动隐藏 */
+const showWelcome = computed(() => isNewChat.value && chatList.value.length === 1);
+
+/** t-chat-list 绑定的数据：过滤掉初始欢迎消息（欢迎区已独立渲染） */
+const displayChatList = computed(() => {
+  if (showWelcome.value) return [];
+  return chatList.value.filter(
+    (item) => !(item.role === 'assistant' && Array.isArray(item.content) &&
+      item.content.some((c: any) => c?.type === 'suggestion') &&
+      item.content.some((c: any) => c?.type === 'text' && c.data === WELCOME_ASSISTANT_TEXT)),
+  );
+});
+
+function applyCachedSuggestionsToWelcomeFirstMessage() {
+  const items = cachedSuggestions.value;
+  const first = chatList.value[0] as
+    | {
+        role?: string;
+        content?: Array<{ type?: string; data?: unknown }>;
+      }
+    | undefined;
+  if (!first || first.role !== 'assistant' || !Array.isArray(first.content)) {
+    return;
+  }
+  const textBlock = first.content.find((c) => c?.type === 'text');
+  const welcomeText = textBlock && typeof textBlock.data === 'string' ? textBlock.data : '';
+  if (welcomeText !== WELCOME_ASSISTANT_TEXT) {
+    return;
+  }
+  const idx = first.content.findIndex((c) => c?.type === 'suggestion');
+  if (idx < 0) return;
+  const block = first.content[idx] as {
+    type: string;
+    status: string;
+    data: SuggestionItem[];
+  };
+  block.data = JSON.parse(JSON.stringify(items));
+  chatList.value = [...chatList.value];
+}
+
+async function fetchSuggestedQuestions() {
+  try {
+    const json = (await aiApi.getSuggestedQuestions()) as Record<string, unknown>;
+    const raw =
+      (json?.data as { questions?: ApiSuggestedQuestion[] } | undefined)?.questions ??
+      (json?.questions as ApiSuggestedQuestion[] | undefined) ??
+      [];
+    if (!Array.isArray(raw)) {
+      return;
+    }
+    const items: SuggestionItem[] = [];
+    for (const q of raw) {
+      const question = typeof q?.question === 'string' ? q.question.trim() : '';
+      if (!question) continue;
+      const cat = typeof q?.category === 'string' ? q.category.trim() : '';
+      items.push({
+        category: cat,
+        prompt: question,
+      });
+    }
+    cachedSuggestions.value = items;
+    applyCachedSuggestionsToWelcomeFirstMessage();
+  } catch (e) {
+    console.warn('fetch suggested questions error', e);
+  }
+}
+
+watch(
+  () => [chatList.value.length, loading.value, isCurrentSessionStreaming.value],
+  () => {
+    nextTick(() => {
+      bindChatListResizeObserver();
+      scheduleScrollVisibilityUpdate();
+    });
+  },
+);
+
+const onStop = function () {
+  // 先中止浏览器端 fetch/SSE，避免等待 cancel 接口导致流继续写入
+  const visibleKeys = new Set([
+    typeof sessionId.value === 'string' ? sessionId.value.trim() : '',
+    pendingHistoryClientKey.value?.trim() || '',
+  ].filter(Boolean));
+  activeStreamHandles.forEach((handle) => {
+    if (!visibleKeys.has(handle.key)) return;
+    handle.controller.abort();
+    handle.reader?.cancel().catch(() => undefined);
+    activeStreamHandles.delete(handle);
+  });
+  loading.value = false;
+  clearStreamingKeysForCurrentView();
+
+  if (chatList.value.length > 0) {
+    const lastIdx = chatList.value.length - 1;
+    const lastItem = chatList.value[lastIdx];
+    if (lastItem?.role === 'assistant' && Array.isArray(lastItem.content) && lastItem.content.length) {
+      terminateIncompleteAssistantBlocksForCancel(lastItem.content);
+      lastItem.cancelTailText = '用户取消了对话';
+      chatList.value = [...chatList.value];
+    }
+  }
+
+  const sid = sessionId.value;
+  if (sid) {
+    void aiApi.cancelChat({ session_id: sid }).catch((e) => {
+      console.warn('cancel chat failed', e);
+    });
+  }
+};
+
+function handleRetry(assistantMessageIndex: number) {
+  if (isCurrentSessionStreaming.value) return;
+  let userText = '';
+  for (let i = assistantMessageIndex - 1; i >= 0; i--) {
+    const item = chatList.value[i] as Record<string, any>;
+    if (String(item?.role || '').toLowerCase() === 'user') {
+      const content = item.content;
+      if (Array.isArray(content)) {
+        const textBlock = content.find((c: any) => c.type === 'text' && typeof c.data === 'string');
+        if (textBlock) userText = textBlock.data;
+      } else if (typeof content === 'string') {
+        userText = content;
+      }
+      break;
+    }
+  }
+  chatList.value.splice(assistantMessageIndex, 1);
+  const params = { role: 'assistant', variant: 'text', content: [] as any[] };
+  chatList.value.splice(assistantMessageIndex, 0, params);
+  chatList.value = [...chatList.value];
+  scrollChatListToBottom();
+  handleData(userText);
+}
+
+/** 时间轴内一条子片段（不含 turn 分组） */
+type TimelineOrSingleChunk =
+  | {
+      kind: 'timeline';
+      rows: Array<{ content: any; contentIndex: number }>;
+    }
+  | { kind: 'single'; content: any; contentIndex: number };
+
+type AssistantRenderChunk =
+  | TimelineOrSingleChunk
+  | {
+      kind: 'turn';
+      turn: number;
+      turnAgentLabel?: string;
+      expanded: boolean;
+      metaContentIndex: number;
+      innerChunks: TimelineOrSingleChunk[];
+    };
+
+/** turn_start.data.agent_name → 标题展示文案 */
+function turnAgentLabelFromTurnData(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const d = data as Record<string, unknown>;
+  const display = d.display_name;
+  if (typeof display === 'string' && display.trim()) return display.trim();
+  const agent = d.agent_name;
+  if (typeof agent === 'string' && agent.trim()) return agent.trim();
+  return '';
+}
+
+function partitionAssistantContentSlice(
+  contents: Array<{ type: string }>,
+  from: number,
+  to: number,
+): TimelineOrSingleChunk[] {
+  const chunks: TimelineOrSingleChunk[] = [];
+  let buf: Array<{ content: any; contentIndex: number }> = [];
+  const flushTimeline = () => {
+    if (buf.length) {
+      chunks.push({ kind: 'timeline', rows: [...buf] });
+      buf = [];
+    }
+  };
+  for (let i = from; i < to; i++) {
+    const c = contents[i];
+    if (isTimelineContentType(c.type)) {
+      buf.push({ content: c, contentIndex: i });
+    } else {
+      flushTimeline();
+      chunks.push({ kind: 'single', content: c, contentIndex: i });
+    }
+  }
+  flushTimeline();
+  return chunks;
+}
+
+/** 需要按类型分组的 SSE 事件类型 */
+const SSE_GROUP_TYPES = [
+  'retrieval',
+  'plan',
+  'todo_update',
+  'tool_call',
+  'tool_result',
+  'citation',
+  'user_confirm',
+  'tool_confirm',
+  'sse_error',
+];
+
+/** tool_call 与 tool_result 视为同一组 */
+function isToolGroupType(type: string) {
+  return type === 'tool_call' || type === 'tool_result';
+}
+
+/** 是否走左侧时间轴（虚线 + 状态圆点），与 SSE 流顺序一致逐条展示、不按类型合并 */
+function isTimelineContentType(type: string) {
+  const t = type || '';
+  if (t === 'thinking' || t === 'markdown') return true;
+  return SSE_GROUP_TYPES.includes(t) || isToolGroupType(t);
+}
+
+/**
+ * 助手消息：turn_start 起一轮折叠块，块内为思考 / markdown / SSE 时间轴；
+ * 无 turn_start 时与原先一致；用户消息：逐条 single。
+ */
+function getMessageRenderChunks(item: {
+  role?: unknown;
+  content?: Array<{ type: string; data?: any; expanded?: boolean }>;
+}): AssistantRenderChunk[] {
+  if (String(item.role || '').toLowerCase() === 'cancel') return [];
+  const contents = item.content;
+  if (!contents?.length) return [];
+  if (String(item.role || '').toLowerCase() !== 'assistant') {
+    return contents.map((content, contentIndex) => ({
+      kind: 'single' as const,
+      content,
+      contentIndex,
+    }));
+  }
+  const chunks: AssistantRenderChunk[] = [];
+  let i = 0;
+  while (i < contents.length) {
+    const c = contents[i];
+    if (c.type === 'turn_start') {
+      const tr = c.data?.turn;
+      const prevTurns = contents.slice(0, i).filter((x) => x.type === 'turn_start').length;
+      const turn = typeof tr === 'number' && !Number.isNaN(tr) ? tr : Number(tr) || prevTurns + 1;
+      const metaContentIndex = i;
+      const expanded = c.expanded !== false;
+      i++;
+      const start = i;
+      while (i < contents.length && contents[i].type !== 'turn_start') {
+        i++;
+      }
+      const innerChunks = partitionAssistantContentSlice(contents, start, i);
+      const turnAgentLabel = turnAgentLabelFromTurnData(c.data);
+      chunks.push({
+        kind: 'turn',
+        turn,
+        ...(turnAgentLabel ? { turnAgentLabel } : {}),
+        expanded,
+        metaContentIndex,
+        innerChunks,
+      });
+    } else {
+      const start = i;
+      while (i < contents.length && contents[i].type !== 'turn_start') {
+        i++;
+      }
+      chunks.push(...partitionAssistantContentSlice(contents, start, i));
+    }
+  }
+  return chunks;
+}
+
+/** 根据事件数据推断状态：loading | success | error */
+function getEventStatus(content: { type: string; data?: any; status?: string }): 'loading' | 'success' | 'error' {
+  const d = content.data || {};
+  switch (content.type) {
+    case 'thinking': {
+      const st = content.status;
+      if (st === 'pending') return 'loading';
+      if (st === 'error' || st === 'stop') return 'error';
+      return 'success';
+    }
+    case 'retrieval': {
+      if (d.status === 'searching') return 'loading';
+      if (d.status === 'found') return 'success';
+      return 'error';
+    }
+    case 'tool_call':
+      if (d.result != null) return d.result.success ? 'success' : 'error';
+      return 'loading';
+    case 'tool_result':
+      return d.success ? 'success' : 'error';
+    case 'plan': {
+      const steps = d.steps || [];
+      if (steps.some((s: any) => s.status === 'failed' || s.status === 'cancelled')) return 'error';
+      const hasRunning = steps.some((s: any) => s.status === 'running');
+      const hasCompleted = steps.some((s: any) => s.status === 'completed');
+      if (steps.length && steps.every((s: any) => s.status === 'completed')) return 'success';
+      if (hasRunning) return 'loading';
+      if (hasCompleted) return 'success';
+      return 'loading';
+    }
+    case 'todo_update': {
+      const todos = d.todos || [];
+      if (todos.some((t: any) => t.status === 'in_progress')) return 'loading';
+      if (todos.every((t: any) => t.status === 'completed')) return 'success';
+      return 'loading';
+    }
+    case 'sse_error':
+      return 'error';
+    // markdown / citation / user_confirm / tool_confirm 以及未知类型一律视为 success
+    case 'markdown':
+    case 'citation':
+    case 'user_confirm':
+    case 'tool_confirm':
+    default:
+      return 'success';
+  }
+}
+
+/** 格式化文件大小显示 */
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function findLastOpenThinkingIndex(content: { type?: string; status?: string }[]) {
+  for (let i = content.length - 1; i >= 0; i--) {
+    const c = content[i];
+    if (c?.type === 'thinking' && c.status === 'pending') return i;
+  }
+  return -1;
+}
+
+/** 在工具调用等节点前结束当前思考段，便于下一段 thinking 新开一块；完成后默认展开，由用户点击收起 */
+function sealOpenThinkingBlocks(lastItem: { content: any[] }, streamStartTime: number) {
+  const elapsed = Math.round((performance.now() - streamStartTime) / 1000);
+  lastItem.content.forEach((c, i) => {
+    if (c?.type === 'thinking' && c.status === 'pending') {
+      lastItem.content[i] = {
+        ...c,
+        status: 'complete',
+        collapsed: false,
+        data: {
+          ...c.data,
+          title: c.data?.title && c.data.title !== '思考中...' ? c.data.title : `已完成思考(耗时${elapsed}秒)`,
+        },
+      };
+    }
+  });
+}
+
+function ensureMarkdownBlock(lastItem: { content: any[] }) {
+  const last = lastItem.content[lastItem.content.length - 1];
+  if (last?.type === 'markdown') return last;
+  const block = { type: 'markdown', data: '' };
+  lastItem.content.push(block);
+  return block;
+}
+
+const inputEnter = function (inputValue: string) {
+  if (isComposing.value) return;
+  if (isCurrentSessionStreaming.value) return;
+  if (suggestionJustFilled.value) {
+    suggestionJustFilled.value = false;
+    return;
+  }
+  const text = inputValue?.trim();
+  if (!text) return;
+
+  chatList.value.push({
+    role: 'user',
+    variant: 'base',
+    content: [{ type: 'text', data: text }],
+  });
+  /** 不预置 thinking：严格按 SSE 顺序渲染（常见为 data → turn_start → thinking…），避免首屏多一块空思考 */
+  chatList.value.push({
+    role: 'assistant',
+    variant: 'text',
+    content: [],
+  });
+  /** 同一轮未拿到 session_id 前只保留一个占位，避免快速连发覆盖 pending 导致 session-bound 与侧栏错位 */
+  if (!sessionId.value && !pendingHistoryClientKey.value) {
+    const clientKey = newPendingClientKey();
+    pendingHistoryClientKey.value = clientKey;
+    emit('session-placeholder', { clientKey });
+  }
+  handleData(text);
+  query.value = '';
+};
+
+/** user_confirm 选项提交：先调 confirm，再在同一助手消息上继续拉取 SSE */
+async function handleUserConfirmSelect(payload: {
+  messageIndex: number;
+  contentIndex: number;
+  selectedValues: string[];
+  displayText: string;
+}) {
+  if (isCurrentSessionStreaming.value) {
+    ChatToast.warning('回答生成中，请稍候再选择');
+    return;
+  }
+  const { messageIndex, contentIndex, selectedValues, displayText } = payload;
+  const item = chatList.value[messageIndex];
+  if (!item || String(item.role || '').toLowerCase() !== 'assistant') return;
+  const block = item.content[contentIndex];
+  if (!block || block.type !== 'user_confirm') return;
+  if (block.data?.confirm_submitted || block.data?.confirm_submitting) return;
+
+  const confirmId = block.data?.confirm_id;
+  const sid = sessionId.value;
+  if (!confirmId || !sid) {
+    ChatToast.error('缺少确认信息，请重新发起对话');
+    return;
+  }
+
+  block.data = { ...block.data, confirm_submitting: true };
+  block.data = {
+    ...block.data,
+    selected_values: [...selectedValues],
+    selected_display: displayText,
+  };
+  chatList.value = [...chatList.value];
+
+  try {
+    await aiApi.confirmChat({
+      confirm_id: String(confirmId),
+      session_id: sid,
+      selected_values: selectedValues,
+      input_text: null,
+      cancelled: false,
+    });
+  } catch (err: unknown) {
+    block.data = { ...block.data, confirm_submitting: false };
+    chatList.value = [...chatList.value];
+    const msg = err instanceof Error ? err.message : '确认失败';
+    ChatToast.error(msg);
+    return;
+  }
+
+  block.data = {
+    ...block.data,
+    confirm_submitting: false,
+    confirm_submitted: true,
+    selected_display: displayText,
+  };
+  chatList.value = [...chatList.value];
+
+  const userMsg = `我选择了 ${displayText}`;
+  await handleData(userMsg, {
+    continueSameAssistant: true,
+    assistantMessageIndex: messageIndex,
+  });
+}
+
+/** 向仓库分析调用方回传失败会话，优先保留流请求绑定的会话标识。 */
+function notifyPreparedAnalysisFailure(streamSessionId: string, message: string) {
+  emit('session-failed', { sessionId: streamSessionId || sessionId.value || '', message });
+}
+
+/** 处理原有会话流响应，并将仓库分析错误回传给调用方。 */
+const handleData = async (
+  userInput: string,
+  options?: {
+    continueSameAssistant?: boolean;
+    assistantMessageIndex?: number;
+  },
+) => {
+  const startTime = performance.now();
+  const streamChatListRef = chatList.value;
+  let streamSessionId = typeof sessionId.value === 'string' && sessionId.value ? sessionId.value : null;
+  if (streamSessionId) {
+    sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
+  }
+
+  let lastItem: (typeof chatList.value)[number] | undefined;
+  if (options?.continueSameAssistant && options.assistantMessageIndex != null) {
+    const it = chatList.value[options.assistantMessageIndex];
+    if (!it || String(it.role || '').toLowerCase() !== 'assistant') {
+      return;
+    }
+    lastItem = it;
+  } else {
+    lastItem = chatList.value[chatList.value.length - 1];
+  }
+  if (!lastItem) {
+    return;
+  }
+
+  const sidForStream = typeof sessionId.value === 'string' && sessionId.value.trim() ? sessionId.value.trim() : '';
+  const pkForStream = pendingHistoryClientKey.value?.trim() || '';
+  if (!sidForStream && !pkForStream) {
+    console.warn('handleData: missing session_id and pending placeholder');
+    return;
+  }
+  let streamTrackingKey = sidForStream || pkForStream;
+  addStreamingSessionKey(streamTrackingKey);
+  loading.value = true;
+  const controller = new AbortController();
+  const streamHandle: ActiveStreamHandle = { key: streamTrackingKey, controller, reader: null };
+  activeStreamHandles.add(streamHandle);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+
+  try {
+    const userText = typeof userInput === 'string' ? userInput : '';
+    const requestParams: {
+      session_id?: string;
+      messages: Array<{
+        role: string;
+        content: string;
+      }>;
+      stream: boolean;
+      deep_think: boolean;
+      model: string;
+      [key: string]: unknown;
+    } = {
+      messages: [
+        {
+          role: 'user',
+          content: userText,
+        },
+      ],
+      stream: true,
+      deep_think: isChecked.value,
+      // 2026Q2 重构后由 `model` 字段直接选模型，废弃 enable_external_model
+      model: selectedModel.value || '',
+    };
+
+    if (sessionId.value) {
+      requestParams.session_id = sessionId.value;
+    }
+
+    const response = await fetch(AI_CHAT_STREAM_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAiAuthHeaders(),
+      },
+      body: JSON.stringify(requestParams),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new AiHttpError(response.status);
+    }
+
+    if (!response.body) {
+      throw new Error('无法获取可读流');
+    }
+
+    loading.value = false;
+
+    reader = response.body.getReader();
+    streamHandle.reader = reader;
+    const decoder = new TextDecoder();
+
+    let buffer = '';
+    let isThinkingComplete = false; // 标记思考是否已完成
+    let receivedSessionId: string | null = null; // 接收到的 session_id
+    let isStreamFinished = false; // 标记流是否正常结束
+    /** 当前 SSE 事件类型（标准格式 event: xxx 下一行的 data 按此解析） */
+    let currentEventType = '';
+
+    readLoop: while (true) {
+      if (controller.signal.aborted) {
+        break readLoop;
+      }
+      const { done, value } = await reader.read();
+      if (done) {
+        isStreamFinished = true;
+        break readLoop;
+      }
+      if (controller.signal.aborted) {
+        break readLoop;
+      }
+
+      const textChunk = decoder.decode(value, { stream: true });
+      buffer += textChunk;
+
+      // 按行分割处理 SSE：每段为 event: <类型> 下一行 data: {"content": "..."}
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (controller.signal.aborted) {
+          break readLoop;
+        }
+        if (!line.trim()) continue;
+
+        // 解析 event 类型（thinking=思考过程，text=正文，data=含 session_id 等元数据）
+        if (line.startsWith('event:')) {
+          currentEventType = line.substring(6).trim();
+          continue;
+        }
+
+        if (currentEventType === 'token_usage' || currentEventType === 'metrics') continue;
+
+        // 解析 data 行：JSON 形如 {"content": "..."}
+        if (line.startsWith('data:')) {
+          try {
+            const jsonStr = line.substring(5).trim();
+            if (jsonStr) {
+              const jsonData = JSON.parse(jsonStr);
+
+              // event: data 时保存后端返回的 session_id（供后续请求与取消接口使用）
+              if (currentEventType === 'data' && jsonData.session_id) {
+                receivedSessionId = String(jsonData.session_id);
+                if (!streamSessionId) {
+                  streamSessionId = receivedSessionId;
+                  sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
+                }
+                if (
+                  receivedSessionId &&
+                  streamTrackingKey !== receivedSessionId &&
+                  streamTrackingKey.startsWith('pending-')
+                ) {
+                  migrateStreamingSessionKey(streamTrackingKey, receivedSessionId);
+                  streamTrackingKey = receivedSessionId;
+                  streamHandle.key = receivedSessionId;
+                }
+                if (chatList.value === streamChatListRef) {
+                  sessionId.value = receivedSessionId;
+                  isNewChat.value = false;
+                }
+                const pk = pendingHistoryClientKey.value;
+                if (pk) {
+                  emit('session-bound', {
+                    clientKey: pk,
+                    sessionId: receivedSessionId,
+                  });
+                  pendingHistoryClientKey.value = null;
+                }
+              }
+
+              // turn_start：新轮次边界，整轮可折叠展示
+              if (currentEventType === 'turn_start') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                const tr = jsonData.turn;
+                const prevTurns = lastItem.content.filter((x: { type?: string }) => x.type === 'turn_start').length;
+                const turn = typeof tr === 'number' && !Number.isNaN(tr) ? tr : Number(tr) || prevTurns + 1;
+                lastItem.content.push({
+                  type: 'turn_start',
+                  data: { ...jsonData, turn },
+                  expanded: true,
+                });
+                chatList.value = [...chatList.value];
+              }
+
+              // thinking：有未闭合段则追加；否则新起一段（多轮思考互不合并）
+              if (currentEventType === 'thinking' && typeof jsonData.content === 'string') {
+                const idx = findLastOpenThinkingIndex(lastItem.content);
+                if (idx >= 0) {
+                  const thinkingBlock = lastItem.content[idx];
+                  const newText = (thinkingBlock.data?.text || '') + jsonData.content;
+                  lastItem.content[idx] = {
+                    ...thinkingBlock,
+                    data: { ...thinkingBlock.data, text: newText },
+                  };
+                } else {
+                  lastItem.content.push({
+                    type: 'thinking',
+                    status: 'pending',
+                    collapsed: false,
+                    data: {
+                      title: '思考中...',
+                      text: jsonData.content,
+                    },
+                  });
+                }
+                // 不在每个 token 后强制布局；Vue 会合并同一批 SSE 更新，避免长回答拖慢主线程。
+                chatList.value = [...chatList.value];
+              }
+
+              // text：仅更新对话区 markdown，不写入进展面板（进展只跟工具等需要侧栏展示的事件）
+              if (currentEventType === 'text' && typeof jsonData.content === 'string') {
+                const chunk = jsonData.content;
+                const hasAnswerContent = chunk.length > 0;
+                if (hasAnswerContent && !isThinkingComplete) {
+                  isThinkingComplete = true;
+                  sealOpenThinkingBlocks(lastItem, startTime);
+                  chatList.value = [...chatList.value];
+                }
+                if (chunk.length > 0) {
+                  const md = ensureMarkdownBlock(lastItem);
+                  md.data = (md.data || '') + chunk;
+                }
+                chatList.value = [...chatList.value];
+              }
+
+              // 其余 SSE：插入前闭合当前思考段，避免与后续 thinking 糊成一段
+              if (currentEventType === 'retrieval') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'retrieval',
+                  data: { ...jsonData },
+                  expanded: false,
+                });
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'tool_call') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'tool_call',
+                  data: { ...jsonData },
+                });
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'tool_result') {
+                const toolCallBlock = [...lastItem.content]
+                  .reverse()
+                  .find((c) => c.type === 'tool_call' && c.data?.tool_call_id === jsonData.tool_call_id);
+                if (toolCallBlock?.data) {
+                  toolCallBlock.data.result = {
+                    success: jsonData.success,
+                    result: jsonData.result,
+                    error: jsonData.error,
+                  };
+                } else {
+                  lastItem.content.push({
+                    type: 'tool_result',
+                    data: { ...jsonData },
+                  });
+                }
+                // 仅当前正在查看的会话允许打开右侧进展面板，
+                // 避免切到其他会话后，后台流式事件把进展面板弹出来。
+                if (openProgressDetail && chatList.value === streamChatListRef) {
+                  const payload: Record<string, unknown> = {
+                    success: jsonData.success,
+                    error: jsonData.error,
+                    result: jsonData.result,
+                  };
+                  const tname = typeof jsonData.name === 'string' && jsonData.name.trim() ? jsonData.name : '工具结果';
+                  openProgressDetail({
+                    title: tname,
+                    content: buildToolResultDetailContent(payload),
+                    format: 'plaintext',
+                  });
+                }
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'plan') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'plan',
+                  data: {
+                    plan_id: jsonData.plan_id,
+                    title: jsonData.title,
+                    steps: Array.isArray(jsonData.steps) ? jsonData.steps.map((s: any) => ({ ...s })) : [],
+                  },
+                  expanded: true,
+                });
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'step_start') {
+                const planBlock = lastItem.content.find(
+                  (c: any) => c.type === 'plan' && c.data?.plan_id === jsonData.plan_id,
+                );
+                if (planBlock?.data?.steps) {
+                  let step = planBlock.data.steps.find((s: any) => s.id === jsonData.step_id);
+                  if (!step) {
+                    step = {
+                      id: jsonData.step_id,
+                      title: jsonData.title,
+                      status: 'running',
+                      description: '',
+                    };
+                    planBlock.data.steps.push(step);
+                  } else {
+                    step.status = jsonData.status || 'running';
+                    step.title = jsonData.title ?? step.title;
+                  }
+                  chatList.value = [...chatList.value];
+                }
+              }
+              if (currentEventType === 'step_update') {
+                const planBlock = lastItem.content.find(
+                  (c: any) => c.type === 'plan' && c.data?.plan_id === jsonData.plan_id,
+                );
+                const step = planBlock?.data?.steps?.find((s: any) => s.id === jsonData.step_id);
+                if (step) {
+                  step.status = jsonData.status ?? step.status;
+                  step.progress = jsonData.progress;
+                  step.message = jsonData.message;
+                  chatList.value = [...chatList.value];
+                }
+              }
+              if (currentEventType === 'step_done') {
+                const planBlock = lastItem.content.find(
+                  (c: any) => c.type === 'plan' && c.data?.plan_id === jsonData.plan_id,
+                );
+                const step = planBlock?.data?.steps?.find((s: any) => s.id === jsonData.step_id);
+                if (step) {
+                  step.status = jsonData.status || 'completed';
+                  step.result = jsonData.result;
+                  chatList.value = [...chatList.value];
+                }
+              }
+              if (currentEventType === 'citation') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'citation',
+                  data: { ...jsonData },
+                });
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'user_confirm') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'user_confirm',
+                  data: { ...jsonData },
+                });
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'tool_confirm') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'tool_confirm',
+                  data: { ...jsonData },
+                });
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'todo_update') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                const existing = lastItem.content.find((c: any) => c.type === 'todo_update');
+                if (existing) {
+                  existing.data = { ...jsonData };
+                } else {
+                  lastItem.content.push({
+                    type: 'todo_update',
+                    data: { ...jsonData },
+                  });
+                }
+                chatList.value = [...chatList.value];
+              }
+              if (currentEventType === 'error') {
+                sealOpenThinkingBlocks(lastItem, startTime);
+                lastItem.content.push({
+                  type: 'sse_error',
+                  data: { ...jsonData },
+                });
+                chatList.value = [...chatList.value];
+              }
+            }
+          } catch (e) {
+            console.error('JSON解析错误:', e, '原始数据:', line);
+          }
+        }
+      }
+    }
+
+    if (controller.signal.aborted || isUnmounted) return;
+
+    // 流结束：闭合所有仍 pending 的思考段（含多轮里最后一段）；默认展开，由用户点击收起
+    const thinkDuration = Math.round((performance.now() - startTime) / 1000);
+    let sealedEndThinking = false;
+    lastItem.content.forEach((c: any, i: number) => {
+      if (c?.type === 'thinking' && c.status === 'pending') {
+        sealedEndThinking = true;
+        lastItem.content[i] = {
+          ...c,
+          status: 'complete',
+          collapsed: false,
+          data: {
+            ...c.data,
+            title: c.data?.title && c.data.title !== '思考中...' ? c.data.title : `已完成思考(耗时${thinkDuration}秒)`,
+          },
+        };
+      }
+    });
+    if (sealedEndThinking) {
+      chatList.value = [...chatList.value];
+    }
+
+    // 流正常结束后，保存缓存和更新 session_id
+    if (isStreamFinished) {
+      // 回答完成后收起 retrieval / plan 的展开区域
+      lastItem.content.forEach((c: { type?: string; expanded?: boolean }) => {
+        if ((c.type === 'retrieval' || c.type === 'plan') && c.expanded !== undefined) {
+          c.expanded = false;
+        }
+      });
+
+      // 更新 session_id
+      if (receivedSessionId && chatList.value === streamChatListRef) {
+        sessionId.value = receivedSessionId;
+        isNewChat.value = false;
+      }
+      if (streamSessionId) {
+        sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
+        emit('session-finished', { sessionId: streamSessionId });
+      }
+    }
+  } catch (error: unknown) {
+    const err = error as { name?: string };
+    if (controller.signal.aborted || err?.name === 'AbortError') {
+      // 请求已停止或组件已卸载，不再改写为错误态
+    } else {
+      console.error('请求出错:', error);
+      lastItem.role = 'error';
+      const displayMessage = formatAiChatError(error);
+      notifyPreparedAnalysisFailure(streamSessionId, displayMessage);
+      const thinkIdx = lastItem.content.findIndex((c: { type?: string }) => c.type === 'thinking');
+      if (thinkIdx >= 0) {
+        const c = lastItem.content[thinkIdx];
+        lastItem.content[thinkIdx] = {
+          ...c,
+          status: 'error',
+          data: {
+            ...c.data,
+            text: displayMessage,
+          },
+        };
+      }
+      const md = ensureMarkdownBlock(lastItem);
+      md.data = displayMessage;
+    }
+  } finally {
+    activeStreamHandles.delete(streamHandle);
+    if (!isUnmounted) {
+      loading.value = false;
+      removeStreamingSessionKey(streamTrackingKey);
+    }
+  }
+};
+</script>
+<style lang="less" scoped>
+@import '../style/common.less';
+
+.chat-list-with-scroll-btn {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+}
+
+.chat-list-with-scroll-btn :deep(.t-chat) {
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-scroll-to-bottom-floating {
+  z-index: 999;
+}
+
+.chat-cancel-plain {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--td-warning-color);
+}
+
+.chat-cancel-plain--merged {
+  margin-top: 8px;
+}
+
+.turn-timeline-block {
+  margin-top: 10px;
+}
+
+.turn-timeline-block__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.turn-timeline-block__logo {
+  font-size: 14px;
+  margin: 10px 0;
+  line-height: 22px;
+}
+
+.turn-timeline-block__title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  text-align: left;
+}
+
+.turn-timeline-block__chev {
+  flex-shrink: 0;
+  font-size: 18px;
+  color: var(--td-text-color-placeholder);
+}
+
+.turn-timeline-block__body {
+  margin-top: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--td-scrollbar-color);
+}
+
+::-webkit-scrollbar-thumb:horizontal:hover {
+  background-color: var(--td-scrollbar-hover-color);
+}
+
+::-webkit-scrollbar-track {
+  background-color: var(--td-scroll-track-color);
+}
+
+.chat-sender-prefix {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: center;
+  overflow: visible;
+}
+.chat-sender-prefix .chat-sender-select {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chat-sender-select {
+  width: fit-content;
+  min-width: 0;
+}
+.chat-sender-select :deep(.t-select__wrap),
+.chat-sender-select :deep(.t-input) {
+  width: auto !important;
+  min-width: 0;
+}
+
+:deep(.t-chat__text--user),
+:deep(.t-chat__item--variant--base.t-chat__item__role--user .t-chat__item__content) {
+  background-color: var(--chat-user-msg-bg) !important;
+  color: var(--chat-user-msg-color);
+  border-radius: var(--td-radius-default, 6px);
+  padding: 10px 14px;
+  font-size: var(--td-font-size-body-medium, 14px);
+  line-height: 1.65;
+}
+
+.sender-select__icon {
+  color: var(--td-brand-color);
+  font-size: 14px;
+}
+
+/**
+ * 欢迎区：新会话居中展示欢迎文案 + 建议问题卡片。
+ * 用户发送第一条消息后自动隐藏，切换回 t-chat-list 正常对话视图。
+ */
+.welcome-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 24px 120px;
+  pointer-events: none;
+  overflow-y: auto;
+}
+
+.welcome-content {
+  max-width: 600px;
+  width: 100%;
+  text-align: center;
+  pointer-events: auto;
+}
+
+.welcome-text {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--td-text-color-primary);
+  margin: 0 0 24px;
+}
+
+.welcome-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.welcome-suggestions .suggestion-item {
+  box-sizing: border-box;
+  padding: 12px 16px;
+  background-color: var(--chat-suggestion-card-bg, #f5f5f5);
+  border: 1px solid var(--td-border-level-1-color, #e7e7e7);
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.welcome-suggestions .suggestion-item:hover {
+  background-color: var(--chat-suggestion-card-hover-bg, #ebebeb);
+  border-color: var(--td-border-level-2-color, #dcdcdc);
+}
+
+.welcome-suggestions .suggestion-item__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.welcome-suggestions .suggestion-item__category {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--chat-suggestion-category-color, var(--td-text-color-primary));
+}
+
+.welcome-suggestions .suggestion-item__question {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--chat-suggestion-question-color, var(--td-text-color-secondary));
+}
+</style>
+
+<style lang="less">
+.agent-select-dropdown .t-select-option {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  box-sizing: border-box;
+  align-items: flex-start;
+  padding: 8px 12px;
+  line-height: 1.5;
+}
+.agent-select-dropdown .t-select-option span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+.agent-select-dropdown .agent-option {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+.agent-select-dropdown .agent-option__label {
+  display: block;
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  margin-bottom: 4px;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.agent-select-dropdown .agent-option__desc {
+  margin: 0 0 6px;
+  font-size: 10px;
+  color: var(--chat-suggestion-question-color);
+  word-break: break-word;
+}
+.agent-select-dropdown .agent-option__link {
+  font-size: 12px;
+  color: var(--td-brand-color);
+  text-decoration: underline;
+}
+
+.agent-select-dropdown.t-select__dropdown .t-popup__content {
+  max-width: min(440px, calc(100vw - 32px));
+  box-sizing: border-box;
+  max-height: min(85vh, 560px);
+}
+.agent-select-dropdown.t-select__dropdown {
+  max-width: min(440px, calc(100vw - 32px));
+}
+
+.mcp-tools-popup-inner.t-popup__content {
+  padding: 0 !important;
+  max-width: min(440px, calc(100vw - 32px));
+  max-height: min(85vh, 560px);
+  box-sizing: border-box;
+}
+
+.gf-popup-inner.t-popup__content {
+  padding: 0 !important;
+  max-width: min(440px, calc(100vw - 32px));
+  max-height: min(85vh, 560px);
+  box-sizing: border-box;
+}
+</style>

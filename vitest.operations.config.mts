@@ -1,0 +1,21 @@
+import { fileURLToPath, URL } from 'node:url';
+import vue from '@vitejs/plugin-vue';
+import vueJsx from '@vitejs/plugin-vue-jsx';
+import { defineConfig } from 'vitest/config';
+import svgLoader from 'vite-svg-loader';
+
+export default defineConfig({
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    dedupe: ['vue', 'tdesign-icons-vue-next'],
+  },
+  plugins: [vue(), vueJsx(), svgLoader()],
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    include: [
+      'src/pages/monitor/commandHelper/rerun*.test.ts',
+      'src/pages/osportrait/utils/disk-*.test.ts',
+    ],
+  },
+});
