@@ -1,0 +1,127 @@
+<template>
+  <t-card :bordered="false" title="运维物料">
+    <template #actions>
+      <t-upload
+        :auto-upload="false"
+        :show-upload-progress="false"
+        :max="1"
+        accept="*"
+        @change="onFileChange"
+      >
+        <t-button theme="primary" :loading="uploading">上传文件</t-button>
+      </t-upload>
+      <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
+    </template>
+
+    <div class="manage-toolbar">
+      <t-input v-model="keyword" placeholder="名称 / 文件名 / sha256" clearable style="width: 280px" @enter="reload" />
+      <t-button variant="outline" @click="reload">查询</t-button>
+    </div>
+
+    <t-loading :loading="loading">
+      <t-empty v-if="!loading && rows.length === 0" title="暂无物料" />
+      <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+        <template #size_display="{ row }">{{ formatSize(row.size) }}</template>
+        <template #action="{ row }">
+          <t-space size="small">
+            <t-link theme="primary" :href="artifactApi.downloadUrl(row.id)" target="_blank">下载</t-link>
+            <t-button variant="text" size="small" theme="danger" @click="remove(row)">删除</t-button>
+          </t-space>
+        </template>
+      </t-table>
+    </t-loading>
+    <div v-if="total > 0" class="manage-pager">
+      <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
+    </div>
+    <p class="manage-tip">物料按 sha256 内容寻址存储；同一内容重复上传自动去重。API 也支持分片上传（/api/v1/artifacts/uploads）。</p>
+  </t-card>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { MessagePlugin } from 'tdesign-vue-next';
+import { artifactApi, type Artifact } from '@/manage/api';
+import { formatTime } from '@/manage/format';
+
+const loading = ref(false);
+const uploading = ref(false);
+const keyword = ref('');
+const page = ref(1);
+const pageSize = ref(20);
+const total = ref(0);
+const rows = ref<Artifact[]>([]);
+
+const columns = [
+  { colKey: 'id', title: 'ID', width: 70 },
+  { colKey: 'name', title: '名称', width: 180 },
+  { colKey: 'filename', title: '文件名', width: 180 },
+  { colKey: 'size_display', title: '大小', width: 100 },
+  { colKey: 'sha256_short', title: 'SHA256', width: 150 },
+  { colKey: 'created_name', title: '上传人', width: 110 },
+  { colKey: 'created_display', title: '上传时间', width: 170 },
+  { colKey: 'action', title: '操作', width: 140 },
+];
+const tableRows = computed(() =>
+  rows.value.map((row) => ({
+    ...row,
+    sha256_short: row.sha256 ? `${row.sha256.slice(0, 12)}…` : '-',
+    created_display: formatTime(row.created_at),
+  })),
+);
+
+function formatSize(size: number) {
+  if (!size) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = size;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index++;
+  }
+  return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+}
+
+async function load() {
+  loading.value = true;
+  try {
+    const data = await artifactApi.list({ page: page.value, page_size: pageSize.value, keyword: keyword.value || undefined });
+    rows.value = data.list || [];
+    total.value = data.total || 0;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载物料失败');
+  } finally {
+    loading.value = false;
+  }
+}
+function reload() {
+  page.value = 1;
+  load();
+}
+
+async function onFileChange(files: any[]) {
+  const file = files?.[0]?.raw;
+  if (!file) return;
+  uploading.value = true;
+  try {
+    await artifactApi.upload(file, file.name);
+    MessagePlugin.success('上传成功');
+    await reload();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '上传失败');
+  } finally {
+    uploading.value = false;
+  }
+}
+
+async function remove(row: Artifact) {
+  try {
+    await artifactApi.remove(row.id);
+    MessagePlugin.success('已删除');
+    await load();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  }
+}
+
+onMounted(load);
+</script>

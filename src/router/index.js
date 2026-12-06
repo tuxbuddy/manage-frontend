@@ -33,7 +33,7 @@ const defaultRouterList = [
   },
   {
     path: '/home',
-    redirect: '/instance/instance',
+    redirect: '/manage/projects',
   },
   // manage-service 独立控制台：与旧控制面的登录/菜单体系隔离
   {
@@ -47,6 +47,36 @@ const defaultRouterList = [
     component: () => import('@/pages/manage/ManageLayout.vue'),
     redirect: '/manage/projects',
     children: [
+      {
+        path: 'instances',
+        name: 'ManageInstances',
+        meta: { title: '实例' },
+        component: () => import('@/pages/manage/Instances.vue'),
+      },
+      {
+        path: 'monitoring',
+        name: 'ManageMonitoring',
+        meta: { title: '监控' },
+        component: () => import('@/pages/manage/Monitoring.vue'),
+      },
+      {
+        path: 'operations',
+        name: 'ManageOperations',
+        meta: { title: '运维任务' },
+        component: () => import('@/pages/manage/Operations.vue'),
+      },
+      {
+        path: 'artifacts',
+        name: 'ManageArtifacts',
+        meta: { title: '物料' },
+        component: () => import('@/pages/manage/Artifacts.vue'),
+      },
+      {
+        path: 'audit',
+        name: 'ManageAudit',
+        meta: { title: '操作记录' },
+        component: () => import('@/pages/manage/Audit.vue'),
+      },
       {
         path: 'projects',
         name: 'ManageProjects',
@@ -66,6 +96,24 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Repositories.vue'),
       },
       {
+        path: 'repository-ops',
+        name: 'ManageRepositoryOps',
+        meta: { title: '仓库运维' },
+        component: () => import('@/pages/manage/RepositoryOps.vue'),
+      },
+      {
+        path: 'ai',
+        name: 'ManageAI',
+        meta: { title: 'AI' },
+        component: () => import('@/pages/manage/AI.vue'),
+      },
+      {
+        path: 'commands',
+        name: 'ManageCommands',
+        meta: { title: '命令助手' },
+        component: () => import('@/pages/manage/Commands.vue'),
+      },
+      {
         path: 'users',
         name: 'ManageUsers',
         meta: { title: '用户' },
@@ -73,9 +121,34 @@ const defaultRouterList = [
       },
     ],
   },
+  // 旧控制面入口迁移：全部主入口/详情页都改走新控制台，不再依赖旧 tRPC 后端。
+  { path: '/login', redirect: '/manage/login' },
+  { path: '/instance', redirect: '/manage/instances' },
+  { path: '/instance/instanceDetail/:pathMatch(.*)*', redirect: '/manage/instances' },
+  { path: '/monitor', redirect: '/manage/commands' },
+  { path: '/monitor/commandHelper/log', redirect: '/manage/commands' },
+  { path: '/repository', redirect: '/manage/repository-ops' },
+  { path: '/repository/detail', redirect: '/manage/repository-ops' },
+  { path: '/ai/chat', redirect: '/manage/ai' },
+  { path: '/permission/reset-password', redirect: '/manage/projects' },
+  { path: '/setting/project', redirect: '/manage/projects' },
+  { path: '/ipDetail', redirect: '/manage/instances' },
+  { path: '/ipDetailLog', redirect: '/manage/operations' },
+  { path: '/ipDetailCommandLog', redirect: '/manage/commands' },
+  // 旧控制面入口迁移：等价页面直接跳到新控制台；旧详情页/兼容模式仍可访问。
+  { path: '/instance/instance', redirect: '/manage/instances' },
+  { path: '/instance/cluster', redirect: '/manage/instances' },
+  { path: '/monitor/commandHelper', redirect: '/manage/commands' },
+  { path: '/repository/list', redirect: '/manage/repository-ops' },
+  { path: '/repository/tasks', redirect: '/manage/repository-ops' },
+  { path: '/repository/nodes', redirect: '/manage/repository-ops' },
+  { path: '/repository/sources', redirect: '/manage/repository-ops' },
+  { path: '/permission/operation-log', redirect: '/manage/audit' },
+  { path: '/osportrait/overview', redirect: '/manage/monitoring' },
+  { path: '/overview/dashboard', redirect: '/manage/projects' },
   {
     path: '/',
-    redirect: '/home',
+    redirect: '/manage/projects',
   },
   {
     path: '/:pathMatch(.*)*',

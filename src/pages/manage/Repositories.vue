@@ -23,6 +23,8 @@
             <t-button variant="text" size="small" @click="openSources(row)">上游源</t-button>
             <t-button variant="text" size="small" @click="openPackages(row)">包</t-button>
             <t-button variant="text" size="small" :loading="syncing === row.id" @click="sync(row)">同步</t-button>
+            <t-button variant="text" size="small" :loading="publishing === row.id" @click="publish(row)">发布</t-button>
+            <t-button variant="text" size="small" @click="openDelivery(row)">下发</t-button>
           </t-space>
         </template>
       </t-table>
@@ -93,18 +95,101 @@
       <t-pagination v-model="packagePage" v-model:pageSize="packagePageSize" :total="packageTotal" @change="loadPackages" />
     </div>
   </t-dialog>
+
+  <!-- 发布与下发 -->
+  <t-dialog v-model:visible="deliveryVisible" :header="`发布与下发 · ${current?.name || ''}`" :footer="false" width="900px">
+    <t-loading :loading="deliveryLoading">
+      <h4 class="manage-section-title">发布版本</h4>
+      <t-empty v-if="revisions.length === 0" title="尚未发布（先同步，再点仓库行的“发布”）" />
+      <template v-else>
+        <t-select v-model="selectedRevision" style="width: 380px" @change="loadNodeConfig">
+          <t-option
+            v-for="rev in revisions"
+            :key="rev.id"
+            :value="rev.revision_key"
+            :label="`${rev.revision_key} · ${rev.package_count} 包${rev.signed ? ' · 已签名' : ''}`"
+          />
+        </t-select>
+        <t-space size="small" align="center" style="margin-top: 8px">
+          <t-tag :theme="selectedRevisionMeta?.signed ? 'success' : 'warning'">
+            {{ selectedRevisionMeta?.signed ? 'GPG 已签名' : '未签名' }}
+          </t-tag>
+          <span v-if="nodeConfig" class="manage-tip">
+            {{ nodeConfig.package_format }} · {{ nodeConfig.arch }} · {{ nodeConfig.revision_url }}
+          </span>
+        </t-space>
+
+        <template v-if="nodeConfig">
+          <h4 class="manage-section-title">节点配置</h4>
+          <t-empty v-if="nodeConfig.files.length === 0" title="无需要下发的文件" />
+          <div v-for="file in nodeConfig.files" :key="file.path" class="manage-file">
+            <div class="manage-file-head">
+              <code>{{ file.path }}</code>
+              <t-button variant="text" size="small" @click="copyText(file.content)">复制</t-button>
+            </div>
+            <pre class="manage-code">{{ file.content }}</pre>
+          </div>
+          <p v-if="nodeConfig.commands.length" class="manage-tip">
+            应用后执行：<code>{{ nodeConfig.commands.join(' && ') }}</code>
+          </p>
+        </template>
+
+        <h4 class="manage-section-title">下发到节点</h4>
+        <t-space align="center">
+          <t-select
+            v-model="selectedAgentIds"
+            multiple
+            filterable
+            clearable
+            style="width: 420px"
+            placeholder="选择节点"
+          >
+            <t-option
+              v-for="agent in agents"
+              :key="agent.id"
+              :value="agent.id"
+              :label="`${agent.hostname} · ${agent.os_family || '?'} ${agent.arch || ''} · ${agent.ip}`"
+            />
+          </t-select>
+          <t-button
+            theme="primary"
+            :disabled="!selectedRevision || selectedAgentIds.length === 0"
+            :loading="distributing"
+            @click="distribute"
+          >
+            下发所选版本
+          </t-button>
+        </t-space>
+        <p class="manage-tip">
+          后端会校验节点 OS 家族与架构：deb 仓库只能下发给 debian 系节点，rpm 仓库反之。agent 通过 HTTP 拉取配置并回报状态。
+        </p>
+
+        <t-loading :loading="distributionLoading">
+          <t-empty v-if="distributions.length === 0" title="尚无下发记录" />
+          <t-table v-else row-key="id" :data="distributions" :columns="distributionColumns" size="small">
+            <template #status="{ row }">
+              <t-tag :theme="row.status === 'applied' ? 'success' : row.status === 'failed' ? 'danger' : 'warning'">
+                {{ row.status }}
+              </t-tag>
+            </template>
+          </t-table>
+        </t-loading>
+      </template>
+    </t-loading>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
-import { manageApi, repositoryApi, type Project, type Repository, type RepositoryPackage, type UpstreamSource } from '@/manage/api';
+import { manageApi, repositoryApi, type Agent, type NodeConfig, type Project, type Repository, type RepositoryDistribution, type RepositoryPackage, type RepositoryRevision, type UpstreamSource } from '@/manage/api';
 
 const loading = ref(false);
 const projects = ref<Project[]>([]);
 const projectId = ref<number | undefined>(undefined);
 const repos = ref<Repository[]>([]);
 const syncing = ref(0);
+const publishing = ref(0);
 
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },
@@ -114,7 +199,7 @@ const columns = [
   { colKey: 'mirror_path', title: '镜像路径', width: 180 },
   { colKey: 'source_count', title: '上游源', width: 90 },
   { colKey: 'status', title: '状态', width: 90 },
-  { colKey: 'action', title: '操作', width: 200 },
+  { colKey: 'action', title: '操作', width: 300 },
 ];
 
 async function loadProjects() {
@@ -191,6 +276,20 @@ async function sync(row: Repository) {
     MessagePlugin.error(error?.message || '同步失败');
   } finally {
     syncing.value = 0;
+  }
+}
+
+async function publish(row: Repository) {
+  publishing.value = row.id;
+  try {
+    const data = await repositoryApi.publish(row.id);
+    const task = data.task;
+    const theme = task.status === 'success' ? 'success' : 'error';
+    MessagePlugin[theme](`发布${task.status === 'success' ? '完成' : '失败'}：${task.summary}`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '发布失败');
+  } finally {
+    publishing.value = 0;
   }
 }
 
@@ -300,6 +399,104 @@ async function openPackages(row: Repository) {
   await loadPackages();
 }
 
+// 发布版本 / 节点配置 / 下发
+const deliveryVisible = ref(false);
+const deliveryLoading = ref(false);
+const revisions = ref<RepositoryRevision[]>([]);
+const selectedRevision = ref('');
+const nodeConfig = ref<NodeConfig | null>(null);
+const agents = ref<Agent[]>([]);
+const selectedAgentIds = ref<number[]>([]);
+const distributing = ref(false);
+const distributionLoading = ref(false);
+const distributions = ref<RepositoryDistribution[]>([]);
+const selectedRevisionMeta = computed(() =>
+  revisions.value.find((item) => item.revision_key === selectedRevision.value),
+);
+const distributionColumns = [
+  { colKey: 'agent_hostname', title: '节点', width: 140 },
+  { colKey: 'revision_key', title: '版本', ellipsis: true },
+  { colKey: 'status', title: '状态', width: 90 },
+  { colKey: 'message', title: '结果', ellipsis: true },
+];
+
+async function openDelivery(row: Repository) {
+  current.value = row;
+  deliveryVisible.value = true;
+  deliveryLoading.value = true;
+  selectedRevision.value = '';
+  selectedAgentIds.value = [];
+  nodeConfig.value = null;
+  revisions.value = [];
+  distributions.value = [];
+  try {
+    const data = await repositoryApi.listRevisions(row.id, { page: 1, page_size: 20 });
+    revisions.value = data.list || [];
+    if (revisions.value.length > 0) {
+      selectedRevision.value = revisions.value[0].revision_key;
+      await loadNodeConfig();
+    }
+    await Promise.all([loadAgents(), loadDistributions()]);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载发布信息失败');
+  } finally {
+    deliveryLoading.value = false;
+  }
+}
+async function loadNodeConfig() {
+  if (!current.value || !selectedRevision.value) return;
+  try {
+    const data = await repositoryApi.getNodeConfig(current.value.id, selectedRevision.value);
+    nodeConfig.value = data.config;
+  } catch (error: any) {
+    nodeConfig.value = null;
+    MessagePlugin.warning(error?.message || '加载节点配置失败');
+  }
+}
+async function loadAgents() {
+  try {
+    const data = await manageApi.listAgents({ page: 1, page_size: 200 });
+    agents.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载节点失败');
+  }
+}
+async function loadDistributions() {
+  if (!current.value) return;
+  distributionLoading.value = true;
+  try {
+    const data = await repositoryApi.listDistributions(current.value.id, { page: 1, page_size: 50 });
+    distributions.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载下发记录失败');
+  } finally {
+    distributionLoading.value = false;
+  }
+}
+async function distribute() {
+  if (!current.value || !selectedRevision.value) return;
+  distributing.value = true;
+  try {
+    const data = await repositoryApi.createDistribution(current.value.id, {
+      agent_ids: selectedAgentIds.value,
+      revision: selectedRevision.value,
+    });
+    MessagePlugin.success(`已下发 ${data.list.length} 个节点`);
+    selectedAgentIds.value = [];
+    await loadDistributions();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下发失败');
+  } finally {
+    distributing.value = false;
+  }
+}
+function copyText(text: string) {
+  navigator.clipboard
+    ?.writeText(text)
+    .then(() => MessagePlugin.success('已复制'))
+    .catch(() => MessagePlugin.error('复制失败'));
+}
+
 onMounted(async () => {
   await loadProjects();
   await loadRepos();
@@ -327,5 +524,31 @@ onMounted(async () => {
   margin: 8px 0 0;
   color: #999;
   font-size: 12px;
+}
+.manage-section-title {
+  margin: 16px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.manage-file {
+  margin-bottom: 8px;
+  border: 1px solid #e7e7e7;
+  border-radius: 4px;
+}
+.manage-file-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: #f7f7f7;
+}
+.manage-code {
+  margin: 0;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>
