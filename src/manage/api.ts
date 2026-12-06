@@ -637,6 +637,8 @@ export interface RepositoryTaskLog {
 
 export const repositoryExtraApi = {
   remove: (id: number) => del<{ ok: boolean }>(`/api/v1/repositories/${id}`),
+  syncAsync: (id: number) => post<{ queued: boolean }>(`/api/v1/repositories/${id}/sync-async`),
+  publishAsync: (id: number) => post<{ queued: boolean }>(`/api/v1/repositories/${id}/publish-async`),
   updateSource: (repositoryId: number, sourceId: number, data: Record<string, unknown>) =>
     patch<{ source: UpstreamSource }>(`/api/v1/repositories/${repositoryId}/sources/${sourceId}`, data),
   removeSource: (repositoryId: number, sourceId: number) =>

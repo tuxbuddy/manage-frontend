@@ -8,6 +8,8 @@
         <t-option v-for="repo in repositories" :key="repo.id" :value="repo.id" :label="`${repo.name}（${repo.package_format}）`" />
       </t-select>
       <t-button variant="outline" :loading="loading" @click="loadAll">刷新</t-button>
+      <t-button variant="outline" :disabled="!repositoryId" @click="syncAsync">后台同步</t-button>
+      <t-button variant="outline" :disabled="!repositoryId" @click="publishAsync">后台发布</t-button>
       <t-button theme="danger" variant="outline" :disabled="!repositoryId" @click="removeRepository">删除仓库</t-button>
     </template>
 
@@ -208,6 +210,23 @@ async function loadRepositories() {
   if (repositories.value.length) repositoryId.value = repositories.value[0].id;
   await loadAll();
 }
+async function syncAsync() {
+  try {
+    await repositoryExtraApi.syncAsync(repositoryId.value);
+    MessagePlugin.success('同步任务已排队，稍后刷新任务列表');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '排队失败');
+  }
+}
+async function publishAsync() {
+  try {
+    await repositoryExtraApi.publishAsync(repositoryId.value);
+    MessagePlugin.success('发布任务已排队，稍后刷新任务列表');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '排队失败');
+  }
+}
+
 async function loadAll() {
   if (!repositoryId.value) return;
   loading.value = true;
