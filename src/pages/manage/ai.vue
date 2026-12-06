@@ -12,6 +12,7 @@
 
     <div class="ai-layout">
       <aside class="ai-sessions">
+        <t-input v-model="sessionKeyword" placeholder="搜索会话" clearable size="small" @enter="searchSessions" @clear="loadSessions" />
         <t-empty v-if="sessions.length === 0" title="暂无会话" />
         <div
           v-for="session in sessions"
@@ -39,7 +40,8 @@
         </div>
         <div class="ai-input">
           <t-textarea v-model="input" :autosize="{ minRows: 2, maxRows: 6 }" placeholder="描述问题；Ctrl/⌘+Enter 发送" @keydown="onKeydown" />
-          <t-button theme="primary" :loading="streaming" :disabled="!configured || !input.trim()" @click="send">发送</t-button>
+          <t-button v-if="streaming" theme="danger" variant="outline" @click="cancelStream">停止</t-button>
+          <t-button v-else theme="primary" :disabled="!configured || !input.trim()" @click="send">发送</t-button>
         </div>
       </section>
     </div>
@@ -61,6 +63,7 @@ const messages = ref<AIMessage[]>([]);
 const input = ref('');
 const streaming = ref(false);
 const streamingText = ref('');
+const sessionKeyword = ref('');
 const messagesRef = ref<HTMLElement | null>(null);
 
 async function loadConfig() {
@@ -82,6 +85,28 @@ async function loadSessions() {
     loading.value = false;
   }
 }
+async function searchSessions() {
+  if (!sessionKeyword.value.trim()) {
+    await loadSessions();
+    return;
+  }
+  try {
+    const data = await aiApi.searchSessions(sessionKeyword.value.trim());
+    sessions.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '搜索失败');
+  }
+}
+async function cancelStream() {
+  if (!currentId.value) return;
+  try {
+    await aiApi.cancelSession(currentId.value);
+    MessagePlugin.success('已请求停止');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '取消失败');
+  }
+}
+
 async function newSession() {
   try {
     const data = await aiApi.createSession({ project_id: projectId.value || undefined, title: '新会话' });

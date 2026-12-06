@@ -693,6 +693,9 @@ export const aiApi = {
   listSessions: () => get<{ list: AISession[] }>('/api/v1/ai/sessions'),
   createSession: (data: { project_id?: number; title?: string }) =>
     post<{ session: AISession }>('/api/v1/ai/sessions', data),
+  searchSessions: (keyword: string) =>
+    get<{ list: AISession[] }>('/api/v1/ai/sessions/search', { keyword }),
+  cancelSession: (id: number) => post<{ cancelled: boolean }>(`/api/v1/ai/sessions/${id}/cancel`),
   getSession: (id: number) =>
     get<{ session: AISession; messages: AIMessage[] }>(`/api/v1/ai/sessions/${id}`),
   deleteSession: (id: number) => del<{ ok: boolean }>(`/api/v1/ai/sessions/${id}`),
