@@ -45,8 +45,14 @@ const defaultRouterList = [
   {
     path: '/manage',
     component: () => import('@/pages/manage/ManageLayout.vue'),
-    redirect: '/manage/projects',
+    redirect: '/manage/dashboard',
     children: [
+      {
+        path: 'dashboard',
+        name: 'ManageDashboard',
+        meta: { title: '总览' },
+        component: () => import('@/pages/manage/Dashboard.vue'),
+      },
       {
         path: 'instances',
         name: 'ManageInstances',
@@ -70,6 +76,12 @@ const defaultRouterList = [
         name: 'ManageArtifacts',
         meta: { title: '物料' },
         component: () => import('@/pages/manage/Artifacts.vue'),
+      },
+      {
+        path: 'organization',
+        name: 'ManageOrganization',
+        meta: { title: '组织' },
+        component: () => import('@/pages/manage/Organization.vue'),
       },
       {
         path: 'audit',

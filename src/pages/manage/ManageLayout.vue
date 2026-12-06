@@ -54,6 +54,7 @@ const passwordSaving = ref(false);
 const passwordForm = reactive({ old_password: '', new_password: '' });
 const navs = computed(() => {
   const items = [
+    { path: '/manage/dashboard', label: '总览' },
     { path: '/manage/projects', label: '项目' },
     { path: '/manage/instances', label: '实例' },
     { path: '/manage/agents', label: '节点' },
@@ -61,6 +62,7 @@ const navs = computed(() => {
     { path: '/manage/repositories', label: '仓库' },
     { path: '/manage/repository-ops', label: '仓库运维' },
     { path: '/manage/commands', label: '命令' },
+    { path: '/manage/organization', label: '组织' },
     { path: '/manage/operations', label: '运维' },
     { path: '/manage/artifacts', label: '物料' },
     { path: '/manage/ai', label: 'AI' },
