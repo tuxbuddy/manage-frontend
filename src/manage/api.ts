@@ -177,6 +177,11 @@ export const manageApi = {
     get<PageData<ManageUser>>('/api/v1/users', params as Record<string, unknown>),
   createUser: (data: { username: string; password: string; display_name?: string; is_super_admin?: boolean }) =>
     post<{ user: ManageUser }>('/api/v1/users', data),
+  updateUser: (id: number, data: { username?: string; display_name?: string; is_super_admin?: boolean; status?: number }) =>
+    patch<{ user: ManageUser }>(`/api/v1/users/${id}`, data),
+  deleteUser: (id: number) => del<{ ok: boolean }>(`/api/v1/users/${id}`),
+  resetUserPassword: (id: number, newPassword: string) =>
+    post<{ ok: boolean }>(`/api/v1/users/${id}/password`, { new_password: newPassword }),
 
   listProjects: (params: { page?: number; page_size?: number; keyword?: string }) =>
     get<PageData<Project>>('/api/v1/projects', params as Record<string, unknown>),
@@ -184,6 +189,7 @@ export const manageApi = {
     post<{ project: Project }>('/api/v1/projects', data),
   updateProject: (id: number, data: { name?: string; description?: string }) =>
     patch<{ project: Project }>(`/api/v1/projects/${id}`, data),
+  deleteProject: (id: number) => del<{ ok: boolean }>(`/api/v1/projects/${id}`),
   listMembers: (id: number) => get<{ list: ProjectMember[] }>(`/api/v1/projects/${id}/members`),
   addMember: (id: number, data: { user_id: number; role: string }) =>
     post<{ member: ProjectMember }>(`/api/v1/projects/${id}/members`, data),

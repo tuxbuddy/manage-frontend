@@ -19,6 +19,7 @@
           <t-space size="small">
             <t-button variant="text" size="small" @click="openMembers(row)">成员</t-button>
             <t-button v-if="canManage(row)" variant="text" size="small" @click="openEdit(row)">编辑</t-button>
+            <t-button v-if="canManage(row)" variant="text" size="small" theme="danger" @click="removeProject(row)">删除</t-button>
           </t-space>
         </template>
       </t-table>
@@ -96,7 +97,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { manageApi, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
@@ -154,6 +155,23 @@ const createForm = reactive({ name: '', en_name: '', description: '' });
 const projectRules = {
   name: [{ required: true, message: '请输入项目名称', type: 'error' as const }],
 };
+function removeProject(row: Project) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除项目',
+    body: `确认删除项目「${row.name}」？仍有节点/仓库/自定义命令时会被拒绝。`,
+    onConfirm: async () => {
+      try {
+        await manageApi.deleteProject(row.id);
+        MessagePlugin.success('项目已删除');
+        await load();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+      dialog.hide();
+    },
+  });
+}
+
 function openCreate() {
   createForm.name = '';
   createForm.en_name = '';

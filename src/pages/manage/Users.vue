@@ -23,6 +23,13 @@
           <template #status="{ row }">
             <t-tag :theme="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</t-tag>
           </template>
+          <template #action="{ row }">
+            <t-space size="small">
+              <t-button variant="text" size="small" @click="openEdit(row)">编辑</t-button>
+              <t-button variant="text" size="small" @click="openReset(row)">重置密码</t-button>
+              <t-button variant="text" size="small" theme="danger" @click="removeUser(row)">删除</t-button>
+            </t-space>
+          </template>
         </t-table>
       </t-loading>
 
@@ -52,11 +59,34 @@
       </div>
     </t-form>
   </t-dialog>
+
+  <t-dialog v-model:visible="editVisible" header="编辑用户" :footer="false" width="460px">
+    <t-form :data="editForm" label-align="top" @submit="submitEdit">
+      <t-form-item label="用户名"><t-input v-model="editForm.username" /></t-form-item>
+      <t-form-item label="显示名"><t-input v-model="editForm.display_name" /></t-form-item>
+      <t-form-item label="超级管理员"><t-switch v-model="editForm.is_super_admin" /></t-form-item>
+      <t-form-item label="启用"><t-switch v-model="editForm.enabled" /></t-form-item>
+      <div class="manage-dialog-actions">
+        <t-button variant="outline" @click="editVisible = false">取消</t-button>
+        <t-button theme="primary" type="submit" :loading="saving">保存</t-button>
+      </div>
+    </t-form>
+  </t-dialog>
+
+  <t-dialog v-model:visible="resetVisible" header="重置密码" :footer="false" width="420px">
+    <t-form :data="resetForm" label-align="top" @submit="submitReset">
+      <t-form-item label="新密码"><t-input v-model="resetForm.password" type="password" placeholder="至少 6 位" /></t-form-item>
+      <div class="manage-dialog-actions">
+        <t-button variant="outline" @click="resetVisible = false">取消</t-button>
+        <t-button theme="primary" type="submit" :loading="resetting">重置</t-button>
+      </div>
+    </t-form>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { manageApi, manageSession, type ManageUser } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
@@ -75,6 +105,7 @@ const columns = [
   { colKey: 'is_super_admin', title: '类型', width: 110 },
   { colKey: 'status', title: '状态', width: 90 },
   { colKey: 'created_display', title: '创建时间', width: 170 },
+  { colKey: 'action', title: '操作', width: 220 },
 ];
 const rows = computed(() => list.value.map((item) => ({ ...item, created_display: formatTime(item.created_at) })));
 
@@ -94,6 +125,79 @@ async function load() {
 function reload() {
   page.value = 1;
   load();
+}
+
+const editVisible = ref(false);
+const saving = ref(false);
+const editing = ref<ManageUser | null>(null);
+const editForm = reactive({ username: '', display_name: '', is_super_admin: false, enabled: true });
+
+function openEdit(row: ManageUser) {
+  editing.value = row;
+  editForm.username = row.username;
+  editForm.display_name = row.display_name;
+  editForm.is_super_admin = row.is_super_admin;
+  editForm.enabled = row.status === 1;
+  editVisible.value = true;
+}
+async function submitEdit() {
+  if (!editing.value) return;
+  saving.value = true;
+  try {
+    await manageApi.updateUser(editing.value.id, {
+      username: editForm.username, display_name: editForm.display_name,
+      is_super_admin: editForm.is_super_admin, status: editForm.enabled ? 1 : 0,
+    });
+    MessagePlugin.success('已保存');
+    editVisible.value = false;
+    await load();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '保存失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+const resetVisible = ref(false);
+const resetting = ref(false);
+const resetTarget = ref<ManageUser | null>(null);
+const resetForm = reactive({ password: '' });
+function openReset(row: ManageUser) {
+  resetTarget.value = row;
+  resetForm.password = '';
+  resetVisible.value = true;
+}
+async function submitReset() {
+  if (!resetTarget.value || resetForm.password.length < 6) {
+    MessagePlugin.warning('新密码至少 6 位');
+    return;
+  }
+  resetting.value = true;
+  try {
+    await manageApi.resetUserPassword(resetTarget.value.id, resetForm.password);
+    MessagePlugin.success('密码已重置');
+    resetVisible.value = false;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '重置失败');
+  } finally {
+    resetting.value = false;
+  }
+}
+function removeUser(row: ManageUser) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除用户',
+    body: `确认删除用户「${row.username}」？`,
+    onConfirm: async () => {
+      try {
+        await manageApi.deleteUser(row.id);
+        MessagePlugin.success('已删除');
+        await load();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+      dialog.hide();
+    },
+  });
 }
 
 const createVisible = ref(false);
