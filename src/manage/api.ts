@@ -753,3 +753,30 @@ export const aiApi = {
     }
   },
 };
+
+// ==================== 存储节点 / 分发 / 业务层级 ====================
+
+export interface StorageNode {
+  id: number;
+  project_id: number;
+  name: string;
+  kind: string;
+  base_url: string;
+  root_path: string;
+  status: string;
+  message: string;
+  last_probe_at?: number;
+  created_at: number;
+}
+
+export const storageNodeApi = {
+  list: (projectId: number) => get<{ list: StorageNode[] }>(`/api/v1/projects/${projectId}/storage-nodes`),
+  create: (projectId: number, data: { name: string; kind: string; base_url?: string; root_path?: string }) =>
+    post<{ node: StorageNode; token?: string }>(`/api/v1/projects/${projectId}/storage-nodes`, data),
+  probe: (nodeId: number) => post<{ node: StorageNode }>(`/api/v1/storage-nodes/${nodeId}/probe`),
+  remove: (nodeId: number) => del<{ ok: boolean }>(`/api/v1/storage-nodes/${nodeId}`),
+  distribute: (repositoryId: number, data: { node_id: number; revision?: string }) =>
+    post<{ distribution: Record<string, unknown> }>(`/api/v1/repositories/${repositoryId}/storage-distributions`, data),
+  listDistributions: (repositoryId: number) =>
+    get<{ list: Array<Record<string, unknown>> }>(`/api/v1/repositories/${repositoryId}/storage-distributions`),
+};

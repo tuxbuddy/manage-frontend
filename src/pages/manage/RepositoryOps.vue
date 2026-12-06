@@ -60,6 +60,21 @@
         </t-col>
       </t-row>
 
+      <t-card :bordered="false" title="存储节点" size="small" class="manage-section">
+        <div class="manage-toolbar">
+          <t-button variant="outline" @click="openNode">新建节点</t-button>
+        </div>
+        <t-table row-key="id" size="small" :data="storageNodes" :columns="nodeColumns">
+          <template #node_action="{ row }">
+            <t-space size="small">
+              <t-button variant="text" size="small" @click="probeNode(row)">探测</t-button>
+              <t-button variant="text" size="small" @click="distributeNode(row)">分发最新版本</t-button>
+              <t-button variant="text" size="small" theme="danger" @click="removeNode(row)">删除</t-button>
+            </t-space>
+          </template>
+        </t-table>
+      </t-card>
+
       <t-card :bordered="false" title="GPG 公钥" size="small" class="manage-section">
         <div class="manage-toolbar">
           <t-input v-model="gpgName" placeholder="密钥名称（可选）" style="width: 160px" />
@@ -118,6 +133,24 @@
       </t-form>
     </t-dialog>
 
+    <t-dialog v-model:visible="nodeVisible" header="新建存储节点" :footer="false" width="520px">
+      <t-form :data="nodeForm" label-align="top" @submit="submitNode">
+        <t-form-item label="名称"><t-input v-model="nodeForm.name" /></t-form-item>
+        <t-form-item label="类型">
+          <t-select v-model="nodeForm.kind">
+            <t-option value="local" label="local（本机目录）" />
+            <t-option value="remote" label="remote（repository-node）" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="根目录（local）"><t-input v-model="nodeForm.root_path" /></t-form-item>
+        <t-form-item label="Base URL（remote）"><t-input v-model="nodeForm.base_url" placeholder="http://10.0.0.5:19090" /></t-form-item>
+        <div class="manage-dialog-actions">
+          <t-button variant="outline" @click="nodeVisible = false">取消</t-button>
+          <t-button theme="primary" type="submit" :loading="nodeSaving">创建</t-button>
+        </div>
+      </t-form>
+    </t-dialog>
+
     <t-drawer v-model:visible="taskVisible" :header="`任务日志 · #${taskDetail?.task?.id || ''}`" size="720px" :footer="false">
       <p v-if="taskDetail" class="manage-tip">{{ taskDetail.task.status }} · {{ taskDetail.task.summary }}</p>
       <t-timeline v-if="taskDetail">
@@ -136,12 +169,14 @@ import {
   manageApi,
   repositoryApi,
   repositoryExtraApi,
+  storageNodeApi,
   type Agent,
   type Project,
   type Repository,
   type RepositoryPackage,
   type RepositoryTask,
   type RepositoryTaskLog,
+  type StorageNode,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
@@ -166,6 +201,19 @@ const gpgVisible = ref(false);
 const gpgSaving = ref(false);
 const gpgName = ref('');
 const gpgForm = reactive({ name: '', public_key: '' });
+
+const storageNodes = ref<StorageNode[]>([]);
+const nodeColumns = [
+  { colKey: 'name', title: '名称', width: 150 },
+  { colKey: 'kind', title: '类型', width: 90 },
+  { colKey: 'status', title: '状态', width: 100 },
+  { colKey: 'base_url', title: '地址', ellipsis: true },
+  { colKey: 'root_path', title: '根目录', ellipsis: true },
+  { colKey: 'node_action', title: '操作', width: 240 },
+];
+const nodeVisible = ref(false);
+const nodeSaving = ref(false);
+const nodeForm = reactive({ name: '', kind: 'local', root_path: '', base_url: '' });
 
 const tasks = ref<RepositoryTask[]>([]);
 const taskColumns = [
@@ -227,11 +275,68 @@ async function publishAsync() {
   }
 }
 
+async function loadNodes() {
+  if (!projectId.value) return;
+  const data = await storageNodeApi.list(projectId.value);
+  storageNodes.value = data.list || [];
+}
+function openNode() {
+  nodeForm.name = '';
+  nodeForm.kind = 'local';
+  nodeForm.root_path = '';
+  nodeForm.base_url = '';
+  nodeVisible.value = true;
+}
+async function submitNode() {
+  nodeSaving.value = true;
+  try {
+    const result = await storageNodeApi.create(projectId.value, { ...nodeForm });
+    if (result.token) {
+      MessagePlugin.success('节点已创建；worker token：' + result.token);
+    } else {
+      MessagePlugin.success('节点已创建');
+    }
+    nodeVisible.value = false;
+    await loadNodes();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '创建失败');
+  } finally {
+    nodeSaving.value = false;
+  }
+}
+async function probeNode(row: StorageNode) {
+  try {
+    const result = await storageNodeApi.probe(row.id);
+    MessagePlugin.success('探测结果：' + result.node.status + ' ' + result.node.message);
+    await loadNodes();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '探测失败');
+  }
+}
+async function distributeNode(row: StorageNode) {
+  if (!repositoryId.value) return;
+  try {
+    await storageNodeApi.distribute(repositoryId.value, { node_id: row.id });
+    MessagePlugin.success('已分发最新版本到 ' + row.name);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '分发失败');
+  }
+}
+async function removeNode(row: StorageNode) {
+  try {
+    await storageNodeApi.remove(row.id);
+    MessagePlugin.success('已删除');
+    await loadNodes();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  }
+}
+
 async function loadAll() {
   if (!repositoryId.value) return;
   loading.value = true;
   try {
-    await Promise.all([loadSchedule(), loadGPG(), loadTasks(), loadPackages()]);
+    await Promise.all([loadSchedule(), loadGPG(), loadTasks(), loadPackages(), loadNodes()]);
   } finally {
     loading.value = false;
   }
