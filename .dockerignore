@@ -7,7 +7,6 @@
 *.key
 **/*.key
 node_modules
-dist
 dist-ssr
 .stylelintcache
 .history
