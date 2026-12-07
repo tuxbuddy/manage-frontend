@@ -20,10 +20,22 @@
         <div class="manage-stat"><span>集群</span><b>{{ overview.cluster_count }}</b></div>
       </div>
 
+      <t-divider>内核分布</t-divider>
+      <div class="manage-toolbar">
+        <t-tag v-for="item in kernelStats" :key="item.kernel" variant="outline">
+          {{ item.kernel }}：{{ item.count }}
+        </t-tag>
+        <t-empty v-if="kernelStats.length === 0" title="暂无内核数据" />
+      </div>
+
+      <t-divider>业务实例数</t-divider>
+      <t-table row-key="row_key" size="small" :data="businessRows" :columns="businessColumns" />
+
       <t-divider>集群</t-divider>
       <div class="manage-toolbar">
         <t-input v-model="clusterName" placeholder="新集群名称" style="width: 220px" />
         <t-button variant="outline" :disabled="!projectId" @click="createCluster">新建集群</t-button>
+        <t-button variant="outline" :disabled="!projectId" @click="openMapping">集群映射导入</t-button>
         <t-tag v-for="c in clusters" :key="c.id" closable @close="removeCluster(c)">
           {{ c.name }}（{{ c.agent_count }}）
         </t-tag>
@@ -38,6 +50,9 @@
           <t-option value="allowed" label="allowed" />
           <t-option value="blocked" label="blocked" />
         </t-select>
+        <t-tag v-if="clusterFilter" closable variant="light" @close="clearClusterFilter">
+          集群：{{ clusterFilterName || clusterFilter }}
+        </t-tag>
         <t-input v-model="keyword" placeholder="主机名 / IP / MAC / 固资" clearable style="width: 260px" @enter="reload" />
         <t-button variant="outline" @click="reload">查询</t-button>
         <t-button variant="outline" :disabled="selected.length === 0" theme="danger" @click="batchRemove">
@@ -111,46 +126,44 @@
       </t-form>
     </t-dialog>
 
-    <t-drawer v-model:visible="detailVisible" :header="`实例详情 · ${current?.hostname || ''}`" size="720px" :footer="false">
-      <t-loading :loading="detailLoading">
-        <t-form v-if="current" :data="assetForm" label-align="top">
-          <div class="manage-form-grid">
-            <t-form-item label="主机名"><t-input v-model="assetForm.hostname" /></t-form-item>
-            <t-form-item label="IP"><t-input v-model="assetForm.ip" /></t-form-item>
-            <t-form-item label="固资"><t-input v-model="assetForm.asset_id" /></t-form-item>
-            <t-form-item label="SN"><t-input v-model="assetForm.sn" /></t-form-item>
-            <t-form-item label="操作系统"><t-input v-model="assetForm.os_name" /></t-form-item>
-            <t-form-item label="内核"><t-input v-model="assetForm.os_kernel" /></t-form-item>
-            <t-form-item label="负责人"><t-input v-model="assetForm.maintainer" /></t-form-item>
-            <t-form-item label="备负责人"><t-input v-model="assetForm.maintainer_bak" /></t-form-item>
-            <t-form-item label="业务线"><t-input v-model="assetForm.business_level1" /></t-form-item>
-            <t-form-item label="部门"><t-input v-model="assetForm.department" /></t-form-item>
-          </div>
-          <t-button theme="primary" :loading="saving" @click="saveAsset">保存资产信息</t-button>
-        </t-form>
-        <t-divider>软件包（{{ inventory?.packages?.length || 0 }}）</t-divider>
-        <t-table v-if="inventory" row-key="id" size="small" :data="inventory.packages" :columns="packageColumns" />
-        <t-divider>系统参数</t-divider>
-        <t-table v-if="inventory" row-key="id" size="small" :data="inventory.system_args" :columns="argColumns" />
-      </t-loading>
-    </t-drawer>
+    <t-dialog v-model:visible="mappingVisible" header="集群映射导入" :footer="false" width="680px">
+      <t-form label-align="top">
+        <t-form-item label="目标集群">
+          <t-select v-model="mappingCluster" clearable placeholder="选择集群">
+            <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="实例列表（每行：IP 或 UUID，可选第三列固资）">
+          <t-textarea v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }"
+            placeholder="10.0.0.1,aa:bb:cc:dd:ee:01,ASSET-001&#10;10.0.0.2" />
+        </t-form-item>
+        <t-button theme="primary" :loading="mappingSaving" @click="submitMapping">导入</t-button>
+      </t-form>
+    </t-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import {
   instanceApi,
+  instanceStatsApi,
   manageApi,
   type Agent,
+  type BusinessCount,
   type Cluster,
-  type InventoryView,
+  type KernelStat,
   type Project,
   type ProjectOverview,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
+const route = useRoute();
+const clusterFilter = ref(Number(route.query.cluster_id || 0));
+const clusterFilterName = computed(() =>
+  clusters.value.find((item) => item.id === clusterFilter.value)?.name || '');
 const projects = ref<Project[]>([]);
 const projectId = ref<number>(0);
 const clusters = ref<Cluster[]>([]);
@@ -163,6 +176,17 @@ const status = ref('');
 const keyword = ref('');
 const loading = ref(false);
 const selected = ref<number[]>([]);
+const kernelStats = ref<KernelStat[]>([]);
+const businessCounts = ref<BusinessCount[]>([]);
+const businessColumns = [
+  { colKey: 'business_level1', title: '业务线 1', width: 160 },
+  { colKey: 'business_level2', title: '业务线 2', width: 160 },
+  { colKey: 'business_level3', title: '业务线 3', width: 160 },
+  { colKey: 'count', title: '实例数', width: 100 },
+];
+const businessRows = computed(() =>
+  businessCounts.value.map((item, index) => ({ ...item, row_key: `biz-${index}` })),
+);
 
 const columns = [
   { colKey: 'row-select', type: 'multiple', width: 48 },
@@ -186,24 +210,24 @@ const tableRows = computed(() =>
     last_seen_display: formatTime(item.last_seen_at),
   })),
 );
-const packageColumns = [
-  { colKey: 'name', title: '包名', width: 220 },
-  { colKey: 'version', title: '版本', width: 160 },
-  { colKey: 'release', title: 'Release', width: 140 },
-  { colKey: 'arch', title: '架构', width: 100 },
-  { colKey: 'source', title: '来源', width: 80 },
-];
-const argColumns = [
-  { colKey: 'name', title: '参数', width: 220 },
-  { colKey: 'value', title: '值', ellipsis: true },
-];
 
 async function loadProjects() {
   const data = await manageApi.listProjects({ page: 1, page_size: 100 });
   projects.value = data.list || [];
+  const fromQuery = Number(route.query.project_id || 0);
+  if (fromQuery && projects.value.some((item) => item.id === fromQuery)) {
+    projectId.value = fromQuery;
+  }
   if (!projectId.value && projects.value.length > 0) {
     projectId.value = projects.value[0].id;
   }
+}
+function clearClusterFilter() {
+  clusterFilter.value = 0;
+  const query = { ...route.query };
+  delete query.cluster_id;
+  router.replace({ path: route.path, query });
+  reload();
 }
 async function loadClusters() {
   if (!projectId.value) return;
@@ -223,6 +247,7 @@ async function loadInstances() {
       page_size: pageSize.value,
       status: status.value || undefined,
       keyword: keyword.value || undefined,
+      cluster_id: clusterFilter.value || undefined,
     });
     rows.value = data.list || [];
     total.value = data.total || 0;
@@ -236,8 +261,22 @@ function reload() {
   page.value = 1;
   loadInstances();
 }
+async function loadStats() {
+  if (!projectId.value) return;
+  try {
+    const [kernelData, businessData] = await Promise.all([
+      instanceStatsApi.kernelStats(projectId.value, {}),
+      instanceStatsApi.businessCounts(projectId.value, {}),
+    ]);
+    kernelStats.value = kernelData.list || [];
+    businessCounts.value = businessData.list || [];
+  } catch {
+    kernelStats.value = [];
+    businessCounts.value = [];
+  }
+}
 async function reloadAll() {
-  await Promise.all([loadClusters(), loadOverview()]);
+  await Promise.all([loadClusters(), loadOverview(), loadStats()]);
   reload();
 }
 
@@ -305,45 +344,52 @@ async function submitImport() {
   }
 }
 
-const detailVisible = ref(false);
-const detailLoading = ref(false);
-const saving = ref(false);
-const current = ref<Agent | null>(null);
-const inventory = ref<InventoryView | null>(null);
-const assetForm = reactive({
-  hostname: '', ip: '', asset_id: '', sn: '', os_name: '', os_kernel: '',
-  maintainer: '', maintainer_bak: '', business_level1: '', department: '',
-});
-async function openDetail(row: Agent) {
-  current.value = row;
-  Object.assign(assetForm, {
-    hostname: row.hostname, ip: row.ip, asset_id: row.asset_id, sn: row.sn,
-    os_name: row.os_name, os_kernel: row.os_kernel, maintainer: row.maintainer,
-    maintainer_bak: row.maintainer_bak, business_level1: row.business_level1,
-    department: row.department,
+const mappingVisible = ref(false);
+const mappingSaving = ref(false);
+const mappingCluster = ref(0);
+const mappingText = ref('');
+function openMapping() {
+  mappingCluster.value = clusters.value[0]?.id || 0;
+  mappingText.value = '';
+  mappingVisible.value = true;
+}
+async function submitMapping() {
+  if (!mappingCluster.value) {
+    MessagePlugin.warning('请选择目标集群');
+    return;
+  }
+  const instances = mappingText.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [first, second, third] = line.split(',').map((item) => item.trim());
+    if (first.includes(':') || /^[0-9a-f-]{8,}$/i.test(first)) {
+      return { agent_uuid: first, ip: second || '', asset_id: third || '' };
+    }
+    return { ip: first, asset_id: second || '' };
   });
-  detailVisible.value = true;
-  detailLoading.value = true;
+  if (instances.length === 0) {
+    MessagePlugin.warning('请输入实例列表');
+    return;
+  }
+  mappingSaving.value = true;
   try {
-    inventory.value = await instanceApi.inventory(row.id);
+    const result = await instanceApi.importClusterMappings(projectId.value, {
+      cluster_id: mappingCluster.value, instances,
+    });
+    MessagePlugin.success(`已归入集群 ${result.assigned} 个实例`);
+    if (result.failures?.length) {
+      MessagePlugin.warning(`失败 ${result.failures.length} 条：${result.failures[0]}`);
+    }
+    mappingVisible.value = false;
+    await reloadAll();
   } catch (error: any) {
-    MessagePlugin.warning(error?.message || '清单加载失败');
+    MessagePlugin.error(error?.message || '导入失败');
   } finally {
-    detailLoading.value = false;
+    mappingSaving.value = false;
   }
 }
-async function saveAsset() {
-  if (!current.value) return;
-  saving.value = true;
-  try {
-    await instanceApi.updateAsset(current.value.id, { ...assetForm });
-    MessagePlugin.success('已保存');
-    await loadInstances();
-  } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
-  } finally {
-    saving.value = false;
-  }
+
+const router = useRouter();
+function openDetail(row: Agent) {
+  router.push(`/manage/instances/${row.id}`);
 }
 function removeOne(row: Agent) {
   const dialog = DialogPlugin.confirm({

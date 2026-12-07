@@ -517,7 +517,7 @@ let _cachedEncryptionKey: string | null = null;
 export function getEncryptionKey(): string {
 	if (_cachedEncryptionKey !== null) return _cachedEncryptionKey;
 
-	const key = (import.meta.env.VITE_ENCRYPTION_KEY as string | undefined) ?? '';
+	const key = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ENCRYPTION_KEY) ?? '';
 
 	if (key.length < 16) {
 		throw new Error(

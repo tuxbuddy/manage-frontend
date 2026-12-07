@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/manage/**/*.ts",
+    "src/pages/manage/**/*.vue",
+    "src/pages/manage/**/*.ts",
+    "src/router/index.js",
+    "components.d.ts",
+    "globals.d.ts",
+    "jsx.d.ts",
+    "shims-vue.d.ts"
+  ]
+}

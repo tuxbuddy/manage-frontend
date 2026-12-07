@@ -8,6 +8,7 @@
       <t-select v-model="action" style="width: 140px" @change="reload">
         <t-option value="" label="全部动作" />
         <t-option value="write" label="写操作" />
+        <t-option value="read" label="读操作" />
         <t-option value="browse" label="浏览" />
       </t-select>
       <t-input v-model="path" placeholder="路径前缀，如 /api/v1/repositories" clearable style="width: 280px" @enter="reload" />
@@ -19,7 +20,7 @@
       <t-empty v-if="!loading && rows.length === 0" title="暂无记录" />
       <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
         <template #action_tag="{ row }">
-          <t-tag :theme="row.action === 'write' ? 'primary' : 'default'" variant="light">{{ row.action }}</t-tag>
+          <t-tag :theme="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" variant="light">{{ row.action }}</t-tag>
         </template>
         <template #status_tag="{ row }">
           <t-tag :theme="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" variant="light">

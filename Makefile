@@ -4,7 +4,7 @@
 # make 子进程通常不会 source ~/.bashrc，故可能仍用系统自带的旧 node。
 # 若已通过 nvm 安装 Node 20+，下面会把「最新已安装的 v20.x」的 bin 置于 PATH 最前。
 
-.PHONY: all deps build lint check-node clean
+.PHONY: all deps build lint e2e check-node clean
 
 NVM_DIR ?= $(HOME)/.nvm
 # 例如 .../versions/node/v20.19.0
@@ -31,6 +31,10 @@ build: check-node node_modules
 
 lint: check-node node_modules
 	$(NPM) run lint
+
+# 浏览器 E2E：Playwright 会拉起 manage-service（SQLite）与 Vite dev server。
+e2e: check-node node_modules
+	$(NPM) run test:e2e
 
 clean:
 	rm -rf dist node_modules

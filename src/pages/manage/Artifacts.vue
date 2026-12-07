@@ -24,7 +24,7 @@
         <template #size_display="{ row }">{{ formatSize(row.size) }}</template>
         <template #action="{ row }">
           <t-space size="small">
-            <t-link theme="primary" :href="artifactApi.downloadUrl(row.id)" target="_blank">下载</t-link>
+            <t-button variant="text" size="small" @click="download(row)">下载</t-button>
             <t-button variant="text" size="small" theme="danger" @click="remove(row)">删除</t-button>
           </t-space>
         </template>
@@ -40,7 +40,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
-import { artifactApi, type Artifact } from '@/manage/api';
+import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
 const loading = ref(false);
@@ -68,6 +68,14 @@ const tableRows = computed(() =>
     created_display: formatTime(row.created_at),
   })),
 );
+
+async function download(row: Artifact) {
+  try {
+    await downloadFile(artifactApi.downloadUrl(row.id), row.filename || `artifact-${row.id}`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下载失败');
+  }
+}
 
 function formatSize(size: number) {
   if (!size) return '0 B';

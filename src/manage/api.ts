@@ -24,6 +24,7 @@ export interface Project {
   id: number;
   name: string;
   en_name: string;
+  organization: string;
   description: string;
   owner_id: number;
   my_role: string;
@@ -129,14 +130,18 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (response) => {
     const body = response.data as Envelope<unknown>;
-    if (body && typeof body.code === 'number' && body.code !== 0) {
-      if (body.code === 1002) {
-        manageSession.clear();
-        redirectToLogin();
+    if (body && typeof body === 'object' && 'code' in body && typeof body.code === 'number') {
+      if (body.code !== 0) {
+        if (body.code === 1002) {
+          manageSession.clear();
+          redirectToLogin();
+        }
+        return Promise.reject(new Error(body.message || '请求失败'));
       }
-      return Promise.reject(new Error(body.message || '请求失败'));
+      return body.data as never;
     }
-    return body?.data as never;
+    // 文件下载（blob/arraybuffer）不是统一 envelope，原样返回。
+    return body as never;
   },
   (error) => {
     const status = error?.response?.status;
@@ -166,6 +171,19 @@ function del<T>(url: string): Promise<T> {
   return http.delete(url) as unknown as Promise<T>;
 }
 
+// downloadFile 用带 JWT 的请求下载文件，避免 <a href> 直链丢失 Authorization。
+export async function downloadFile(url: string, filename: string): Promise<void> {
+  const blob = (await http.get(url, { responseType: 'blob' })) as unknown as Blob;
+  const objectURL = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectURL;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectURL);
+}
+
 export const manageApi = {
   login: (username: string, password: string) =>
     post<{ token: string; user: ManageUser }>('/api/v1/auth/login', { username, password }),
@@ -185,10 +203,13 @@ export const manageApi = {
 
   listProjects: (params: { page?: number; page_size?: number; keyword?: string }) =>
     get<PageData<Project>>('/api/v1/projects', params as Record<string, unknown>),
+  getProject: (id: number) => get<{ project: Project }>(`/api/v1/projects/${id}/profile`),
   createProject: (data: { name: string; en_name?: string; description?: string }) =>
     post<{ project: Project }>('/api/v1/projects', data),
   updateProject: (id: number, data: { name?: string; description?: string }) =>
     patch<{ project: Project }>(`/api/v1/projects/${id}`, data),
+  updateProjectProfile: (id: number, data: { en_name?: string; organization?: string }) =>
+    patch<{ project: Project }>(`/api/v1/projects/${id}/profile`, data),
   deleteProject: (id: number) => del<{ ok: boolean }>(`/api/v1/projects/${id}`),
   listMembers: (id: number) => get<{ list: ProjectMember[] }>(`/api/v1/projects/${id}/members`),
   addMember: (id: number, data: { user_id: number; role: string }) =>
@@ -198,6 +219,16 @@ export const manageApi = {
     get<PageData<Agent>>('/api/v1/agents', params as Record<string, unknown>),
   updateAgentStatus: (id: number, status: 'allowed' | 'blocked') =>
     patch<{ agent: Agent }>(`/api/v1/agents/${id}/status`, { status }),
+  agentConnection: (id: number) => get<{ connected: boolean }>(`/api/v1/agents/${id}/connection`),
+  kickAgent: (id: number) => post<{ ok: boolean }>(`/api/v1/agents/${id}/kick`),
+};
+
+export const favoriteApi = {
+  list: () => get<{ list: Array<{ page_key: string; value: unknown }> }>('/api/v1/favorites'),
+  upsert: (pageKey: string, value: unknown) =>
+    put<{ ok: boolean }>('/api/v1/favorites', { page_key: pageKey, value }),
+  remove: (pageKey: string) =>
+    del<{ ok: boolean }>(`/api/v1/favorites?page_key=${encodeURIComponent(pageKey)}`),
 };
 
 export interface Repository {
@@ -210,6 +241,16 @@ export interface Repository {
   description: string;
   status: string;
   source_count: number;
+  system_product?: string;
+  product_version?: string;
+  type?: string;
+  gpg_policy?: string;
+  sync_mode?: string;
+  bandwidth_limit_bytes?: number;
+  max_parallel_downloads?: number;
+  metadata_signing_key_ref?: string;
+  allow_upload?: boolean;
+  primary_storage_node_id?: string;
   created_at: number;
   updated_at: number;
 }
@@ -323,6 +364,7 @@ export const repositoryApi = {
     post<{ list: RepositoryDistribution[] }>(`/api/v1/repositories/${id}/distributions`, data),
   listDistributions: (id: number, params: { page?: number; page_size?: number }) =>
     get<PageData<RepositoryDistribution>>(`/api/v1/repositories/${id}/distributions`, params as Record<string, unknown>),
+  gcRevisions: (id: number) => post<{ removed: number }>(`/api/v1/repositories/${id}/revisions/gc`),
 };
 
 // ==================== 命令助手 ====================
@@ -411,6 +453,9 @@ export const commandApi = {
     },
   ) => get<PageData<CommandAction>>(`/api/v1/projects/${projectId}/command-actions`, params as Record<string, unknown>),
   getAction: (id: number) => get<{ action: CommandAction }>(`/api/v1/command-actions/${id}`),
+  preview: (projectId: number, commandId: number, params: Record<string, string>) =>
+    post<{ command_line: string; timeout_sec: number }>(
+      `/api/v1/projects/${projectId}/commands/${commandId}/preview`, { params }),
 };
 
 // ==================== 实例 / 集群 / 清单 ====================
@@ -451,15 +496,73 @@ export interface InventoryPackage {
   collected_at: number;
 }
 
+export interface InventoryPlugin {
+  id: number;
+  agent_id: number;
+  name: string;
+  version: string;
+  status: string;
+  description: string;
+  enabled: boolean;
+  cron: string;
+  run_on_boot: boolean;
+  running: boolean;
+  pid: number;
+  last_run_at?: number;
+  last_exit_code?: number;
+  last_message: string;
+  collected_at: number;
+}
+
+export interface ProjectPlugin extends InventoryPlugin {
+  project_id: number;
+  hostname: string;
+  ip: string;
+}
+
+export interface InventoryPatch {
+  id: number;
+  agent_id: number;
+  kernel: string;
+  name: string;
+  status: string;
+  size?: number;
+  load_count?: number;
+  dependencies?: string;
+  offset?: string;
+  collected_at?: number;
+}
+
 export interface InventoryView {
   agent_id: number;
   packages: InventoryPackage[];
-  patches: Array<{ id: number; agent_id: number; kernel: string; name: string; status: string }>;
-  plugins: Array<{ id: number; agent_id: number; name: string; version: string; status: string }>;
+  patches: InventoryPatch[];
+  plugins: InventoryPlugin[];
   system_args: Array<{ id: number; agent_id: number; name: string; value: string }>;
 }
 
+export interface PluginDatum {
+  id: number;
+  agent_id: number;
+  plugin: string;
+  version: string;
+  group_name: string;
+  metric_name: string;
+  num_value?: number;
+  str_value?: string;
+  tags: string;
+  ts: number;
+}
+
+export interface PluginGroup {
+  plugin: string;
+  group_name: string;
+  count: number;
+  last_ts: string;
+}
+
 export const instanceApi = {
+  get: (agentId: number) => get<{ agent: Agent }>(`/api/v1/agents/${agentId}`),
   listClusters: (projectId: number) => get<{ list: Cluster[] }>(`/api/v1/projects/${projectId}/clusters`),
   createCluster: (projectId: number, data: { name: string; description?: string }) =>
     post<{ cluster: Cluster }>(`/api/v1/projects/${projectId}/clusters`, data),
@@ -467,8 +570,11 @@ export const instanceApi = {
     patch<{ cluster: Cluster }>(`/api/v1/clusters/${clusterId}`, data),
   deleteCluster: (clusterId: number) => del<{ ok: boolean }>(`/api/v1/clusters/${clusterId}`),
   overview: (projectId: number) => get<ProjectOverview>(`/api/v1/projects/${projectId}/overview`),
-  listInstances: (projectId: number, params: { page?: number; page_size?: number; status?: string; keyword?: string }) =>
+  listInstances: (projectId: number,
+    params: { page?: number; page_size?: number; status?: string; keyword?: string; cluster_id?: number }) =>
     get<PageData<Agent>>(`/api/v1/projects/${projectId}/instances`, params as Record<string, unknown>),
+  quickSearch: (keyword: string) =>
+    get<{ list: Agent[] }>('/api/v1/instances/quick-search', { keyword }),
   updateAsset: (agentId: number, data: Record<string, unknown>) =>
     patch<{ agent: Agent }>(`/api/v1/agents/${agentId}/asset`, data),
   remove: (agentId: number) => del<{ ok: boolean }>(`/api/v1/agents/${agentId}`),
@@ -477,9 +583,33 @@ export const instanceApi = {
   importAgents: (projectId: number, agents: Array<Record<string, unknown>>) =>
     post<{ created: number; list: Agent[]; failures: Array<{ index: number; error: string }> }>(
       `/api/v1/projects/${projectId}/agents/import`, { agents }),
+  importClusterMappings: (projectId: number,
+    data: { cluster_id: number; instances: Array<{ agent_uuid?: string; ip?: string; asset_id?: string }> }) =>
+    post<{ assigned: number; failures: string[] }>(
+      `/api/v1/projects/${projectId}/cluster-instance-mappings/import`, data),
   inventory: (agentId: number) => get<InventoryView>(`/api/v1/agents/${agentId}/inventory`),
+  pluginGroups: (agentId: number) =>
+    get<{ list: PluginGroup[] }>(`/api/v1/agents/${agentId}/plugin-groups`),
+  pluginData: (agentId: number,
+    params: { plugin?: string; group?: string; keyword?: string; latest?: boolean; limit?: number }) =>
+    get<{ list: PluginDatum[] }>(`/api/v1/agents/${agentId}/plugin-data`, {
+      ...params,
+      latest: params.latest ? 1 : undefined,
+    } as Record<string, unknown>),
   packages: (agentId: number, keyword?: string) =>
     get<{ list: InventoryPackage[] }>(`/api/v1/agents/${agentId}/packages`, keyword ? { keyword } : undefined),
+  listIPs: (agentId: number) =>
+    get<{ list: Array<{ id: number; agent_id: number; ip: string; is_primary: boolean; created_at: string }> }>(
+      `/api/v1/agents/${agentId}/ips`),
+  addIP: (agentId: number, data: { ip: string; is_primary?: boolean }) =>
+    post<{ ip: { id: number; ip: string; is_primary: boolean } }>(`/api/v1/agents/${agentId}/ips`, data),
+  removeIP: (agentId: number, mappingId: number) =>
+    del<{ ok: boolean }>(`/api/v1/agents/${agentId}/ips/${mappingId}`),
+  agentPlugins: (agentId: number) => get<{ list: InventoryPlugin[] }>(`/api/v1/agents/${agentId}/plugins`),
+  projectPlugins: (projectId: number) =>
+    get<{ list: ProjectPlugin[] }>(`/api/v1/projects/${projectId}/plugins`),
+  pluginAction: (agentId: number, plugin: string, action: string, extra?: Record<string, unknown>) =>
+    post<{ task: OpsTask }>(`/api/v1/agents/${agentId}/plugins/actions`, { plugin, action, ...extra }),
   exportUrl: (projectId: number) => `/api/v1/projects/${projectId}/agents/export?format=csv`,
 };
 
@@ -515,7 +645,7 @@ export interface OpsTask {
 export const opsApi = {
   create: (projectId: number, data: { action: string; agent_ids: number[]; payload?: Record<string, unknown> }) =>
     post<{ task: OpsTask }>(`/api/v1/projects/${projectId}/ops-tasks`, data),
-  list: (projectId: number, params: { page?: number; page_size?: number; status?: string; action?: string }) =>
+  list: (projectId: number, params: { page?: number; page_size?: number; status?: string; action?: string; agent_id?: number }) =>
     get<PageData<OpsTask>>(`/api/v1/projects/${projectId}/ops-tasks`, params as Record<string, unknown>),
   get: (taskId: number) => get<{ task: OpsTask }>(`/api/v1/ops-tasks/${taskId}`),
   cancel: (taskId: number) => post<{ task: OpsTask }>(`/api/v1/ops-tasks/${taskId}/cancel`),
@@ -681,11 +811,23 @@ export interface AISession {
   updated_at: number;
 }
 
+export interface AIAttachment {
+  id: number;
+  session_id: number;
+  message_id: number;
+  filename: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  created_at: number;
+}
+
 export interface AIMessage {
   id: number;
   role: string;
   content: string;
   created_at: number;
+  attachments?: AIAttachment[];
 }
 
 export const aiApi = {
@@ -698,11 +840,38 @@ export const aiApi = {
   cancelSession: (id: number) => post<{ cancelled: boolean }>(`/api/v1/ai/sessions/${id}/cancel`),
   getSession: (id: number) =>
     get<{ session: AISession; messages: AIMessage[] }>(`/api/v1/ai/sessions/${id}`),
+  summary: (id: number) =>
+    get<{ session: AISession; message_count: number; last_message: string }>(
+      `/api/v1/ai/sessions/${id}/summary`),
+  suggestions: () => get<{ list: string[] }>('/api/v1/ai/suggestions'),
   deleteSession: (id: number) => del<{ ok: boolean }>(`/api/v1/ai/sessions/${id}`),
+  uploadAttachment: (sessionId: number, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return http.post(`/api/v1/ai/sessions/${sessionId}/attachments`, form) as unknown as Promise<{
+      attachment: AIAttachment;
+    }>;
+  },
+  listAttachments: (sessionId: number) =>
+    get<{ list: AIAttachment[] }>(`/api/v1/ai/sessions/${sessionId}/attachments`),
+  deleteAttachment: (attachmentId: number) =>
+    del<{ ok: boolean }>(`/api/v1/ai/attachments/${attachmentId}`),
+  downloadAttachment: async (attachmentId: number): Promise<Blob> => {
+    const response = await http.get(`/api/v1/ai/attachments/${attachmentId}/download`, {
+      responseType: 'blob',
+    });
+    return response as unknown as Blob;
+  },
   analyzeRepository: (repositoryId: number) =>
     post<{ session: AISession; answer: string }>(`/api/v1/repositories/${repositoryId}/ai-analysis`),
   chatStream: async (
-    payload: { session_id: number; project_id?: number; title?: string; message: string },
+    payload: {
+      session_id: number;
+      project_id?: number;
+      title?: string;
+      message: string;
+      attachment_ids?: number[];
+    },
     handlers: {
       onSession?: (id: number) => void;
       onDelta: (delta: string) => void;
@@ -813,4 +982,267 @@ export const orgApi = {
   createDepartment: (data: { name: string; parent_id?: number; level?: number }) =>
     post<{ department: DepartmentNode }>('/api/v1/departments', data),
   removeDepartment: (id: number) => del<{ ok: boolean }>(`/api/v1/departments/${id}`),
+};
+
+// ==================== 指标聚合 / 元数据 ====================
+
+export interface MetricMeta {
+  id: number;
+  plugin_name: string;
+  group_name: string;
+  group_ch_name: string;
+  metrics_name: string;
+  metrics_ch_name: string;
+  unit: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MetricSeriesPoint {
+  bucket: number;
+  avg: number;
+  min: number;
+  max: number;
+  sum: number;
+  count: number;
+}
+
+export interface MetricTagMeta {
+  id: number;
+  plugin_name: string;
+  metrics_name: string;
+  convert_unit: string;
+  tags: string;
+  default_tag: string;
+  default_tag_value: string;
+}
+
+export const metricMetaApi = {
+  meta: (metric?: string) => get<{ list: MetricMeta[] }>('/api/v1/metrics/meta', metric ? { metric } : undefined),
+  tagMeta: (metric?: string) =>
+    get<{ list: MetricTagMeta[] }>('/api/v1/metrics/tag-meta', metric ? { metric } : undefined),
+  saveMeta: (metric: string, data: Partial<MetricMeta>) =>
+    put<{ meta: MetricMeta }>(`/api/v1/metrics/meta/${encodeURIComponent(metric)}`, data),
+  series: (
+    projectId: number,
+    params: { agent_id?: number; metric?: string; from?: number; to?: number; step?: number; agg?: string },
+  ) => get<{ list: MetricSeriesPoint[] }>(`/api/v1/projects/${projectId}/metrics/series`, params as Record<string, unknown>),
+  tagValues: (
+    projectId: number,
+    params: { agent_id?: number; metric?: string; tag: string; from?: number; to?: number },
+  ) => get<{ list: string[] }>(`/api/v1/projects/${projectId}/metrics/tags`, params as Record<string, unknown>),
+};
+
+// ==================== 实例统计 ====================
+
+export interface KernelStat {
+  kernel: string;
+  count: number;
+}
+
+export interface BusinessCount {
+  business_level1: string;
+  business_level2: string;
+  business_level3: string;
+  count: number;
+}
+
+export const instanceStatsApi = {
+  kernelStats: (projectId: number, params: { cluster_id?: number; kernel?: string }) =>
+    get<{ list: KernelStat[] }>(`/api/v1/projects/${projectId}/cluster-kernel-stats`, params as Record<string, unknown>),
+  businessCounts: (projectId: number, params: { level1?: string; level2?: string; level3?: string }) =>
+    get<{ list: BusinessCount[] }>(`/api/v1/projects/${projectId}/business-instance-counts`, params as Record<string, unknown>),
+};
+
+// ==================== 仓库 AI / 节点物料 / 上传控制 ====================
+
+export interface RepositoryUpload {
+  id: number;
+  repository_id: number;
+  filename: string;
+  name: string;
+  version: string;
+  release: string;
+  arch: string;
+  size: number;
+  chunk_size: number;
+  total_chunks: number;
+  status: string;
+}
+
+export interface RepositoryAIAnalysis {
+  id: number;
+  repository_id: number;
+  session_id: number;
+  question: string;
+  answer: string;
+  feedback: string;
+  rating: number;
+  created_at: string;
+}
+
+export const repositoryAIApi = {
+  analyze: (repositoryId: number) =>
+    post<{ session: AISession; answer: string; analysis?: RepositoryAIAnalysis }>(
+      `/api/v1/repositories/${repositoryId}/ai-analysis`,
+    ),
+  context: (repositoryId: number) =>
+    get<{ context: string }>(`/api/v1/repositories/${repositoryId}/ai-context`),
+  analyses: (repositoryId: number) =>
+    get<{ list: RepositoryAIAnalysis[] }>(`/api/v1/repositories/${repositoryId}/ai-analyses`),
+  feedback: (analysisId: number, data: { feedback: string; rating: number }) =>
+    post<{ analysis: RepositoryAIAnalysis }>(`/api/v1/ai-analyses/${analysisId}/feedback`, data),
+};
+
+export interface NodeArtifact {
+  id: number;
+  repository_id: number;
+  node_id: number;
+  name: string;
+  version: string;
+  arch: string;
+  filename: string;
+  size: number;
+  sha256: string;
+  created_at: string;
+}
+
+export const repositoryContentApi = {
+  beginUpload: (repositoryId: number, data: {
+    filename: string; size: number; name?: string; version?: string; release?: string; arch?: string;
+    chunk_size?: number;
+  }) => post<{ upload: RepositoryUpload }>(`/api/v1/repositories/${repositoryId}/uploads`, data),
+  putChunk: (repositoryId: number, uploadId: number, index: number, data: Blob) =>
+    http.put(`/api/v1/repositories/${repositoryId}/uploads/${uploadId}/chunks/${index}`, data, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }) as unknown as Promise<{ upload: RepositoryUpload }>,
+  completeUpload: (repositoryId: number, uploadId: number) =>
+    post<{ package: RepositoryPackage }>(`/api/v1/repositories/${repositoryId}/uploads/${uploadId}/complete`),
+  abortUpload: (repositoryId: number, uploadId: number) =>
+    del<{ ok: boolean }>(`/api/v1/repositories/${repositoryId}/uploads/${uploadId}`),
+  pauseUpload: (repositoryId: number, uploadId: number) =>
+    post<{ upload: Record<string, unknown> }>(`/api/v1/repositories/${repositoryId}/uploads/${uploadId}/pause`),
+  resumeUpload: (repositoryId: number, uploadId: number) =>
+    post<{ upload: Record<string, unknown> }>(`/api/v1/repositories/${repositoryId}/uploads/${uploadId}/resume`),
+  distribution: (repositoryId: number, distributionId: number) =>
+    get<{ distribution: Record<string, unknown> }>(
+      `/api/v1/repositories/${repositoryId}/distributions/${distributionId}`,
+    ),
+  distributionsExportUrl: (repositoryId: number) =>
+    `/api/v1/repositories/${repositoryId}/distributions/export`,
+  nodeArtifacts: (repositoryId: number) =>
+    get<{ list: NodeArtifact[] }>(`/api/v1/repositories/${repositoryId}/node-artifacts`),
+  uploadNodeArtifact: (repositoryId: number, form: FormData) =>
+    http.post(`/api/v1/repositories/${repositoryId}/node-artifacts`, form) as unknown as Promise<{
+      artifact: NodeArtifact;
+    }>,
+  deleteNodeArtifact: (repositoryId: number, artifactId: number) =>
+    del<{ ok: boolean }>(`/api/v1/repositories/${repositoryId}/node-artifacts/${artifactId}`),
+  nodeArtifactDownloadUrl: (repositoryId: number, artifactId: number) =>
+    `/api/v1/repositories/${repositoryId}/node-artifacts/${artifactId}/download`,
+  previewInventory: (repositoryId: number, rows: Array<Record<string, unknown>>) =>
+    post<{ total: number; matched: number; missing: Array<Record<string, unknown>>;
+      updates: Array<Record<string, unknown>> }>(
+      `/api/v1/repositories/${repositoryId}/inventory/import/preview`, { rows }),
+  confirmInventory: (repositoryId: number, rows: Array<Record<string, unknown>>, mode = 'missing') =>
+    post<{ updated: number; missing: number }>(
+      `/api/v1/repositories/${repositoryId}/inventory/import/confirm`, { rows, mode }),
+  diagnosisDownloadUrl: (repositoryId: number, taskId: number) =>
+    `/api/v1/repositories/${repositoryId}/tasks/${taskId}/diagnosis?download=1`,
+  taskLogsUrl: (repositoryId: number, taskId: number) =>
+    `/api/v1/repositories/${repositoryId}/tasks/${taskId}/logs/download`,
+  taskLogs: (repositoryId: number, taskId: number) =>
+    get<{ list: Array<Record<string, unknown>> }>(`/api/v1/repositories/${repositoryId}/tasks/${taskId}/logs`),
+  uploadChunks: (repositoryId: number, uploadId: number) =>
+    get<{ upload: Record<string, unknown>; list: Array<Record<string, unknown>> }>(
+      `/api/v1/repositories/${repositoryId}/uploads/${uploadId}/chunks`),
+  quarantineHistory: (repositoryId: number, limit = 200) =>
+    get<{ list: Array<Record<string, unknown>> }>(
+      `/api/v1/repositories/${repositoryId}/quarantine/history`, { limit }),
+  signingKeys: (repositoryId: number) =>
+    get<{ list: Array<Record<string, unknown>> }>(`/api/v1/repositories/${repositoryId}/signing-keys`),
+  nodeTasks: (repositoryId: number, limit = 100) =>
+    get<{ list: Array<Record<string, unknown>> }>(
+      `/api/v1/repositories/${repositoryId}/node-tasks`, { limit }),
+  validationReportUrl: (repositoryId: number) =>
+    `/api/v1/repositories/${repositoryId}/validation-report?format=csv`,
+};
+
+// ==================== 仓库上游模板 / 过滤 / 预检 / 导入 ====================
+
+export interface UpstreamProfile {
+  id: number;
+  project_id: number;
+  name: string;
+  system_product: string;
+  product_version: string;
+  channel: string;
+  url_template: string;
+  package_format: string;
+  arch: string;
+  include_packages: string;
+  exclude_packages: string;
+  description: string;
+  enabled: boolean;
+}
+
+export const repositoryProfileApi = {
+  list: (projectId: number) =>
+    get<{ list: UpstreamProfile[] }>(`/api/v1/projects/${projectId}/upstream-profiles`),
+  create: (projectId: number, data: Record<string, unknown>) =>
+    post<{ profile: UpstreamProfile }>(`/api/v1/projects/${projectId}/upstream-profiles`, data),
+  update: (profileId: number, data: Record<string, unknown>) =>
+    patch<{ profile: UpstreamProfile }>(`/api/v1/upstream-profiles/${profileId}`, data),
+  remove: (profileId: number) => del<{ ok: boolean }>(`/api/v1/upstream-profiles/${profileId}`),
+  setFilters: (repositoryId: number, data: { include_packages: string; exclude_packages: string }) =>
+    put<{ repository: Repository }>(`/api/v1/repositories/${repositoryId}/filters`, data),
+  batchApply: (projectId: number, data: Record<string, unknown>) =>
+    post<{ list: Repository[] }>(`/api/v1/projects/${projectId}/repositories/batch-apply`, data),
+  preflight: (repositoryId: number, nodeId: number) =>
+    post<{ record: Record<string, unknown> }>(`/api/v1/repositories/${repositoryId}/preflight`, {
+      node_id: nodeId,
+    }),
+  migrate: (repositoryId: number, nodeId: number) =>
+    post<{ task: RepositoryTask }>(`/api/v1/repositories/${repositoryId}/migrate`, { node_id: nodeId }),
+  syncRemote: (repositoryId: number, nodeId: number) =>
+    post<{ task: RepositoryTask }>(`/api/v1/repositories/${repositoryId}/sync-remote`, { node_id: nodeId }),
+  publishRemote: (repositoryId: number, nodeId: number) =>
+    post<{ task: RepositoryTask }>(`/api/v1/repositories/${repositoryId}/publish-remote`, { node_id: nodeId }),
+  enrollments: (repositoryId: number) =>
+    get<{ list: Array<Record<string, unknown>> }>(`/api/v1/repositories/${repositoryId}/enrollments`),
+  createEnrollment: (repositoryId: number, data: Record<string, unknown>) =>
+    post<{ enrollment: Record<string, unknown>; token_value: string }>(
+      `/api/v1/repositories/${repositoryId}/enrollments`, data),
+  installSources: (repositoryId: number) =>
+    get<{ list: Array<Record<string, unknown>> }>(`/api/v1/repositories/${repositoryId}/install-sources`),
+  createInstallSource: (repositoryId: number, data: { name: string; url: string }) =>
+    post<{ source: Record<string, unknown> }>(
+      `/api/v1/repositories/${repositoryId}/install-sources`, data),
+  deleteInstallSource: (repositoryId: number, sourceId: number) =>
+    del<{ ok: boolean }>(`/api/v1/repositories/${repositoryId}/install-sources/${sourceId}`),
+  allowlists: (projectId: number) =>
+    get<{ list: Array<Record<string, unknown>> }>(`/api/v1/projects/${projectId}/registration-allowlist`),
+  createAllowlist: (projectId: number, data: { pattern: string; note?: string }) =>
+    post<{ allowlist: Record<string, unknown> }>(
+      `/api/v1/projects/${projectId}/registration-allowlist`, data),
+  deleteAllowlist: (projectId: number, id: number) =>
+    del<{ ok: boolean }>(`/api/v1/projects/${projectId}/registration-allowlist/${id}`),
+};
+
+// ==================== 用户权限覆盖 ====================
+
+export interface UserPermission {
+  user_id: number;
+  path: string;
+  actions: string;
+}
+
+export const userPermissionApi = {
+  list: (userId: number) =>
+    get<{ list: UserPermission[] }>(`/api/v1/users/${userId}/permissions`),
+  upsert: (userId: number, data: { path: string; actions?: string }) =>
+    put<{ ok: boolean }>(`/api/v1/users/${userId}/permissions`, data),
+  remove: (userId: number, path: string) =>
+    del<{ ok: boolean }>(`/api/v1/users/${userId}/permissions?path=${encodeURIComponent(path)}`),
 };

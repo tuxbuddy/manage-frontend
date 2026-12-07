@@ -8,7 +8,7 @@
           :key="item.path"
           :to="item.path"
           class="manage-nav-link"
-          :class="{ active: route.path === item.path }"
+          :class="{ active: route.path === item.path || route.path.startsWith(`${item.path}/`) }"
         >
           {{ item.label }}
         </router-link>
@@ -57,7 +57,9 @@ const navs = computed(() => {
     { path: '/manage/dashboard', label: '总览' },
     { path: '/manage/projects', label: '项目' },
     { path: '/manage/instances', label: '实例' },
+    { path: '/manage/clusters', label: '集群' },
     { path: '/manage/agents', label: '节点' },
+    { path: '/manage/plugins', label: '插件' },
     { path: '/manage/monitoring', label: '监控' },
     { path: '/manage/repositories', label: '仓库' },
     { path: '/manage/repository-ops', label: '仓库运维' },

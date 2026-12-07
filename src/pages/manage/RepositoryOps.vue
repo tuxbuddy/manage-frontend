@@ -10,6 +10,8 @@
       <t-button variant="outline" :loading="loading" @click="loadAll">刷新</t-button>
       <t-button variant="outline" :disabled="!repositoryId" @click="syncAsync">后台同步</t-button>
       <t-button variant="outline" :disabled="!repositoryId" @click="publishAsync">后台发布</t-button>
+      <t-button variant="outline" :disabled="!repositoryId" @click="openAI">AI 分析</t-button>
+      <t-button v-if="repositoryId" variant="text" size="small" @click="downloadDistributions">分发导出</t-button>
       <t-button theme="danger" variant="outline" :disabled="!repositoryId" @click="removeRepository">删除仓库</t-button>
     </template>
 
@@ -68,9 +70,23 @@
           <template #node_action="{ row }">
             <t-space size="small">
               <t-button variant="text" size="small" @click="probeNode(row)">探测</t-button>
+              <t-button variant="text" size="small" @click="preflightNode(row)">预检</t-button>
+              <t-button variant="text" size="small" @click="migrateNode(row)">迁移</t-button>
+              <t-button v-if="row.kind === 'remote'" variant="text" size="small" @click="syncRemoteNode(row)">远程同步</t-button>
+              <t-button v-if="row.kind === 'remote'" variant="text" size="small" @click="publishRemoteNode(row)">远程发布</t-button>
+              <t-button variant="text" size="small" @click="createEnrollment(row)">注册令牌</t-button>
               <t-button variant="text" size="small" @click="distributeNode(row)">分发最新版本</t-button>
               <t-button variant="text" size="small" theme="danger" @click="removeNode(row)">删除</t-button>
             </t-space>
+          </template>
+        </t-table>
+      </t-card>
+
+      <t-card :bordered="false" title="远程节点任务" size="small" class="manage-section">
+        <t-empty v-if="nodeTasks.length === 0" title="暂无远程节点任务" />
+        <t-table v-else row-key="id" size="small" :data="nodeTasks" :columns="nodeTaskColumns">
+          <template #node_task_progress="{ row }">
+            <t-progress :percentage="Number(row.progress || 0)" size="small" />
           </template>
         </t-table>
       </t-card>
@@ -87,11 +103,107 @@
         </t-table>
       </t-card>
 
+      <t-card :bordered="false" title="签名密钥" size="small" class="manage-section">
+        <t-empty v-if="signingKeys.length === 0" title="暂无签名记录（发布时未配置签名密钥）" />
+        <t-table v-else row-key="key_id" size="small" :data="signingKeys" :columns="signingKeyColumns">
+          <template #current="{ row }">
+            <t-tag v-if="row.current" theme="success" variant="light">当前</t-tag>
+            <span v-else>-</span>
+          </template>
+        </t-table>
+      </t-card>
+
+      <t-card :bordered="false" title="包上传" size="small" class="manage-section">
+        <div class="manage-toolbar">
+          <input ref="packageFileInput" type="file" hidden @change="onPackageFile" />
+          <t-button variant="outline" @click="packageFileInput?.click()">选择包文件</t-button>
+          <span class="manage-tip">{{ packageFile?.name || '未选择文件' }}</span>
+          <t-input v-model="uploadForm.name" placeholder="包名（可选）" style="width: 160px" />
+          <t-input v-model="uploadForm.version" placeholder="版本（可选）" style="width: 130px" />
+          <t-input v-model="uploadForm.release" placeholder="Release（可选）" style="width: 130px" />
+          <t-input v-model="uploadForm.arch" placeholder="架构（可选）" style="width: 120px" />
+          <t-button theme="primary" :disabled="!packageFile" :loading="uploadingPkg" @click="uploadPackage">
+            上传
+          </t-button>
+        </div>
+        <t-progress v-if="uploadingPkg" :percentage="uploadPercent" />
+      </t-card>
+
+      <t-card :bordered="false" title="上游模板" size="small" class="manage-section">
+        <div class="manage-toolbar">
+          <t-button variant="outline" @click="openProfile">新建模板</t-button>
+        </div>
+        <t-table row-key="id" size="small" :data="profiles" :columns="profileColumns">
+          <template #profile_action="{ row }">
+            <t-space size="small">
+              <t-button variant="text" size="small" @click="editProfile(row)">编辑</t-button>
+              <t-button variant="text" size="small" theme="danger" @click="removeProfile(row)">删除</t-button>
+            </t-space>
+          </template>
+        </t-table>
+      </t-card>
+
+      <t-card :bordered="false" title="节点物料" size="small" class="manage-section">
+        <div class="manage-toolbar">
+          <t-button variant="outline" @click="openNodeArtifact">上传物料</t-button>
+        </div>
+        <t-table row-key="id" size="small" :data="nodeArtifacts" :columns="nodeArtifactColumns">
+          <template #artifact_action="{ row }">
+            <t-space size="small">
+              <t-button variant="text" size="small" @click="downloadNodeArtifact(row)">下载</t-button>
+              <t-button variant="text" size="small" theme="danger" @click="removeNodeArtifact(row)">删除</t-button>
+            </t-space>
+          </template>
+        </t-table>
+      </t-card>
+
+      <t-card :bordered="false" title="AI 分析" size="small" class="manage-section">
+        <t-table row-key="id" size="small" :data="aiAnalyses" :columns="aiColumns">
+          <template #ai_answer="{ row }">
+            <t-link theme="primary" @click="showAI(row)">查看分析</t-link>
+          </template>
+          <template #ai_feedback="{ row }">
+            <t-space size="small">
+              <t-input v-model="row.feedbackDraft" placeholder="反馈" size="small" style="width: 180px" />
+              <t-button variant="text" size="small" @click="submitAIFeedback(row)">提交</t-button>
+            </t-space>
+          </template>
+        </t-table>
+      </t-card>
+
+      <t-card :bordered="false" title="注册 allowlist" size="small" class="manage-section">
+        <div class="manage-toolbar">
+          <t-input v-model="allowForm.pattern" placeholder="IP / 主机名 / 通配符" style="width: 220px" />
+          <t-input v-model="allowForm.note" placeholder="备注" style="width: 200px" />
+          <t-button variant="outline" @click="createAllowlist">添加</t-button>
+        </div>
+        <t-table row-key="id" size="small" :data="allowlists" :columns="allowColumns">
+          <template #allow_action="{ row }">
+            <t-button variant="text" size="small" theme="danger" @click="removeAllowlist(row)">删除</t-button>
+          </template>
+        </t-table>
+      </t-card>
+
+      <t-card :bordered="false" title="安装源" size="small" class="manage-section">
+        <div class="manage-toolbar">
+          <t-input v-model="installSourceForm.name" placeholder="名称" style="width: 180px" />
+          <t-input v-model="installSourceForm.url" placeholder="URL" style="width: 320px" />
+          <t-button variant="outline" @click="createInstallSource">添加</t-button>
+        </div>
+        <t-table row-key="id" size="small" :data="installSources" :columns="installSourceColumns">
+          <template #source_action="{ row }">
+            <t-button variant="text" size="small" theme="danger" @click="removeInstallSource(row)">删除</t-button>
+          </template>
+        </t-table>
+      </t-card>
+
       <t-card :bordered="false" title="任务" size="small" class="manage-section">
         <t-table row-key="id" size="small" :data="tasks" :columns="taskColumns">
           <template #task_action="{ row }">
             <t-space size="small">
               <t-button variant="text" size="small" @click="openTask(row)">日志</t-button>
+              <t-button variant="text" size="small" @click="downloadDiagnosis(row.id)">诊断</t-button>
+              <t-button variant="text" size="small" @click="downloadTaskLogs(row.id)">下载日志</t-button>
               <t-button v-if="['running','pending'].includes(row.status)" variant="text" size="small" theme="danger" @click="cancelTask(row)">取消</t-button>
               <t-button v-if="['failed','partial','canceled'].includes(row.status)" variant="text" size="small" @click="retryTask(row)">重试</t-button>
             </t-space>
@@ -103,7 +215,8 @@
         <div class="manage-toolbar">
           <t-input v-model="packageKeyword" placeholder="包名 / 摘要" clearable style="width: 240px" @enter="loadPackages" />
           <t-button variant="outline" @click="loadPackages">查询</t-button>
-          <t-link theme="primary" :href="inventoryExportUrl" target="_blank">导出 CSV</t-link>
+          <t-button variant="outline" size="small" @click="downloadInventory">导出 CSV</t-button>
+          <t-button variant="outline" @click="openInventoryImport">库存导入</t-button>
         </div>
         <t-table row-key="id" size="small" :data="packages" :columns="packageColumns">
           <template #pkg_action="{ row }">
@@ -159,33 +272,171 @@
         </t-timeline-item>
       </t-timeline>
     </t-drawer>
+
+    <t-dialog v-model:visible="profileVisible" :header="profileForm.id ? '编辑上游模板' : '新建上游模板'"
+      :footer="false" width="620px">
+      <t-form :data="profileForm" label-align="top" @submit="submitProfile">
+        <div class="manage-form-grid">
+          <t-form-item label="名称"><t-input v-model="profileForm.name" /></t-form-item>
+          <t-form-item label="系统产品"><t-input v-model="profileForm.system_product" placeholder="OpenCloudOS" /></t-form-item>
+          <t-form-item label="产品版本"><t-input v-model="profileForm.product_version" /></t-form-item>
+          <t-form-item label="渠道"><t-input v-model="profileForm.channel" /></t-form-item>
+          <t-form-item label="架构"><t-input v-model="profileForm.arch" placeholder="x86_64" /></t-form-item>
+          <t-form-item label="包格式">
+            <t-select v-model="profileForm.package_format">
+              <t-option value="rpm" label="rpm" />
+              <t-option value="deb" label="deb" />
+            </t-select>
+          </t-form-item>
+        </div>
+        <t-form-item label="URL 模板">
+          <t-input v-model="profileForm.url_template" placeholder="https://mirror/{{product}}/{{version}}/{{channel}}" />
+        </t-form-item>
+        <t-form-item label="包含/排除包（逗号分隔）">
+          <t-input v-model="profileForm.include_packages" placeholder="include" />
+          <t-input v-model="profileForm.exclude_packages" placeholder="exclude" style="margin-top: 8px" />
+        </t-form-item>
+        <div class="manage-dialog-actions">
+          <t-button variant="outline" @click="profileVisible = false">取消</t-button>
+          <t-button theme="primary" type="submit" :loading="profileSaving">保存</t-button>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog v-model:visible="artifactVisible" header="上传节点物料" :footer="false" width="520px">
+      <t-form :data="artifactForm" label-align="top" @submit="submitNodeArtifact">
+        <div class="manage-form-grid">
+          <t-form-item label="名称"><t-input v-model="artifactForm.name" /></t-form-item>
+          <t-form-item label="版本"><t-input v-model="artifactForm.version" /></t-form-item>
+          <t-form-item label="架构"><t-input v-model="artifactForm.arch" placeholder="x86_64" /></t-form-item>
+          <t-form-item label="节点 ID"><t-input-number v-model="artifactForm.node_id" :min="0" /></t-form-item>
+        </div>
+        <t-form-item label="文件">
+          <input type="file" @change="onArtifactFile" />
+        </t-form-item>
+        <div class="manage-dialog-actions">
+          <t-button variant="outline" @click="artifactVisible = false">取消</t-button>
+          <t-button theme="primary" type="submit" :loading="artifactSaving">上传</t-button>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog v-model:visible="inventoryVisible" header="库存导入" :footer="false" width="720px">
+      <p class="manage-tip">粘贴 JSON 数组：[{"name":"nginx","version":"1.24","release":"1.el9","arch":"x86_64"}]</p>
+      <t-textarea v-model="inventoryJSON" :autosize="{ minRows: 6, maxRows: 16 }" />
+      <div class="manage-dialog-actions" style="margin-top: 12px">
+        <t-button variant="outline" @click="previewInventory">预览</t-button>
+        <t-button theme="primary" :disabled="!inventoryPreview" @click="confirmInventory">确认导入</t-button>
+      </div>
+      <t-alert v-if="inventoryPreview" theme="info"
+        :message="`匹配 ${inventoryPreview.matched}/${inventoryPreview.total}，缺失 ${inventoryPreview.missing.length} 条`" />
+    </t-dialog>
+
+    <t-dialog v-model:visible="aiVisible" :header="`AI 分析 · #${aiCurrent?.id || ''}`" :footer="false" width="760px">
+      <pre class="manage-ai-answer">{{ aiCurrent?.answer }}</pre>
+    </t-dialog>
   </t-card>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import {
   manageApi,
+  downloadFile,
+  repositoryAIApi,
   repositoryApi,
+  repositoryContentApi,
   repositoryExtraApi,
+  repositoryProfileApi,
   storageNodeApi,
   type Agent,
+  type NodeArtifact,
   type Project,
   type Repository,
+  type RepositoryAIAnalysis,
   type RepositoryPackage,
   type RepositoryTask,
   type RepositoryTaskLog,
   type StorageNode,
+  type UpstreamProfile,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
 const projects = ref<Project[]>([]);
+const route = useRoute();
 const projectId = ref(0);
 const repositories = ref<Repository[]>([]);
 const repositoryId = ref(0);
 const agents = ref<Agent[]>([]);
 const loading = ref(false);
+
+const packageFileInput = ref<HTMLInputElement | null>(null);
+const packageFile = ref<File | null>(null);
+const uploadForm = reactive({ name: '', version: '', release: '', arch: '' });
+const uploadingPkg = ref(false);
+const uploadPercent = ref(0);
+
+const profiles = ref<UpstreamProfile[]>([]);
+const profileVisible = ref(false);
+const profileSaving = ref(false);
+const profileForm = reactive({
+  id: 0, name: '', system_product: '', product_version: '', channel: '',
+  url_template: '', package_format: 'rpm', arch: 'x86_64',
+  include_packages: '', exclude_packages: '',
+});
+const profileColumns = [
+  { colKey: 'name', title: '名称', width: 160 },
+  { colKey: 'system_product', title: '产品', width: 130 },
+  { colKey: 'product_version', title: '版本', width: 110 },
+  { colKey: 'channel', title: '渠道', width: 100 },
+  { colKey: 'arch', title: '架构', width: 100 },
+  { colKey: 'profile_action', title: '操作', width: 140 },
+];
+
+const nodeArtifacts = ref<NodeArtifact[]>([]);
+const artifactVisible = ref(false);
+const artifactSaving = ref(false);
+const artifactFile = ref<File | null>(null);
+const artifactForm = reactive({ name: '', version: '', arch: 'x86_64', node_id: 0 });
+const nodeArtifactColumns = [
+  { colKey: 'name', title: '名称', width: 160 },
+  { colKey: 'version', title: '版本', width: 110 },
+  { colKey: 'arch', title: '架构', width: 100 },
+  { colKey: 'filename', title: '文件', width: 200 },
+  { colKey: 'size', title: '大小', width: 100 },
+  { colKey: 'artifact_action', title: '操作', width: 140 },
+];
+
+const aiAnalyses = ref<Array<RepositoryAIAnalysis & { feedbackDraft?: string }>>([]);
+const aiVisible = ref(false);
+const aiCurrent = ref<RepositoryAIAnalysis | null>(null);
+const aiColumns = [
+  { colKey: 'id', title: 'ID', width: 70 },
+  { colKey: 'created_at', title: '时间', width: 180 },
+  { colKey: 'ai_answer', title: '分析', width: 120 },
+  { colKey: 'ai_feedback', title: '反馈', width: 280 },
+];
+
+const allowlists = ref<Array<Record<string, unknown>>>([]);
+const allowForm = reactive({ pattern: '', note: '' });
+const allowColumns = [
+  { colKey: 'pattern', title: 'Pattern', width: 260 },
+  { colKey: 'note', title: '备注', width: 260 },
+  { colKey: 'allow_action', title: '操作', width: 100 },
+];
+const installSources = ref<Array<Record<string, unknown>>>([]);
+const installSourceForm = reactive({ name: '', url: '' });
+const installSourceColumns = [
+  { colKey: 'name', title: '名称', width: 200 },
+  { colKey: 'url', title: 'URL', ellipsis: true },
+  { colKey: 'source_action', title: '操作', width: 100 },
+];
+
+const inventoryVisible = ref(false);
+const inventoryJSON = ref('[]');
+const inventoryPreview = ref<{ total: number; matched: number; missing: unknown[] } | null>(null);
 
 const schedule = ref<Record<string, unknown> | null>(null);
 const scheduleForm = reactive({ interval_sec: 3600, enabled: true });
@@ -197,6 +448,23 @@ const gpgColumns = [
   { colKey: 'fingerprint', title: '指纹', width: 320, ellipsis: true },
   { colKey: 'gpg_action', title: '操作', width: 100 },
 ];
+const signingKeys = ref<Array<Record<string, unknown>>>([]);
+const signingKeyColumns = [
+  { colKey: 'key_id', title: 'Key ID', width: 180 },
+  { colKey: 'key_name', title: '名称', width: 160 },
+  { colKey: 'revisions', title: '发布版本数', width: 110 },
+  { colKey: 'last_used', title: '最近使用', width: 180 },
+  { colKey: 'current', title: '当前密钥', width: 100 },
+];
+const nodeTasks = ref<Array<Record<string, unknown>>>([]);
+const nodeTaskColumns = [
+  { colKey: 'id', title: 'ID', width: 70 },
+  { colKey: 'node_id', title: '节点', width: 80 },
+  { colKey: 'type', title: '类型', width: 180 },
+  { colKey: 'status', title: '状态', width: 100 },
+  { colKey: 'node_task_progress', title: '进度', width: 140 },
+  { colKey: 'message', title: '结果', ellipsis: true },
+];
 const gpgVisible = ref(false);
 const gpgSaving = ref(false);
 const gpgName = ref('');
@@ -207,9 +475,11 @@ const nodeColumns = [
   { colKey: 'name', title: '名称', width: 150 },
   { colKey: 'kind', title: '类型', width: 90 },
   { colKey: 'status', title: '状态', width: 100 },
+  { colKey: 'worker_version', title: 'Worker', width: 90 },
+  { colKey: 'signing_key_name', title: '签名密钥', width: 140 },
   { colKey: 'base_url', title: '地址', ellipsis: true },
   { colKey: 'root_path', title: '根目录', ellipsis: true },
-  { colKey: 'node_action', title: '操作', width: 240 },
+  { colKey: 'node_action', title: '操作', width: 400 },
 ];
 const nodeVisible = ref(false);
 const nodeSaving = ref(false);
@@ -222,7 +492,7 @@ const taskColumns = [
   { colKey: 'status', title: '状态', width: 110 },
   { colKey: 'summary', title: '摘要', ellipsis: true },
   { colKey: 'created_at_display', title: '时间', width: 170 },
-  { colKey: 'task_action', title: '操作', width: 190 },
+  { colKey: 'task_action', title: '操作', width: 280 },
 ];
 const taskVisible = ref(false);
 const taskDetail = ref<{ task: RepositoryTask; logs: RepositoryTaskLog[] } | null>(null);
@@ -248,6 +518,10 @@ const installing = ref(false);
 async function loadProjects() {
   const data = await manageApi.listProjects({ page: 1, page_size: 100 });
   projects.value = data.list || [];
+  const fromQuery = Number(route.query.project_id || 0);
+  if (fromQuery && projects.value.some((item) => item.id === fromQuery)) {
+    projectId.value = fromQuery;
+  }
   if (!projectId.value && projects.value.length) projectId.value = projects.value[0].id;
 }
 async function loadRepositories() {
@@ -255,7 +529,12 @@ async function loadRepositories() {
   repositoryId.value = 0;
   const data = await repositoryApi.list(projectId.value, { page: 1, page_size: 100 });
   repositories.value = data.list || [];
-  if (repositories.value.length) repositoryId.value = repositories.value[0].id;
+  const wanted = Number(route.query.repository_id || 0);
+  if (wanted && repositories.value.some((item) => item.id === wanted)) {
+    repositoryId.value = wanted;
+  } else if (repositories.value.length) {
+    repositoryId.value = repositories.value[0].id;
+  }
   await loadAll();
 }
 async function syncAsync() {
@@ -317,7 +596,8 @@ async function distributeNode(row: StorageNode) {
   if (!repositoryId.value) return;
   try {
     await storageNodeApi.distribute(repositoryId.value, { node_id: row.id });
-    MessagePlugin.success('已分发最新版本到 ' + row.name);
+    MessagePlugin.success(row.kind === 'remote' ? '已下发到远程节点队列' : '已分发最新版本到 ' + row.name);
+    await Promise.all([loadTasks(), loadNodeTasks()]);
   } catch (error: any) {
     MessagePlugin.error(error?.message || '分发失败');
   }
@@ -336,7 +616,9 @@ async function loadAll() {
   if (!repositoryId.value) return;
   loading.value = true;
   try {
-    await Promise.all([loadSchedule(), loadGPG(), loadTasks(), loadPackages(), loadNodes()]);
+    await Promise.all([loadSchedule(), loadGPG(), loadTasks(), loadPackages(), loadNodes(),
+      loadProfiles(), loadNodeArtifacts(), loadAI(), loadAllowlists(), loadInstallSources(),
+      loadSigningKeys(), loadNodeTasks()]);
   } finally {
     loading.value = false;
   }
@@ -377,6 +659,22 @@ async function resumeSchedule() {
 async function loadGPG() {
   const data = await repositoryExtraApi.listGPGKeys(repositoryId.value);
   gpgKeys.value = data.list || [];
+}
+async function loadSigningKeys() {
+  try {
+    const data = await repositoryContentApi.signingKeys(repositoryId.value);
+    signingKeys.value = data.list || [];
+  } catch {
+    signingKeys.value = [];
+  }
+}
+async function loadNodeTasks() {
+  try {
+    const data = await repositoryContentApi.nodeTasks(repositoryId.value);
+    nodeTasks.value = data.list || [];
+  } catch {
+    nodeTasks.value = [];
+  }
 }
 function openGPG() {
   gpgForm.name = gpgName.value;
@@ -492,6 +790,374 @@ async function installPackages() {
     MessagePlugin.error(error?.message || '下发失败');
   } finally {
     installing.value = false;
+  }
+}
+
+function onPackageFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  packageFile.value = input.files?.[0] || null;
+  uploadForm.name = '';
+  uploadForm.version = '';
+  uploadForm.release = '';
+  uploadForm.arch = '';
+}
+
+async function uploadPackage() {
+  if (!packageFile.value || !repositoryId.value) return;
+  const file = packageFile.value;
+  const chunkSize = 4 * 1024 * 1024;
+  uploadingPkg.value = true;
+  uploadPercent.value = 0;
+  let uploadId = 0;
+  try {
+    const begin = await repositoryContentApi.beginUpload(repositoryId.value, {
+      filename: file.name, size: file.size, chunk_size: chunkSize,
+      name: uploadForm.name || undefined, version: uploadForm.version || undefined,
+      release: uploadForm.release || undefined, arch: uploadForm.arch || undefined,
+    });
+    uploadId = begin.upload.id;
+    const totalChunks = begin.upload.total_chunks;
+    for (let index = 0; index < totalChunks; index += 1) {
+      const start = index * chunkSize;
+      const blob = file.slice(start, Math.min(start + chunkSize, file.size));
+      await repositoryContentApi.putChunk(repositoryId.value, uploadId, index, blob);
+      uploadPercent.value = Math.floor(((index + 1) / totalChunks) * 100);
+    }
+    await repositoryContentApi.completeUpload(repositoryId.value, uploadId);
+    MessagePlugin.success('包已上传并生成元数据');
+    packageFile.value = null;
+    await loadPackages();
+  } catch (error: any) {
+    if (uploadId) {
+      try { await repositoryContentApi.abortUpload(repositoryId.value, uploadId); } catch { /* ignore */ }
+    }
+    MessagePlugin.error(error?.message || '上传失败');
+  } finally {
+    uploadingPkg.value = false;
+  }
+}
+
+async function loadAllowlists() {
+  if (!projectId.value) return;
+  try {
+    const data = await repositoryProfileApi.allowlists(projectId.value);
+    allowlists.value = data.list || [];
+  } catch {
+    allowlists.value = [];
+  }
+}
+async function createAllowlist() {
+  if (!allowForm.pattern.trim()) return;
+  try {
+    await repositoryProfileApi.createAllowlist(projectId.value, {
+      pattern: allowForm.pattern.trim(), note: allowForm.note.trim() || undefined,
+    });
+    allowForm.pattern = '';
+    allowForm.note = '';
+    await loadAllowlists();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '添加失败');
+  }
+}
+async function removeAllowlist(row: Record<string, unknown>) {
+  try {
+    await repositoryProfileApi.deleteAllowlist(projectId.value, Number(row.id));
+    await loadAllowlists();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  }
+}
+async function loadInstallSources() {
+  if (!repositoryId.value) return;
+  try {
+    const data = await repositoryProfileApi.installSources(repositoryId.value);
+    installSources.value = data.list || [];
+  } catch {
+    installSources.value = [];
+  }
+}
+async function createInstallSource() {
+  if (!installSourceForm.name.trim() || !installSourceForm.url.trim()) return;
+  try {
+    await repositoryProfileApi.createInstallSource(repositoryId.value, {
+      name: installSourceForm.name.trim(), url: installSourceForm.url.trim(),
+    });
+    installSourceForm.name = '';
+    installSourceForm.url = '';
+    await loadInstallSources();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '添加失败');
+  }
+}
+async function removeInstallSource(row: Record<string, unknown>) {
+  try {
+    await repositoryProfileApi.deleteInstallSource(repositoryId.value, Number(row.id));
+    await loadInstallSources();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  }
+}
+async function createEnrollment(row: StorageNode) {
+  try {
+    const data = await repositoryProfileApi.createEnrollment(repositoryId.value, {
+      node_id: row.id, ttl_hours: 24,
+    });
+    DialogPlugin.alert({
+      header: '节点注册令牌',
+      body: `令牌只显示一次：${data.token_value}\n\n在节点上启动：\nrepository-node -root /data/repositories -service-url https://<manage-service> -enroll-token ${data.token_value}`,
+      confirmBtn: '知道了',
+    });
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '创建注册令牌失败');
+  }
+}
+
+async function loadProfiles() {
+  if (!projectId.value) return;
+  try {
+    const data = await repositoryProfileApi.list(projectId.value);
+    profiles.value = data.list || [];
+  } catch {
+    profiles.value = [];
+  }
+}
+function openProfile() {
+  Object.assign(profileForm, {
+    id: 0, name: '', system_product: '', product_version: '', channel: '',
+    url_template: '', package_format: 'rpm', arch: 'x86_64', include_packages: '', exclude_packages: '',
+  });
+  profileVisible.value = true;
+}
+function editProfile(row: UpstreamProfile) {
+  Object.assign(profileForm, row);
+  profileVisible.value = true;
+}
+async function submitProfile() {
+  if (!profileForm.name.trim() || !profileForm.url_template.trim()) {
+    MessagePlugin.warning('名称和 URL 模板必填');
+    return;
+  }
+  profileSaving.value = true;
+  try {
+    const payload = { ...profileForm } as Record<string, unknown>;
+    delete payload.id;
+    if (profileForm.id) {
+      await repositoryProfileApi.update(profileForm.id, payload);
+    } else {
+      await repositoryProfileApi.create(projectId.value, payload);
+    }
+    profileVisible.value = false;
+    await loadProfiles();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '保存模板失败');
+  } finally {
+    profileSaving.value = false;
+  }
+}
+async function removeProfile(row: UpstreamProfile) {
+  try {
+    await repositoryProfileApi.remove(row.id);
+    await loadProfiles();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除模板失败');
+  }
+}
+
+async function preflightNode(row: StorageNode) {
+  try {
+    const data = await repositoryProfileApi.preflight(repositoryId.value, row.id);
+    MessagePlugin.success(`预检完成：${JSON.stringify(data.record).slice(0, 120)}`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '预检失败');
+  }
+}
+async function migrateNode(row: StorageNode) {
+  try {
+    await repositoryProfileApi.migrate(repositoryId.value, row.id);
+    MessagePlugin.success('迁移任务已下发');
+    await loadTasks();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '迁移失败');
+  }
+}
+async function syncRemoteNode(row: StorageNode) {
+  try {
+    await repositoryProfileApi.syncRemote(repositoryId.value, row.id);
+    MessagePlugin.success('远程同步任务已下发');
+    await Promise.all([loadTasks(), loadNodeTasks()]);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '远程同步失败');
+  }
+}
+async function publishRemoteNode(row: StorageNode) {
+  try {
+    await repositoryProfileApi.publishRemote(repositoryId.value, row.id);
+    MessagePlugin.success('远程发布任务已下发');
+    await Promise.all([loadTasks(), loadNodeTasks(), loadSigningKeys()]);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '远程发布失败');
+  }
+}
+
+async function loadNodeArtifacts() {
+  if (!repositoryId.value) return;
+  try {
+    const data = await repositoryContentApi.nodeArtifacts(repositoryId.value);
+    nodeArtifacts.value = data.list || [];
+  } catch {
+    nodeArtifacts.value = [];
+  }
+}
+function openNodeArtifact() {
+  artifactFile.value = null;
+  Object.assign(artifactForm, { name: '', version: '', arch: 'x86_64', node_id: 0 });
+  artifactVisible.value = true;
+}
+function onArtifactFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  artifactFile.value = input.files?.[0] || null;
+}
+async function submitNodeArtifact() {
+  if (!artifactFile.value) {
+    MessagePlugin.warning('请选择文件');
+    return;
+  }
+  artifactSaving.value = true;
+  try {
+    const form = new FormData();
+    form.append('file', artifactFile.value);
+    form.append('name', artifactForm.name || artifactFile.value.name);
+    form.append('version', artifactForm.version);
+    form.append('arch', artifactForm.arch);
+    form.append('node_id', String(artifactForm.node_id || 0));
+    await repositoryContentApi.uploadNodeArtifact(repositoryId.value, form);
+    artifactVisible.value = false;
+    await loadNodeArtifacts();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '上传物料失败');
+  } finally {
+    artifactSaving.value = false;
+  }
+}
+async function removeNodeArtifact(row: NodeArtifact) {
+  try {
+    await repositoryContentApi.deleteNodeArtifact(repositoryId.value, row.id);
+    await loadNodeArtifacts();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除物料失败');
+  }
+}
+function nodeArtifactDownloadUrl(id: number) {
+  return repositoryContentApi.nodeArtifactDownloadUrl(repositoryId.value, id);
+}
+async function downloadNodeArtifact(row: NodeArtifact) {
+  try {
+    await downloadFile(nodeArtifactDownloadUrl(row.id), row.filename || `node-artifact-${row.id}`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下载失败');
+  }
+}
+async function downloadInventory() {
+  try {
+    await downloadFile(inventoryExportUrl.value, `repository-${repositoryId.value}-inventory.csv`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '导出失败');
+  }
+}
+function diagnosisDownloadUrl(taskId: number) {
+  return repositoryContentApi.diagnosisDownloadUrl(repositoryId.value, taskId);
+}
+function taskLogsDownloadUrl(taskId: number) {
+  return repositoryContentApi.taskLogsUrl(repositoryId.value, taskId);
+}
+async function downloadDiagnosis(taskId: number) {
+  try {
+    await downloadFile(diagnosisDownloadUrl(taskId), `task-${taskId}-diagnosis.json`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下载诊断失败');
+  }
+}
+async function downloadTaskLogs(taskId: number) {
+  try {
+    await downloadFile(taskLogsDownloadUrl(taskId), `task-${taskId}.log`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下载日志失败');
+  }
+}
+
+async function loadAI() {
+  if (!repositoryId.value) return;
+  try {
+    const data = await repositoryAIApi.analyses(repositoryId.value);
+    aiAnalyses.value = (data.list || []).map((item) => ({ ...item, feedbackDraft: item.feedback }));
+  } catch {
+    aiAnalyses.value = [];
+  }
+}
+async function openAI() {
+  if (!repositoryId.value) return;
+  loading.value = true;
+  try {
+    await repositoryAIApi.analyze(repositoryId.value);
+    await loadAI();
+    MessagePlugin.success('AI 分析完成');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '分析失败');
+  } finally {
+    loading.value = false;
+  }
+}
+function showAI(row: RepositoryAIAnalysis) {
+  aiCurrent.value = row;
+  aiVisible.value = true;
+}
+async function submitAIFeedback(row: RepositoryAIAnalysis & { feedbackDraft?: string }) {
+  try {
+    const data = await repositoryAIApi.feedback(row.id, {
+      feedback: row.feedbackDraft || '', rating: row.rating || 0,
+    });
+    row.feedback = data.analysis.feedback;
+    MessagePlugin.success('反馈已保存');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '反馈失败');
+  }
+}
+
+const distributionsExportUrl = computed(() =>
+  repositoryId.value ? repositoryContentApi.distributionsExportUrl(repositoryId.value) : '#');
+async function downloadDistributions() {
+  try {
+    await downloadFile(distributionsExportUrl.value, `repository-${repositoryId.value}-distributions.csv`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '导出失败');
+  }
+}
+
+function openInventoryImport() {
+  inventoryPreview.value = null;
+  inventoryVisible.value = true;
+}
+function parseInventoryRows(): Array<Record<string, unknown>> {
+  const rows = JSON.parse(inventoryJSON.value);
+  if (!Array.isArray(rows)) throw new Error('必须是 JSON 数组');
+  return rows;
+}
+async function previewInventory() {
+  try {
+    const data = await repositoryContentApi.previewInventory(repositoryId.value, parseInventoryRows());
+    inventoryPreview.value = { total: data.total, matched: data.matched, missing: data.missing };
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '预览失败');
+  }
+}
+async function confirmInventory() {
+  try {
+    const data = await repositoryContentApi.confirmInventory(repositoryId.value, parseInventoryRows());
+    MessagePlugin.success(`已更新 ${data.updated} 条`);
+    inventoryVisible.value = false;
+    await loadPackages();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '导入失败');
   }
 }
 

@@ -169,8 +169,13 @@
         </t-form-item>
       </t-form>
       <p class="manage-tip">命令超时 {{ runCommand.timeout_sec }} 秒；节点需开启 control_plane.execute_commands 才会执行并回传。</p>
+      <div v-if="previewLine" class="manage-preview">
+        <div class="manage-tip">渲染后的命令：</div>
+        <pre class="manage-code">{{ previewLine }}</pre>
+      </div>
       <div class="manage-dialog-actions">
         <t-button variant="outline" @click="runVisible = false">取消</t-button>
+        <t-button variant="outline" :loading="previewing" @click="previewCommandLine">预览</t-button>
         <t-button theme="primary" :loading="running" @click="submitRun">下发</t-button>
       </div>
     </template>
@@ -427,6 +432,8 @@ const running = ref(false);
 const runCommand = ref<Command | null>(null);
 const runAgentIds = ref<number[]>([]);
 const runParams = reactive<Record<string, string>>({});
+const previewLine = ref('');
+const previewing = ref(false);
 
 function openRun(row: Command) {
   runCommand.value = row;
@@ -435,7 +442,21 @@ function openRun(row: Command) {
   for (const param of row.params || []) {
     runParams[param.name] = param.default || '';
   }
+  previewLine.value = '';
   runVisible.value = true;
+}
+
+async function previewCommandLine() {
+  if (!projectId.value || !runCommand.value) return;
+  previewing.value = true;
+  try {
+    const data = await commandApi.preview(projectId.value, runCommand.value.id, { ...runParams });
+    previewLine.value = data.command_line;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '预览失败');
+  } finally {
+    previewing.value = false;
+  }
 }
 
 async function submitRun() {

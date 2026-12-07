@@ -60,7 +60,7 @@ export default {
       pageNum: 1,
       pageSize: 50,
       total: 0,
-      search: debounce(this.remoteMethod),
+      search: debounce(this.remoteMethod as (...args: any[]) => any),
     };
   },
   methods: {

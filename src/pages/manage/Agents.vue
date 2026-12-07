@@ -26,16 +26,19 @@
           </t-tag>
         </template>
         <template #action="{ row }">
-          <t-button
-            v-if="row.status === 'allowed'"
-            variant="text"
-            size="small"
-            theme="danger"
-            @click="changeStatus(row, 'blocked')"
-          >
-            封禁
-          </t-button>
-          <t-button v-else variant="text" size="small" @click="changeStatus(row, 'allowed')">解禁</t-button>
+          <t-space size="small">
+            <t-button
+              v-if="row.status === 'allowed'"
+              variant="text"
+              size="small"
+              theme="danger"
+              @click="changeStatus(row, 'blocked')"
+            >
+              封禁
+            </t-button>
+            <t-button v-else variant="text" size="small" @click="changeStatus(row, 'allowed')">解禁</t-button>
+            <t-button v-if="row.online === 'online'" variant="text" size="small" @click="kick(row)">踢下线</t-button>
+          </t-space>
         </template>
       </t-table>
     </t-loading>
@@ -71,7 +74,7 @@ const columns = [
   { colKey: 'status', title: '准入', width: 100 },
   { colKey: 'online', title: '在线', width: 90 },
   { colKey: 'last_seen_display', title: '最后心跳', width: 170 },
-  { colKey: 'action', title: '操作', width: 90 },
+  { colKey: 'action', title: '操作', width: 170 },
 ];
 const rows = computed(() =>
   list.value.map((item) => ({
@@ -110,6 +113,16 @@ async function changeStatus(row: Agent, next: 'allowed' | 'blocked') {
     await load();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '操作失败');
+  }
+}
+
+async function kick(row: Agent) {
+  try {
+    await manageApi.kickAgent(row.id);
+    MessagePlugin.success('已断开旧 TCP 连接');
+    await load();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '踢下线失败（仅超管可用）');
   }
 }
 

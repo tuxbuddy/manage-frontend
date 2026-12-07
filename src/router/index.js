@@ -1,36 +1,19 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
-import baseRouters from './modules/base';
-import { GLOBAL_TERMS } from '@/config/global';
 
 // 存放动态路由
-export const asyncRouterList = [...baseRouters];
+// 旧控制面页面已全部下线；保留空数组兼容权限 store 的调用方。
+export const asyncRouterList = [];
+
+// 旧仓库子页面统一收敛到仓库运维页，并保留 project_id/repository_id。
+function toRepoOps(to) {
+  const query = {};
+  if (to.query.project_id) query.project_id = to.query.project_id;
+  if (to.query.repository_id) query.repository_id = to.query.repository_id;
+  return { path: '/manage/repository-ops', query };
+}
 
 // 存放固定的路由
 const defaultRouterList = [
-  {
-    path: '/login',
-    name: 'login',
-    meta: { title: '登录' },
-    component: () => import('@/pages/login/index.vue'),
-  },
-  {
-    path: '/ipDetail',
-    name: 'IpDetail',
-    meta: { title: `${GLOBAL_TERMS.INSTANCE}详情`, permissionPath: '/instance/instance' },
-    component: () => import('@/pages/project/ipDetail.vue'),
-  },
-  {
-    path: '/ipDetailLog',
-    name: 'IpDetailLog',
-    meta: { title: '任务详情', permissionPath: '/instance/instance' },
-    component: () => import('@/pages/project/ipDetailLog.vue'),
-  },
-  {
-    path: '/ipDetailCommandLog',
-    name: 'IpDetailCommandLog',
-    meta: { title: '命令助手-任务详情', permissionPath: '/monitor/commandHelper' },
-    component: () => import('@/pages/project/ipDetailCommandLog.vue'),
-  },
   {
     path: '/home',
     redirect: '/manage/projects',
@@ -58,6 +41,30 @@ const defaultRouterList = [
         name: 'ManageInstances',
         meta: { title: '实例' },
         component: () => import('@/pages/manage/Instances.vue'),
+      },
+      {
+        path: 'clusters',
+        name: 'ManageClusters',
+        meta: { title: '集群' },
+        component: () => import('@/pages/manage/Clusters.vue'),
+      },
+      {
+        path: 'instances/by-ip/:ip',
+        name: 'ManageInstanceByIP',
+        meta: { title: '实例详情' },
+        component: () => import('@/pages/manage/IpDetail.vue'),
+      },
+      {
+        path: 'instances/:id',
+        name: 'ManageInstanceDetail',
+        meta: { title: '实例详情' },
+        component: () => import('@/pages/manage/InstanceDetail.vue'),
+      },
+      {
+        path: 'plugins',
+        name: 'ManagePlugins',
+        meta: { title: '插件' },
+        component: () => import('@/pages/manage/Plugins.vue'),
       },
       {
         path: 'monitoring',
@@ -94,6 +101,12 @@ const defaultRouterList = [
         name: 'ManageProjects',
         meta: { title: '项目' },
         component: () => import('@/pages/manage/Projects.vue'),
+      },
+      {
+        path: 'projects/:id',
+        name: 'ManageProjectDetail',
+        meta: { title: '项目详情' },
+        component: () => import('@/pages/manage/ProjectDetail.vue'),
       },
       {
         path: 'agents',
@@ -133,31 +146,51 @@ const defaultRouterList = [
       },
     ],
   },
+  {
+    path: '/manage/403',
+    name: 'ManageForbidden',
+    meta: { title: '403' },
+    component: () => import('@/pages/manage/Forbidden.vue'),
+  },
   // 旧控制面入口迁移：全部主入口/详情页都改走新控制台，不再依赖旧 tRPC 后端。
   { path: '/login', redirect: '/manage/login' },
   { path: '/instance', redirect: '/manage/instances' },
   { path: '/instance/instanceDetail/:pathMatch(.*)*', redirect: '/manage/instances' },
-  { path: '/monitor', redirect: '/manage/commands' },
+  { path: '/monitor', redirect: '/manage/monitoring' },
   { path: '/monitor/commandHelper/log', redirect: '/manage/commands' },
-  { path: '/repository', redirect: '/manage/repository-ops' },
-  { path: '/repository/detail', redirect: '/manage/repository-ops' },
+  { path: '/repository', redirect: toRepoOps },
+  { path: '/repository/detail', redirect: toRepoOps },
   { path: '/ai/chat', redirect: '/manage/ai' },
-  { path: '/permission/reset-password', redirect: '/manage/projects' },
-  { path: '/setting/project', redirect: '/manage/projects' },
-  { path: '/ipDetail', redirect: '/manage/instances' },
-  { path: '/ipDetailLog', redirect: '/manage/operations' },
-  { path: '/ipDetailCommandLog', redirect: '/manage/commands' },
+  { path: '/permission/reset-password', redirect: '/manage/users' },
+  {
+    path: '/setting/project',
+    redirect: (to) => (to.query.project_id ? `/manage/projects/${to.query.project_id}` : '/manage/projects'),
+  },
+  {
+    path: '/ipDetail',
+    redirect: (to) => (to.query.ip ? `/manage/instances/by-ip/${to.query.ip}` : '/manage/instances'),
+  },
+  {
+    path: '/ipDetailLog',
+    redirect: (to) => (to.query.ip ? `/manage/instances/by-ip/${to.query.ip}` : '/manage/operations'),
+  },
+  {
+    path: '/ipDetailCommandLog',
+    redirect: (to) => (to.query.ip ? `/manage/instances/by-ip/${to.query.ip}` : '/manage/commands'),
+  },
   // 旧控制面入口迁移：等价页面直接跳到新控制台；旧详情页/兼容模式仍可访问。
   { path: '/instance/instance', redirect: '/manage/instances' },
-  { path: '/instance/cluster', redirect: '/manage/instances' },
+  { path: '/instance/cluster', redirect: '/manage/clusters' },
   { path: '/monitor/commandHelper', redirect: '/manage/commands' },
-  { path: '/repository/list', redirect: '/manage/repository-ops' },
-  { path: '/repository/tasks', redirect: '/manage/repository-ops' },
-  { path: '/repository/nodes', redirect: '/manage/repository-ops' },
-  { path: '/repository/sources', redirect: '/manage/repository-ops' },
+  { path: '/repository/list', redirect: toRepoOps },
+  { path: '/repository/tasks', redirect: toRepoOps },
+  { path: '/repository/nodes', redirect: toRepoOps },
+  { path: '/repository/sources', redirect: toRepoOps },
   { path: '/permission/operation-log', redirect: '/manage/audit' },
+  { path: '/permission', redirect: '/manage/audit' },
   { path: '/osportrait/overview', redirect: '/manage/monitoring' },
-  { path: '/overview/dashboard', redirect: '/manage/projects' },
+  { path: '/overview/dashboard', redirect: '/manage/dashboard' },
+  { path: '/result', redirect: '/manage/projects' },
   {
     path: '/',
     redirect: '/manage/projects',

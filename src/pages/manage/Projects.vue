@@ -12,6 +12,9 @@
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无项目" />
       <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+        <template #name="{ row }">
+          <t-link theme="primary" @click="openDetail(row)">{{ row.name }}</t-link>
+        </template>
         <template #my_role="{ row }">
           <t-tag :theme="row.my_role === 'member' ? 'default' : 'primary'">{{ roleLabel(row.my_role) }}</t-tag>
         </template>
@@ -97,16 +100,21 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { manageApi, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
-const loading = ref(false);
+const router = useRouter();
+function openDetail(row: { id: number }) {
+  router.push(`/manage/projects/${row.id}`);
+}
 const keyword = ref('');
 const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const list = ref<Project[]>([]);
+const loading = ref(false);
 
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },

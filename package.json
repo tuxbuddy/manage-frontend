@@ -25,7 +25,10 @@
     "test:repository": "vitest run --config vitest.repository.config.mts",
     "test:operations": "vitest run --config vitest.operations.config.mts",
     "test:coverage": "echo \"no test:coverage specified,work in process\"",
-    "lint:repository:quality": "ESLINT_USE_FLAT_CONFIG=false eslint src/pages/repository src/service/repository.ts --ext .ts,.vue --max-warnings 0 && node scripts/check-repository-comments.mjs && node --test scripts/repository-code-metrics.test.mjs"
+    "lint:repository:quality": "ESLINT_USE_FLAT_CONFIG=false eslint src/pages/repository src/service/repository.ts --ext .ts,.vue --max-warnings 0 && node scripts/check-repository-comments.mjs && node --test scripts/repository-code-metrics.test.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report",
+    "typecheck:manage": "vue-tsc --noEmit -p tsconfig.manage.json"
   },
   "dependencies": {
     "@grafana/data": "^13.1.1",
@@ -70,6 +73,7 @@
   "devDependencies": {
     "@commitlint/cli": "^19.7.1",
     "@commitlint/config-conventional": "^19.7.1",
+    "@playwright/test": "^1.65.2",
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^22.13.5",
     "@types/vue-color": "^2.4.3",

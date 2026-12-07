@@ -100,6 +100,10 @@
   <t-dialog v-model:visible="deliveryVisible" :header="`发布与下发 · ${current?.name || ''}`" :footer="false" width="900px">
     <t-loading :loading="deliveryLoading">
       <h4 class="manage-section-title">发布版本</h4>
+      <div class="manage-toolbar">
+        <t-button variant="outline" size="small" :disabled="!current" @click="gcRevisions">回收旧版本</t-button>
+        <t-button variant="outline" size="small" :disabled="!current" @click="downloadValidationReport">校验报告（CSV）</t-button>
+      </div>
       <t-empty v-if="revisions.length === 0" title="尚未发布（先同步，再点仓库行的“发布”）" />
       <template v-else>
         <t-select v-model="selectedRevision" style="width: 380px" @change="loadNodeConfig">
@@ -182,7 +186,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
-import { manageApi, repositoryApi, type Agent, type NodeConfig, type Project, type Repository, type RepositoryDistribution, type RepositoryPackage, type RepositoryRevision, type UpstreamSource } from '@/manage/api';
+import { manageApi, repositoryApi, repositoryContentApi, downloadFile, type Agent, type NodeConfig, type Project, type Repository, type RepositoryDistribution, type RepositoryPackage, type RepositoryRevision, type UpstreamSource } from '@/manage/api';
 
 const loading = ref(false);
 const projects = ref<Project[]>([]);
@@ -413,6 +417,27 @@ const distributions = ref<RepositoryDistribution[]>([]);
 const selectedRevisionMeta = computed(() =>
   revisions.value.find((item) => item.revision_key === selectedRevision.value),
 );
+const validationReportUrl = computed(() =>
+  current.value ? repositoryContentApi.validationReportUrl(current.value.id) : '#');
+async function gcRevisions() {
+  if (!current.value) return;
+  try {
+    const result = await repositoryApi.gcRevisions(current.value.id);
+    MessagePlugin.success(`已回收 ${result.removed ?? 0} 个旧版本`);
+    const data = await repositoryApi.listRevisions(current.value.id, { page: 1, page_size: 20 });
+    revisions.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '回收失败');
+  }
+}
+async function downloadValidationReport() {
+  if (!current.value) return;
+  try {
+    await downloadFile(validationReportUrl.value, `repository-${current.value.id}-validation.csv`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下载校验报告失败');
+  }
+}
 const distributionColumns = [
   { colKey: 'agent_hostname', title: '节点', width: 140 },
   { colKey: 'revision_key', title: '版本', ellipsis: true },

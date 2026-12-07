@@ -27,6 +27,7 @@
             <t-space size="small">
               <t-button variant="text" size="small" @click="openEdit(row)">编辑</t-button>
               <t-button variant="text" size="small" @click="openReset(row)">重置密码</t-button>
+              <t-button variant="text" size="small" @click="openPermissions(row)">权限</t-button>
               <t-button variant="text" size="small" theme="danger" @click="removeUser(row)">删除</t-button>
             </t-space>
           </template>
@@ -82,12 +83,28 @@
       </div>
     </t-form>
   </t-dialog>
+
+  <t-dialog v-model:visible="permissionVisible" header="用户权限覆盖" :footer="false" width="620px">
+    <p class="manage-tip">
+      为「{{ permissionUser?.username }}」配置路径级放行；留空表示沿用角色默认权限。通配符示例：/manage/*。
+    </p>
+    <div class="manage-toolbar">
+      <t-input v-model="permissionForm.path" placeholder="/manage/audit 或 /manage/*" style="width: 260px" />
+      <t-input v-model="permissionForm.actions" placeholder="动作，可选：GET,POST" style="width: 220px" />
+      <t-button theme="primary" @click="addPermission">添加/更新</t-button>
+    </div>
+    <t-table row-key="path" size="small" :data="permissionList" :columns="permissionColumns">
+      <template #action="{ row }">
+        <t-button variant="text" size="small" theme="danger" @click="removePermission(row)">删除</t-button>
+      </template>
+    </t-table>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
-import { manageApi, manageSession, type ManageUser } from '@/manage/api';
+import { manageApi, manageSession, userPermissionApi, type ManageUser, type UserPermission } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
 const isSuperAdmin = computed(() => manageSession.user()?.is_super_admin === true);
@@ -97,6 +114,15 @@ const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const list = ref<ManageUser[]>([]);
+const permissionVisible = ref(false);
+const permissionUser = ref<ManageUser | null>(null);
+const permissionList = ref<UserPermission[]>([]);
+const permissionForm = reactive({ path: '', actions: '' });
+const permissionColumns = [
+  { colKey: 'path', title: '路径', width: 300 },
+  { colKey: 'actions', title: '动作', width: 160 },
+  { colKey: 'action', title: '操作', width: 100 },
+];
 
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },
@@ -231,6 +257,43 @@ async function submit() {
     MessagePlugin.error(error?.message || '创建失败');
   } finally {
     creating.value = false;
+  }
+}
+
+async function openPermissions(row: ManageUser) {
+  permissionUser.value = row;
+  permissionForm.path = '';
+  permissionForm.actions = '';
+  try {
+    const data = await userPermissionApi.list(row.id);
+    permissionList.value = data.list || [];
+    permissionVisible.value = true;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载权限失败');
+  }
+}
+async function addPermission() {
+  if (!permissionUser.value || !permissionForm.path.trim()) return;
+  try {
+    await userPermissionApi.upsert(permissionUser.value.id, {
+      path: permissionForm.path.trim(),
+      actions: permissionForm.actions.trim() || undefined,
+    });
+    permissionForm.path = '';
+    permissionForm.actions = '';
+    const data = await userPermissionApi.list(permissionUser.value.id);
+    permissionList.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '保存权限失败');
+  }
+}
+async function removePermission(row: UserPermission) {
+  if (!permissionUser.value) return;
+  try {
+    await userPermissionApi.remove(permissionUser.value.id, row.path);
+    permissionList.value = permissionList.value.filter((item) => item.path !== row.path);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除权限失败');
   }
 }
 
