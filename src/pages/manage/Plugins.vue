@@ -150,7 +150,7 @@ import SearchBox from '@/manage/components/SearchBox.vue';
 
 const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
-const agentId = ref<number>(0);
+const agentId = ref<number>();
 const statusFilter = ref('');
 const keyword = ref('');
 const rows = ref<ProjectPlugin[]>([]);

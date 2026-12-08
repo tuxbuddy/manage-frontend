@@ -180,7 +180,7 @@ import CardInfo from '@/manage/components/CardInfo.vue';
 const { projectId, bindScope } = useProjectScope();
 
 const agents = ref<Agent[]>([]);
-const agentId = ref<number>(0);
+const agentId = ref<number>();
 const metrics = ref<string[]>([]);
 const metricNames = ref<string[]>([]);
 const range = ref('1h');
