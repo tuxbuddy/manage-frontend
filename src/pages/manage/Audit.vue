@@ -17,8 +17,9 @@
         <t-select v-model="action" style="width: 140px" @change="reload">
           <t-option value="" label="全部动作" />
           <t-option value="write" label="写操作" />
-          <t-option value="read" label="读操作" />
           <t-option value="browse" label="浏览" />
+          <!-- 控制台只记录写操作与浏览日志（读取类请求不进审计），
+               原先保留「读操作」选项会永远返回 0 条，容易误判成功能故障。 -->
         </t-select>
       </t-form-item>
       <t-form-item label="路径前缀">

@@ -84,8 +84,19 @@
     <div v-if="current && canManage(current)" class="manage-member-add">
       <t-divider>添加成员</t-divider>
       <t-form :data="memberForm" label-align="top" @submit="submitMember">
-        <t-form-item label="用户 ID">
-          <t-input-number v-model="memberForm.user_id" :min="1" />
+        <t-form-item label="用户">
+          <!-- 超管可列出用户时用下拉选择；列不到用户（非超管）时退回手填用户 ID。 -->
+          <t-select
+            v-if="userOptions.length"
+            v-model="memberForm.user_id"
+            placeholder="选择要加入的用户"
+            filterable
+            style="width: 260px"
+          >
+            <t-option v-for="item in userOptions" :key="item.value" :value="item.value" :label="item.label" />
+          </t-select>
+          <span v-else-if="usersLoaded" class="manage-tip">没有可加入的用户：所有用户都已在该部门内</span>
+          <t-input-number v-else v-model="memberForm.user_id" :min="1" />
         </t-form-item>
         <t-form-item label="角色">
           <t-select v-model="memberForm.role">
@@ -97,7 +108,9 @@
           <t-button theme="primary" type="submit" :loading="memberAdding">添加</t-button>
         </t-form-item>
       </t-form>
-      <p class="manage-tip">用户 ID 可在「用户」页面查看（仅超级管理员可见该页面）。</p>
+      <p class="manage-tip">
+        {{ usersLoaded ? '列表只显示还没加入该部门的用户。' : '用户 ID 可在「用户」页面查看（仅超级管理员可见该页面）。' }}
+      </p>
     </div>
   </t-dialog>
 </template>
@@ -107,7 +120,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { manageApi, type Project, type ProjectMember } from '@/manage/api';
+import { manageApi, manageSession, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
 const router = useRouter();
@@ -242,6 +255,10 @@ const members = ref<ProjectMember[]>([]);
 const current = ref<Project | null>(null);
 const memberAdding = ref(false);
 const memberForm = reactive({ user_id: 1, role: 'member' });
+// userOptions：可加入该部门的候选用户（仅超管能列出用户，非超管保持手填 ID）。
+const userOptions = ref<{ label: string; value: number }[]>([]);
+// usersLoaded：用户列表是否已成功取到（取到但被过滤空时提示，而不是退回手填 ID）。
+const usersLoaded = ref(false);
 const memberColumns = [
   { colKey: 'user_id', title: '用户 ID', width: 90 },
   { colKey: 'username', title: '用户名', width: 140 },
@@ -251,10 +268,38 @@ const memberColumns = [
 ];
 const memberRows = computed(() => members.value.map((item) => ({ ...item, joined_display: formatTime(item.joined_at) })));
 
+async function loadUserOptions() {
+  usersLoaded.value = false;
+  if (!manageSession.user()?.is_super_admin) return;
+  try {
+    const data = await manageApi.listUsers({ page: 1, page_size: 200 });
+    userOptions.value = (data.list || []).map((user) => ({
+      value: user.id,
+      label: `${user.display_name || user.username}（${user.username}）`,
+    }));
+    usersLoaded.value = true;
+  } catch {
+    // 列不出用户就保留手填 ID 的兜底输入，不影响添加成员。
+    userOptions.value = [];
+  }
+}
+
+// 已经在部门里的用户不再出现在候选里，避免重复添加后报错。
+function pruneJoinedUsers() {
+  if (!userOptions.value.length) return;
+  const joined = new Set(members.value.map((item) => item.user_id));
+  userOptions.value = userOptions.value.filter((item) => !joined.has(item.value));
+}
+
 async function openMembers(row: Project) {
   current.value = row;
+  memberForm.user_id = 1;
+  memberForm.role = 'member';
+  userOptions.value = [];
+  usersLoaded.value = false;
   membersVisible.value = true;
-  await loadMembers();
+  await Promise.all([loadMembers(), loadUserOptions()]);
+  pruneJoinedUsers();
 }
 async function loadMembers() {
   if (!current.value) return;
@@ -272,9 +317,15 @@ async function submitMember() {
   if (!current.value) return;
   memberAdding.value = true;
   try {
+    if (!memberForm.user_id) {
+      MessagePlugin.warning('请选择要加入的用户');
+      return;
+    }
     await manageApi.addMember(current.value.id, { user_id: memberForm.user_id, role: memberForm.role });
     MessagePlugin.success('成员已添加');
+    memberForm.user_id = 0;
     await loadMembers();
+    pruneJoinedUsers();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '添加成员失败');
   } finally {

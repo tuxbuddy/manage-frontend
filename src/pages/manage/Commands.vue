@@ -3,6 +3,10 @@
        命令卡片网格 + 执行参数弹窗 + 命令确认 + 记录轮询 + 重跑/复制）。 -->
   <div class="page-container cmd-page">
     <h3 class="cmd-intro">命令助手为用户提供各种常用且实用操作命令，可按类型筛选命令，选中命令后按表单填写参数并选择主机执行；执行记录支持实时刷新与重跑。</h3>
+    <t-alert theme="info" class="cmd-hint">
+      命令由节点 agent 主动拉取执行，节点需开启 <code>execute_commands</code>。未开启或节点离线时，
+      记录会停在「等待执行」，超时后（默认 60 分钟）自动置为「执行超时」，不会真正执行。
+    </t-alert>
 
     <t-tabs v-model="activeTab">
       <t-tab-panel value="1" label="公共命令">
