@@ -1,7 +1,7 @@
 <template>
   <div class="manage-login">
     <t-card class="manage-login-card" :bordered="false">
-      <h2 class="manage-login-title">manage-service 控制台</h2>
+      <h2 class="manage-login-title">管理控制台</h2>
       <p class="manage-login-subtitle">登录以管理项目与受管节点</p>
       <t-form ref="formRef" :data="form" :rules="rules" label-align="top" @submit="onSubmit">
         <t-form-item label="用户名" name="username">
@@ -22,7 +22,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
 
 const router = useRouter();

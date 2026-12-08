@@ -1,7 +1,7 @@
 <template>
   <div class="manage-shell">
     <header class="manage-header">
-      <div class="manage-brand">manage-service 控制台</div>
+      <div class="manage-brand">管理控制台</div>
       <nav class="manage-nav">
         <router-link
           v-for="item in navs"
@@ -43,7 +43,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
 
 const route = useRoute();
