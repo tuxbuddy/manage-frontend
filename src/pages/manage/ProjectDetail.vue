@@ -57,6 +57,18 @@
             </div>
             <t-table row-key="user_id" size="small" :data="members" :columns="memberColumns">
               <template #role_label="{ row }">{{ row.role === 'admin' ? '管理员' : '成员' }}</template>
+              <template #member_action="{ row }">
+                <!-- 项目所有者与当前登录人不能移除。 -->
+                <t-button
+                  variant="text"
+                  size="small"
+                  theme="danger"
+                  :disabled="row.user_id === project?.owner_id || row.user_id === currentUser?.id"
+                  @click="removeMember(row)"
+                >
+                  移除
+                </t-button>
+              </template>
             </t-table>
           </t-tab-panel>
 
@@ -78,8 +90,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   instanceApi, manageApi, manageSession, repositoryApi,
@@ -107,7 +120,9 @@ const memberColumns = [
   { colKey: 'username', title: '用户名', width: 160 },
   { colKey: 'display_name', title: '显示名', width: 160 },
   { colKey: 'role_label', title: '角色', width: 120 },
+  { colKey: 'member_action', title: '操作', width: 90 },
 ];
+const currentUser = computed(() => manageSession.user());
 const clusterColumns = [
   { colKey: 'name', title: '集群', width: 200 },
   { colKey: 'agent_count', title: '实例数', width: 100 },
@@ -175,6 +190,24 @@ async function saveProject() {
     saving.value = false;
   }
 }
+function removeMember(row: ProjectMember) {
+  const dialog = DialogPlugin.confirm({
+    header: '移除成员',
+    body: `确认把「${row.display_name || row.username}」移出「${project.value?.name || ''}」？只解除部门成员关系，不删除用户账号。`,
+    confirmBtn: { content: '移除', theme: 'danger' },
+    onConfirm: async () => {
+      try {
+        await manageApi.removeMember(projectId, row.user_id);
+        MessagePlugin.success('成员已移除');
+        await load();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '移除成员失败');
+      }
+      dialog.hide();
+    },
+  });
+}
+
 async function addMember() {
   memberSaving.value = true;
   try {

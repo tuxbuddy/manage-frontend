@@ -73,11 +73,23 @@
   </t-dialog>
 
   <!-- 项目成员 -->
-  <t-dialog v-model:visible="membersVisible" :header="`成员 · ${current?.name || ''}`" :footer="false" width="680px">
+  <t-dialog v-model:visible="membersVisible" :header="`成员 · ${current?.name || ''}`" :footer="false" width="860px">
     <t-loading :loading="membersLoading">
       <t-table row-key="user_id" :data="memberRows" :columns="memberColumns" size="small">
         <template #role="{ row }">
           <t-tag :theme="row.role === 'admin' ? 'primary' : 'default'">{{ row.role }}</t-tag>
+        </template>
+        <template #action="{ row }">
+          <!-- 项目所有者与当前登录人不能移除，避免把自己或所有者锁在部门外。 -->
+          <t-button
+            variant="text"
+            size="small"
+            theme="danger"
+            :disabled="row.user_id === current?.owner_id || row.user_id === currentUser?.id"
+            @click="removeMember(row)"
+          >
+            移除
+          </t-button>
         </template>
       </t-table>
     </t-loading>
@@ -260,12 +272,15 @@ const userOptions = ref<{ label: string; value: number }[]>([]);
 // usersLoaded：用户列表是否已成功取到（取到但被过滤空时提示，而不是退回手填 ID）。
 const usersLoaded = ref(false);
 const memberColumns = [
-  { colKey: 'user_id', title: '用户 ID', width: 90 },
-  { colKey: 'username', title: '用户名', width: 140 },
-  { colKey: 'display_name', title: '显示名', width: 140 },
-  { colKey: 'role', title: '角色', width: 100 },
-  { colKey: 'joined_display', title: '加入时间', width: 170 },
+  { colKey: 'user_id', title: '用户 ID', width: 80 },
+  { colKey: 'username', title: '用户名', width: 130 },
+  { colKey: 'display_name', title: '显示名', width: 130 },
+  { colKey: 'role', title: '角色', width: 90 },
+  { colKey: 'joined_display', title: '加入时间', width: 165 },
+  { colKey: 'action', title: '操作', width: 80, fixed: 'right' },
 ];
+// currentUser：用于判断“不能移除自己”。
+const currentUser = computed(() => manageSession.user());
 const memberRows = computed(() => members.value.map((item) => ({ ...item, joined_display: formatTime(item.joined_at) })));
 
 async function loadUserOptions() {
@@ -313,6 +328,30 @@ async function loadMembers() {
     membersLoading.value = false;
   }
 }
+function removeMember(row: ProjectMember) {
+  if (!current.value) return;
+  const target = row.display_name || row.username || `用户 #${row.user_id}`;
+  const dialog = DialogPlugin.confirm({
+    header: '移除成员',
+    body: `确认把「${target}」移出「${current.value.name}」？只解除部门成员关系，不删除用户账号。`,
+    confirmBtn: { content: '移除', theme: 'danger' },
+    onConfirm: async () => {
+      try {
+        if (!current.value) return;
+        await manageApi.removeMember(current.value.id, row.user_id);
+        MessagePlugin.success('成员已移除');
+        await loadMembers();
+        await loadUserOptions();
+        pruneJoinedUsers();
+        await load();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '移除成员失败');
+      }
+      dialog.hide();
+    },
+  });
+}
+
 async function submitMember() {
   if (!current.value) return;
   memberAdding.value = true;
