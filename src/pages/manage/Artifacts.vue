@@ -1,22 +1,32 @@
 <template>
-  <t-card :bordered="false" title="运维物料">
-    <template #actions>
-      <t-upload
-        :auto-upload="false"
-        :show-upload-progress="false"
-        :max="1"
-        accept="*"
-        @change="onFileChange"
-      >
-        <t-button theme="primary" :loading="uploading">上传文件</t-button>
-      </t-upload>
-      <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
-    </template>
+  <div class="page-container">
+    <ToolBox tips="物料按 sha256 内容寻址存储，重复上传自动去重。">
+      <template #left>
+        <span class="artifact-title">物料管理</span>
+        <t-upload
+          :auto-upload="false"
+          :show-upload-progress="false"
+          :max="1"
+          accept="*"
+          @change="onFileChange"
+        >
+          <t-button theme="primary" :loading="uploading">
+            <template #icon><t-icon name="upload" /></template>
+            上传文件
+          </t-button>
+        </t-upload>
+        <t-button variant="outline" :loading="loading" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+      </template>
+    </ToolBox>
 
-    <div class="manage-toolbar">
-      <t-input v-model="keyword" placeholder="名称 / 文件名 / sha256" clearable style="width: 280px" @enter="reload" />
-      <t-button variant="outline" @click="reload">查询</t-button>
-    </div>
+    <SearchBox :show-query="false">
+      <t-form-item label="关键字">
+        <t-input v-model="keyword" placeholder="名称 / 文件名 / sha256" clearable style="width: 280px" @enter="reload" @clear="reload" />
+      </t-form-item>
+    </SearchBox>
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无物料" />
@@ -30,11 +40,15 @@
         </template>
       </t-table>
     </t-loading>
-    <div v-if="total > 0" class="manage-pager">
-      <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
-    </div>
-    <p class="manage-tip">物料按 sha256 内容寻址存储；同一内容重复上传自动去重。API 也支持分片上传（/api/v1/artifacts/uploads）。</p>
-  </t-card>
+    <t-pagination
+      v-if="total > 0"
+      v-model="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      style="margin-top: 12px; justify-content: flex-end"
+      @change="load"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -42,6 +56,8 @@ import { computed, onMounted, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import ToolBox from '@/manage/components/ToolBox.vue';
+import SearchBox from '@/manage/components/SearchBox.vue';
 
 const loading = ref(false);
 const uploading = ref(false);
@@ -133,3 +149,11 @@ async function remove(row: Artifact) {
 
 onMounted(load);
 </script>
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.artifact-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+</style>

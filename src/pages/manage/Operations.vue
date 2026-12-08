@@ -1,48 +1,59 @@
 <template>
-  <t-card :bordered="false" title="运维任务">
-    <template #actions>
-      <t-select v-model="projectId" style="width: 220px" placeholder="选择项目" @change="reload">
-        <t-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
-      </t-select>
-      <t-button theme="primary" :disabled="!projectId" @click="openCreate">新建任务</t-button>
-      <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
-    </template>
+  <div class="page-container">
+    <ToolBox :create-text="'新建任务'" @create="openCreate">
+      <template #left>
+        <span class="ops-title">运维任务</span>
+        <t-button variant="outline" :loading="loading" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+      </template>
+    </ToolBox>
 
-    <div class="manage-toolbar">
-      <t-select v-model="status" style="width: 160px" @change="reload">
-        <t-option value="" label="全部状态" />
-        <t-option value="pending" label="pending" />
-        <t-option value="running" label="running" />
-        <t-option value="success" label="success" />
-        <t-option value="partial_success" label="partial_success" />
-        <t-option value="failed" label="failed" />
-        <t-option value="canceled" label="canceled" />
-      </t-select>
-      <t-select v-model="action" style="width: 180px" @change="reload">
-        <t-option value="" label="全部动作" />
-        <t-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label" />
-      </t-select>
-    </div>
+    <SearchBox :show-query="false">
+      <t-form-item label="状态">
+        <t-select v-model="status" style="width: 170px" @change="reload">
+          <t-option value="" label="全部状态" />
+          <t-option value="pending" label="等待执行" />
+          <t-option value="running" label="执行中" />
+          <t-option value="success" label="已完成" />
+          <t-option value="partial_success" label="部分成功" />
+          <t-option value="failed" label="失败" />
+          <t-option value="canceled" label="已取消" />
+        </t-select>
+      </t-form-item>
+      <t-form-item label="动作">
+        <t-select v-model="action" style="width: 200px" @change="reload">
+          <t-option value="" label="全部动作" />
+          <t-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label" />
+        </t-select>
+      </t-form-item>
+    </SearchBox>
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无运维任务" />
       <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
         <template #status="{ row }">
-          <t-tag :theme="statusTheme(row.status)" variant="light">{{ row.status }}</t-tag>
+          <t-tag :theme="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
         </template>
         <template #action="{ row }">
-          <t-space size="small">
-            <t-button variant="text" size="small" @click="openDetail(row)">详情</t-button>
-            <t-button v-if="['pending', 'running'].includes(row.status)" variant="text" size="small" theme="danger" @click="cancel(row)">取消</t-button>
-            <t-button v-if="['failed', 'partial_success', 'canceled'].includes(row.status)" variant="text" size="small" @click="retry(row)">重试</t-button>
+          <t-space size="8px" separator="|">
+            <t-link theme="primary" @click="openDetail(row)">详情</t-link>
+            <t-link v-if="['pending', 'running'].includes(row.status)" theme="danger" @click="cancel(row)">取消</t-link>
+            <t-link v-if="['failed', 'partial_success', 'canceled'].includes(row.status)" theme="primary" @click="retry(row)">重试</t-link>
           </t-space>
         </template>
       </t-table>
     </t-loading>
-    <div v-if="total > 0" class="manage-pager">
-      <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
-    </div>
-  </t-card>
+    <t-pagination
+      v-if="total > 0"
+      v-model="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      style="margin-top: 12px; justify-content: flex-end"
+      @change="load"
+    />
+  </div>
 
   <t-dialog v-model:visible="createVisible" header="新建运维任务" :footer="false" width="720px">
     <t-form :data="form" label-align="top" @submit="submitCreate">
@@ -90,8 +101,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { manageApi, opsApi, type Agent, type OpsTask, type Project } from '@/manage/api';
+import { manageApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { useProjectScope } from '@/manage/projectScope';
+import ToolBox from '@/manage/components/ToolBox.vue';
+import SearchBox from '@/manage/components/SearchBox.vue';
 
 const actions = [
   { value: 'upgrade', label: '升级（upgrade）' },
@@ -102,8 +116,7 @@ const actions = [
   { value: 'package_install', label: '包安装（package_install）' },
 ];
 
-const projects = ref<Project[]>([]);
-const projectId = ref(0);
+const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
 const rows = ref<OpsTask[]>([]);
 const total = ref(0);
@@ -133,6 +146,20 @@ const targetColumns = [
   { colKey: 'result', title: '结果', ellipsis: true },
 ];
 
+const STATUS_LABEL: Record<string, string> = {
+  pending: '等待执行',
+  running: '执行中',
+  sent: '已下发',
+  success: '已完成',
+  partial_success: '部分成功',
+  failed: '失败',
+  timeout: '超时',
+  canceled: '已取消',
+};
+function statusLabel(value: string) {
+  return STATUS_LABEL[value] || value;
+}
+
 function statusTheme(value: string) {
   if (value === 'success') return 'success';
   if (value === 'failed' || value === 'timeout' || value === 'canceled') return 'danger';
@@ -141,11 +168,6 @@ function statusTheme(value: string) {
   return 'default';
 }
 
-async function loadProjects() {
-  const data = await manageApi.listProjects({ page: 1, page_size: 100 });
-  projects.value = data.list || [];
-  if (!projectId.value && projects.value.length) projectId.value = projects.value[0].id;
-}
 async function loadAgents() {
   const data = await manageApi.listAgents({ page: 1, page_size: 200 });
   agents.value = data.list || [];
@@ -232,7 +254,7 @@ async function retry(row: OpsTask) {
 
 onMounted(async () => {
   try {
-    await loadProjects();
+    await bindScope();
     await Promise.all([loadAgents(), load()]);
   } catch (error: any) {
     MessagePlugin.error(error?.message || '初始化失败');
