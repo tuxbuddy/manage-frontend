@@ -7,9 +7,6 @@
       创建部门
     </t-button>
   </div>
-    <template #actions>
-      <t-button theme="primary" @click="openCreate">新建项目</t-button>
-    </template>
 
     <div class="manage-toolbar">
       <t-input v-model="keyword" placeholder="按名称搜索" clearable style="width: 240px" @enter="reload" />
