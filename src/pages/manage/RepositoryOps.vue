@@ -1103,7 +1103,14 @@ async function openAI() {
     await loadAI();
     MessagePlugin.success('AI 分析完成');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '分析失败');
+    const raw = String(error?.message || '');
+    // 仓库 AI 分析走控制面自己的 AI_BASE_URL（OpenAI 兼容），与 ai-service 的
+    // AI 助手是两套配置；未配置时后端返回英文 503，这里换成可操作的中文提示。
+    if (/AI is not configured|AI_BASE_URL/i.test(raw)) {
+      MessagePlugin.error('控制面未配置仓库 AI 分析服务（需设置 AI_BASE_URL / AI_API_KEY / AI_MODEL）；AI 智能助手走 ai-service，不受影响');
+    } else {
+      MessagePlugin.error(raw || '分析失败');
+    }
   } finally {
     loading.value = false;
   }

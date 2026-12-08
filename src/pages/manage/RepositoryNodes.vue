@@ -142,19 +142,25 @@ const columns = [
   { colKey: 'action', title: '操作', width: 170 },
 ];
 
+// 后端 storage-node 的探测结果是 success / error / unknown（见 repository/extras.go），
+// 这里同时兼容旧的 ok 取值，避免探测成功仍显示「未探测」。
+function isOkStatus(status?: string): boolean {
+  return status === 'success' || status === 'ok';
+}
+
 const countByStatus = computed(() => ({
-  ok: rows.value.filter((row) => row.status === 'ok').length,
+  ok: rows.value.filter((row) => isOkStatus(row.status)).length,
   error: rows.value.filter((row) => row.status === 'error').length,
-  unknown: rows.value.filter((row) => row.status !== 'ok' && row.status !== 'error').length,
+  unknown: rows.value.filter((row) => !isOkStatus(row.status) && row.status !== 'error').length,
 }));
 
 function statusText(status: string) {
-  if (status === 'ok') return '正常';
+  if (isOkStatus(status)) return '正常';
   if (status === 'error') return '异常';
   return '未探测';
 }
 function statusTheme(status: string): 'success' | 'danger' | 'warning' {
-  if (status === 'ok') return 'success';
+  if (isOkStatus(status)) return 'success';
   if (status === 'error') return 'danger';
   return 'warning';
 }
@@ -167,9 +173,11 @@ async function reload() {
     let list = data.list || [];
     if (statusFilter.value) {
       list = list.filter((row) =>
-        statusFilter.value === 'ok' || statusFilter.value === 'error'
-          ? row.status === statusFilter.value
-          : row.status !== 'ok' && row.status !== 'error',
+        statusFilter.value === 'error'
+          ? row.status === 'error'
+          : statusFilter.value === 'ok'
+            ? isOkStatus(row.status)
+            : !isOkStatus(row.status) && row.status !== 'error',
       );
     }
     const kw = keyword.value.trim().toLowerCase();
@@ -193,7 +201,7 @@ async function onProbe(row: StorageNode) {
   probingId.value = row.id;
   try {
     const data = await storageNodeApi.probe(row.id);
-    MessagePlugin.success(data.node?.status === 'ok' ? '节点预检通过' : '节点预检未通过');
+    MessagePlugin.success(isOkStatus(data.node?.status) ? '节点预检通过' : '节点预检未通过');
     reload();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '探测失败');
