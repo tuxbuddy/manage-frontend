@@ -26,7 +26,7 @@
           <template #icon>
             <t-icon v-if="getIconName(item)" :name="getIconName(item)" />
           </template>
-          {{ item.title }}1
+          {{ item.title }}
         </t-menu-item>
         <t-menu-item
           v-else
@@ -164,8 +164,15 @@ export default defineComponent({
         this.navTimer = null;
       }
       this.navTimer = setTimeout(() => {
+        // 页内跳转保留当前项目作用域：菜单目标本身不带 query，直接 push 会让页面
+        // 回落到记忆值/列表第一个项目，表现为「点一下菜单就跑到别的部门」。
+        const projectId = this.$route?.query?.project_id;
+        const to =
+          projectId && String(target).startsWith('/manage')
+            ? { path: target, query: { project_id: projectId } }
+            : target;
         // 跳转失败（例如重复导航）直接忽略
-        this.$router?.push(target)?.catch?.(() => {});
+        this.$router?.push(to)?.catch?.(() => {});
       }, this.navDelay);
       return false;
     },

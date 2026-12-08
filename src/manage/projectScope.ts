@@ -37,13 +37,19 @@ export function useProjectScope() {
     return loadPromise;
   }
 
-  // 当前生效的项目 id：query > 记忆 > 列表第一个；不在可见列表内的记忆值会被丢弃。
+  // 当前生效的项目 id：query > 记忆 > 最早创建的项目；不在可见列表内的值会被丢弃。
+  // 冷启动不能用接口返回的顺序（id DESC，最新创建的集群扫描项目会排在最前，
+  // 点进来常常是一个还没有主机的空部门），因此回落到 id 最小的项目。
   const projectId = computed(() => {
     const fromQuery = Number(route.query.project_id || 0);
     if (fromQuery && projects.value.some((item) => item.id === fromQuery)) return fromQuery;
     const remembered = lastProjectId();
     if (remembered && projects.value.some((item) => item.id === remembered)) return remembered;
-    return projects.value[0]?.id || 0;
+    const oldest = projects.value.reduce<Project | null>(
+      (acc, item) => (!acc || item.id < acc.id ? item : acc),
+      null,
+    );
+    return oldest?.id || 0;
   });
 
   const projectName = computed(
@@ -58,6 +64,8 @@ export function useProjectScope() {
     if (Number(route.query.project_id || 0) !== id) {
       router.replace({ path: route.path, query: { ...route.query, project_id: id } });
     }
+    // 访问即记住：下次登录/刷新回到同一个部门，而不是回落到接口顺序的第一个。
+    localStorage.setItem(LAST_PROJECT_KEY, String(id));
     return id;
   }
 

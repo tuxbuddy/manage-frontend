@@ -115,15 +115,28 @@ const gotoIndex = (): void => {
 };
 
 const onChange = (url: string): void => {
-  if (url.indexOf('?') > -1) {
-    let new_path = url;
-    const LAST_PROJECT_ID = localStorage.getItem('LAST_PROJECT_ID') || '';
-    new_path = `${url}${LAST_PROJECT_ID ? `?project_id=${LAST_PROJECT_ID}` : ''}`;
-    router.push(new_path);
-  } else {
+  if (!url) return;
+  // 顶部导航项都是控制台内部路由（形如 /manage/instances?xxx=1）。
+  // 旧实现在 url 已带 query 时再拼 "?project_id=..."，会拼出 "??" 并把当前部门的
+  // 作用域丢掉（页面回落到记忆值/最新项目）。这里统一按 URL 解析后合并 query，
+  // 并沿用当前页面或记忆里的项目 id。
+  const [rawPath, rawQuery = ''] = String(url).split('?');
+  const internal = rawPath.startsWith('/') && !rawPath.startsWith('//');
+  if (!internal) {
     active.value = null;
     window.open(url, '_blank');
+    return;
   }
+  const params = new URLSearchParams(rawQuery);
+  const projectId = String(route.query.project_id || localStorage.getItem('LAST_PROJECT_ID') || '');
+  if (projectId && rawPath.startsWith('/manage') && !params.has('project_id')) {
+    params.set('project_id', projectId);
+  }
+  const query: Record<string, string> = {};
+  params.forEach((value, key) => {
+    query[key] = value;
+  });
+  router.push(Object.keys(query).length ? { path: rawPath, query } : { path: rawPath });
 };
 
 const onLogout = async (): Promise<void> => {
