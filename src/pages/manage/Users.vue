@@ -143,7 +143,8 @@ const columns = [
   { colKey: 'is_super_admin', title: '类型', width: 110 },
   { colKey: 'status', title: '状态', width: 90 },
   { colKey: 'created_display', title: '创建时间', width: 170 },
-  { colKey: 'action', title: '操作', width: 220 },
+  // 固定在最右侧：1280 宽下表格会横向溢出，「删除」原本被裁切到可视区外。
+  { colKey: 'action', title: '操作', width: 220, fixed: 'right' as const },
 ];
 const rows = computed(() => list.value.map((item) => ({ ...item, created_display: formatTime(item.created_at) })));
 
@@ -287,9 +288,14 @@ async function openPermissions(row: ManageUser) {
 async function addPermission() {
   if (!permissionUser.value || !permissionForm.path.trim()) return;
   try {
+    // 输入框用逗号分隔多个动作，接口要求数组。
+    const actions = permissionForm.actions
+      .split(/[,，\s]+/)
+      .map((item) => item.trim().toUpperCase())
+      .filter(Boolean);
     await userPermissionApi.upsert(permissionUser.value.id, {
       path: permissionForm.path.trim(),
-      actions: permissionForm.actions.trim() || undefined,
+      actions: actions.length ? actions : undefined,
     });
     permissionForm.path = '';
     permissionForm.actions = '';

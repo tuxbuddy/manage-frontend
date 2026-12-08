@@ -214,6 +214,9 @@ export const manageApi = {
   listMembers: (id: number) => get<{ list: ProjectMember[] }>(`/api/v1/projects/${id}/members`),
   addMember: (id: number, data: { user_id: number; role: string }) =>
     post<{ member: ProjectMember }>(`/api/v1/projects/${id}/members`, data),
+  // 移除成员只解除部门成员关系，不删除用户账号。
+  removeMember: (id: number, userId: number) =>
+    del<{ ok: boolean }>(`/api/v1/projects/${id}/members/${userId}`),
 
   listAgents: (params: { page?: number; page_size?: number; status?: string; keyword?: string }) =>
     get<PageData<Agent>>('/api/v1/agents', params as Record<string, unknown>),
@@ -1241,7 +1244,8 @@ export interface UserPermission {
 export const userPermissionApi = {
   list: (userId: number) =>
     get<{ list: UserPermission[] }>(`/api/v1/users/${userId}/permissions`),
-  upsert: (userId: number, data: { path: string; actions?: string }) =>
+  // 控制面契约是 actions: []string（落库时逗号拼接），传字符串会整包解析失败。
+  upsert: (userId: number, data: { path: string; actions?: string[] }) =>
     put<{ ok: boolean }>(`/api/v1/users/${userId}/permissions`, data),
   remove: (userId: number, path: string) =>
     del<{ ok: boolean }>(`/api/v1/users/${userId}/permissions?path=${encodeURIComponent(path)}`),
