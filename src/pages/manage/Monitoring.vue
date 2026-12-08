@@ -13,7 +13,7 @@
           <t-radio-button v-for="item in rangeOptions" :key="item.value" :value="item.value">{{ item.label }}</t-radio-button>
         </t-radio-group>
         <!-- 指标多选弹层（复刻 metric-select） -->
-        <t-popup trigger="click" placement="bottom-left" :overlay-style="{ width: '960px' }">
+        <t-popup v-model:visible="metricPopupVisible" trigger="click" placement="bottom-left" :overlay-style="{ width: '960px' }">
           <template #content>
             <div class="metric-select">
               <div class="metric-select__head">
@@ -189,6 +189,8 @@ const latest = ref<MetricSample[]>([]);
 const metaByName = ref<Record<string, MetricMeta>>({});
 const isSuperAdmin = manageSession.user()?.is_super_admin === true;
 const metaVisible = ref(false);
+// 指标多选浮层是否展开：打开元数据弹窗时必须先收起，否则浮层会盖住弹窗按钮。
+const metricPopupVisible = ref(false);
 const metaSaving = ref(false);
 const metaRows = ref<MetricMeta[]>([]);
 const metaForm = reactive({ metrics_name: '', metrics_ch_name: '', unit: '', description: '' });
@@ -548,6 +550,7 @@ async function query() {
 }
 
 async function openMeta() {
+  metricPopupVisible.value = false;
   try {
     const data = await metricMetaApi.meta();
     metaRows.value = data.list || [];
