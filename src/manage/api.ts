@@ -803,7 +803,7 @@ export const repositoryExtraApi = {
 
 // ==================== AI ====================
 
-export interface AISession {
+export interface LegacyAISession {
   id: number;
   title: string;
   project_id: number;
@@ -811,7 +811,7 @@ export interface AISession {
   updated_at: number;
 }
 
-export interface AIAttachment {
+export interface LegacyAIAttachment {
   id: number;
   session_id: number;
   message_id: number;
@@ -822,26 +822,26 @@ export interface AIAttachment {
   created_at: number;
 }
 
-export interface AIMessage {
+export interface LegacyAIMessage {
   id: number;
   role: string;
   content: string;
   created_at: number;
-  attachments?: AIAttachment[];
+  attachments?: LegacyAIAttachment[];
 }
 
-export const aiApi = {
+export const aiLegacyApi = {
   config: () => get<{ configured: boolean; model: string }>('/api/v1/ai/config'),
-  listSessions: () => get<{ list: AISession[] }>('/api/v1/ai/sessions'),
+  listSessions: () => get<{ list: LegacyAISession[] }>('/api/v1/ai/sessions'),
   createSession: (data: { project_id?: number; title?: string }) =>
-    post<{ session: AISession }>('/api/v1/ai/sessions', data),
+    post<{ session: LegacyAISession }>('/api/v1/ai/sessions', data),
   searchSessions: (keyword: string) =>
-    get<{ list: AISession[] }>('/api/v1/ai/sessions/search', { keyword }),
+    get<{ list: LegacyAISession[] }>('/api/v1/ai/sessions/search', { keyword }),
   cancelSession: (id: number) => post<{ cancelled: boolean }>(`/api/v1/ai/sessions/${id}/cancel`),
   getSession: (id: number) =>
-    get<{ session: AISession; messages: AIMessage[] }>(`/api/v1/ai/sessions/${id}`),
+    get<{ session: LegacyAISession; messages: LegacyAIMessage[] }>(`/api/v1/ai/sessions/${id}`),
   summary: (id: number) =>
-    get<{ session: AISession; message_count: number; last_message: string }>(
+    get<{ session: LegacyAISession; message_count: number; last_message: string }>(
       `/api/v1/ai/sessions/${id}/summary`),
   suggestions: () => get<{ list: string[] }>('/api/v1/ai/suggestions'),
   deleteSession: (id: number) => del<{ ok: boolean }>(`/api/v1/ai/sessions/${id}`),
@@ -849,11 +849,11 @@ export const aiApi = {
     const form = new FormData();
     form.append('file', file);
     return http.post(`/api/v1/ai/sessions/${sessionId}/attachments`, form) as unknown as Promise<{
-      attachment: AIAttachment;
+      attachment: LegacyAIAttachment;
     }>;
   },
   listAttachments: (sessionId: number) =>
-    get<{ list: AIAttachment[] }>(`/api/v1/ai/sessions/${sessionId}/attachments`),
+    get<{ list: LegacyAIAttachment[] }>(`/api/v1/ai/sessions/${sessionId}/attachments`),
   deleteAttachment: (attachmentId: number) =>
     del<{ ok: boolean }>(`/api/v1/ai/attachments/${attachmentId}`),
   downloadAttachment: async (attachmentId: number): Promise<Blob> => {
@@ -863,7 +863,7 @@ export const aiApi = {
     return response as unknown as Blob;
   },
   analyzeRepository: (repositoryId: number) =>
-    post<{ session: AISession; answer: string }>(`/api/v1/repositories/${repositoryId}/ai-analysis`),
+    post<{ session: LegacyAISession; answer: string }>(`/api/v1/repositories/${repositoryId}/ai-analysis`),
   chatStream: async (
     payload: {
       session_id: number;
@@ -1084,7 +1084,7 @@ export interface RepositoryAIAnalysis {
 
 export const repositoryAIApi = {
   analyze: (repositoryId: number) =>
-    post<{ session: AISession; answer: string; analysis?: RepositoryAIAnalysis }>(
+    post<{ session: LegacyAISession; answer: string; analysis?: RepositoryAIAnalysis }>(
       `/api/v1/repositories/${repositoryId}/ai-analysis`,
     ),
   context: (repositoryId: number) =>
