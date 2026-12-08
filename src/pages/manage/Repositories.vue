@@ -304,7 +304,11 @@ const createRules = {
     { required: true, message: '请输入仓库名称', type: 'error' as const },
     { pattern: /^[A-Za-z0-9._+-]+$/, message: '仅支持字母、数字及 . _ + -', type: 'error' as const },
   ],
-  mirror_path: [{ required: true, message: '请输入镜像路径', type: 'error' as const }],
+  mirror_path: [
+    { required: true, message: '请输入镜像路径', type: 'error' as const },
+    // 控制面要求镜像路径以 / 开头；在此拦截，避免提交后才收到 400。
+    { pattern: /^\//, message: '镜像路径需以 / 开头，例如 /repo/oc9/x86_64', type: 'error' as const },
+  ],
 };
 
 function openCreate() {
@@ -317,7 +321,11 @@ async function submitCreate() {
   if (valid !== true) return;
   creating.value = true;
   try {
-    await repositoryApi.create(projectId.value, { ...createForm });
+    const mirrorPath = createForm.mirror_path.trim();
+    await repositoryApi.create(projectId.value, {
+      ...createForm,
+      mirror_path: mirrorPath.startsWith('/') ? mirrorPath : `/${mirrorPath}`,
+    });
     MessagePlugin.success('仓库已创建');
     createVisible.value = false;
     loadRepos();

@@ -202,7 +202,9 @@
           </div>
           <t-loading :loading="nodeConfigLoading">
             <pre v-if="nodeConfigText" class="repo-config-pre">{{ nodeConfigText }}</pre>
-            <div v-else class="task-log-empty">尚未发布，暂无 Repo 配置</div>
+            <div v-else class="task-log-empty">
+              {{ !currentRevision ? '尚未发布，暂无 Repo 配置' : nodeConfigError ? `配置加载失败：${nodeConfigError}` : '正在加载 Repo 配置…' }}
+            </div>
           </t-loading>
         </template>
         <template v-else>
@@ -317,7 +319,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -718,6 +720,7 @@ const configView = ref('repo');
 const configRevision = ref('');
 const nodeConfigLoading = ref(false);
 const nodeConfigText = ref('');
+const nodeConfigError = ref('');
 const gpgKeys = ref<Array<Record<string, any>>>([]);
 const gpgLoading = ref(false);
 const gpgInputRef = ref<HTMLInputElement>();
@@ -731,6 +734,7 @@ const gpgColumns = [
 
 async function loadNodeConfig() {
   nodeConfigLoading.value = true;
+  nodeConfigError.value = '';
   try {
     const data = await repositoryApi.getNodeConfig(repositoryId.value, configRevision.value || undefined);
     const parts: string[] = [];
@@ -741,8 +745,9 @@ async function loadNodeConfig() {
       parts.push(`# 应用命令\n${data.config.commands.join('\n')}`);
     }
     nodeConfigText.value = parts.join('\n\n');
-  } catch {
+  } catch (error: any) {
     nodeConfigText.value = '';
+    nodeConfigError.value = error?.message || '加载失败';
   } finally {
     nodeConfigLoading.value = false;
   }
@@ -987,6 +992,13 @@ onMounted(async () => {
     agents.value = [];
   }
   await Promise.all([reloadAll(), loadGpgKeys()]);
+  // 已发布仓库直接展示当前发布版本的 Repo 配置，避免「尚未发布」的误导空态。
+  if (currentRevision.value) await loadNodeConfig();
+});
+watch(activeTab, (tab) => {
+  if (tab === 'config' && !nodeConfigText.value && !nodeConfigLoading.value && currentRevision.value) {
+    loadNodeConfig();
+  }
 });
 onBeforeUnmount(() => {
   if (taskTimer) clearInterval(taskTimer);

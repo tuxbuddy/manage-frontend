@@ -45,7 +45,15 @@ const columns = [
 ];
 
 function open(row: Agent) {
-  router.push(`/manage/instances/${row.id}`);
+  router.push(instanceQuery(row));
+}
+// 保留（或按主机归属修正）项目作用域，否则跳转后项目会回落到默认项目。
+function instanceQuery(row: Agent) {
+  const projectId = row.project_id || Number(route.query.project_id || 0);
+  return {
+    path: `/manage/instances/${row.id}`,
+    query: projectId ? { project_id: String(projectId) } : {},
+  };
 }
 async function query() {
   loading.value = true;
@@ -53,7 +61,7 @@ async function query() {
     const data = await instanceApi.quickSearch(ip);
     rows.value = data.list || [];
     if (rows.value.length === 1) {
-      router.replace(`/manage/instances/${rows.value[0].id}`);
+      router.replace(instanceQuery(rows.value[0]));
     }
   } catch (error: any) {
     MessagePlugin.error(error?.message || '查询失败');

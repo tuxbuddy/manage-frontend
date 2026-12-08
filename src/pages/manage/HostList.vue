@@ -525,7 +525,12 @@ async function submitMapping() {
 
 // ---------- 行操作 ----------
 function openDetail(row: Agent) {
-  router.push(`/manage/instances/${row.id}`);
+  // 带上主机所属项目，避免详情页把项目作用域回落到默认项目（顶部项目/数据与来源页不一致）。
+  const projectId = row.project_id || Number(route.query.project_id || 0);
+  router.push({
+    path: `/manage/instances/${row.id}`,
+    query: projectId ? { project_id: String(projectId) } : {},
+  });
 }
 function removeOne(row: Agent) {
   const dialog = DialogPlugin.confirm({
