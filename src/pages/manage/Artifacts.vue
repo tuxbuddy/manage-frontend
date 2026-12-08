@@ -54,6 +54,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import ToolBox from '@/manage/components/ToolBox.vue';
@@ -137,14 +138,25 @@ async function onFileChange(files: any[]) {
   }
 }
 
-async function remove(row: Artifact) {
-  try {
-    await artifactApi.remove(row.id);
-    MessagePlugin.success('已删除');
-    await load();
-  } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
-  }
+function remove(row: Artifact) {
+  // 物料删除不可恢复，与主机/仓库/用户保持一致，先二次确认。
+  const dialog = DialogPlugin.confirm({
+    header: '删除物料',
+    body: `将永久删除物料「${row.name}」（${formatSize(row.size)}），删除后无法恢复。确认删除？`,
+    confirmBtn: { content: '删除', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await artifactApi.remove(row.id);
+        MessagePlugin.success('已删除');
+        dialog.destroy();
+        await load();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
 }
 
 onMounted(load);
