@@ -1,14 +1,18 @@
 <template>
-  <t-card :bordered="false" :title="`项目详情 · ${project?.name || ''}`">
-    <template #actions>
-      <t-button variant="outline" @click="back">返回项目列表</t-button>
-    </template>
+  <div class="page-container">
+    <div class="project-detail-header">
+      <span class="project-detail-header__title">部门详情 · {{ project?.name || '' }}</span>
+      <t-button variant="outline" @click="back">
+        <template #icon><t-icon name="chevron-left" /></template>
+        返回部门列表
+      </t-button>
+    </div>
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && !project" title="项目不存在或无权限" />
       <template v-else>
         <t-tabs v-model="tab">
-          <t-tab-panel value="info" label="项目信息">
+          <t-tab-panel value="info" label="部门信息">
             <t-form label-align="top" @submit="saveProject">
               <div class="manage-form-grid">
                 <t-form-item label="项目 ID"><t-input :model-value="String(project?.id || '')" disabled /></t-form-item>
@@ -70,7 +74,7 @@
         </t-tabs>
       </template>
     </t-loading>
-  </t-card>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -187,3 +191,18 @@ async function addMember() {
 
 onMounted(load);
 </script>
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.project-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 14px;
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+</style>

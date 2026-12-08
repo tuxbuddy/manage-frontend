@@ -1,8 +1,12 @@
 <template>
   <div class="page-container">
-    <ToolBox :create-text="'新建任务'" @create="openCreate">
+    <ToolBox @create="openCreate">
       <template #left>
         <span class="ops-title">运维任务</span>
+        <t-button theme="primary" @click="openCreate">
+          <template #icon><t-icon name="add" /></template>
+          新建任务
+        </t-button>
         <t-button variant="outline" :loading="loading" @click="load">
           <template #icon><t-icon name="refresh" /></template>
           刷新

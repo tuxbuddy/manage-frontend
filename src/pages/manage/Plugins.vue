@@ -1,43 +1,54 @@
 <template>
-  <t-card :bordered="false" title="Agent 插件">
-    <template #actions>
-      <t-select v-model="projectId" style="width: 220px" placeholder="选择项目" @change="load">
-        <t-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
-      </t-select>
-      <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
-      <t-button theme="primary" :disabled="!agentId" :loading="refreshing" @click="refreshAgent">
-        刷新选中节点清单
-      </t-button>
-      <t-button variant="outline" :disabled="!agentId" @click="openInstall">安装插件</t-button>
-    </template>
+  <div class="page-container">
+    <ToolBox>
+      <template #left>
+        <span class="plugins-title">插件管理</span>
+        <t-button variant="outline" :loading="loading" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+        <t-button theme="primary" :disabled="!agentId" :loading="refreshing" @click="refreshAgent">
+          刷新选中节点清单
+        </t-button>
+        <t-button variant="outline" :disabled="!agentId" @click="openInstall">
+          <template #icon><t-icon name="add" /></template>
+          安装插件
+        </t-button>
+      </template>
+    </ToolBox>
 
     <t-alert
       theme="info"
       message="插件状态来自 agent 周期上报的清单；启用/禁用/运行需要 agent 开启 control_plane.enable_ops 与 allow_plugin_management，并通过运维任务下发。"
     />
 
-    <div class="manage-stat-grid" style="margin-top: 12px">
-      <div class="manage-stat"><span>插件条目</span><b>{{ rows.length }}</b></div>
-      <div class="manage-stat"><span>运行中</span><b>{{ runningCount }}</b></div>
-      <div class="manage-stat"><span>启用</span><b>{{ enabledCount }}</b></div>
-      <div class="manage-stat"><span>失败</span><b>{{ failedCount }}</b></div>
+    <div class="plugins-stats">
+      <div class="plugins-stat"><div class="plugins-stat__label">插件条目</div><div class="plugins-stat__num">{{ rows.length }}</div></div>
+      <div class="plugins-stat"><div class="plugins-stat__label">运行中</div><div class="plugins-stat__num ok">{{ runningCount }}</div></div>
+      <div class="plugins-stat"><div class="plugins-stat__label">启用</div><div class="plugins-stat__num">{{ enabledCount }}</div></div>
+      <div class="plugins-stat"><div class="plugins-stat__label">失败</div><div class="plugins-stat__num" :class="{ bad: failedCount > 0 }">{{ failedCount }}</div></div>
     </div>
 
-    <div class="manage-toolbar" style="margin-top: 12px">
-      <t-select v-model="agentId" style="width: 260px" clearable placeholder="全部节点" @change="applyFilter">
-        <t-option v-for="agent in agents" :key="agent.id" :value="agent.id"
-          :label="`${agent.hostname || agent.ip}（${agent.ip}）`" />
-      </t-select>
-      <t-select v-model="statusFilter" style="width: 140px" clearable placeholder="状态" @change="applyFilter">
-        <t-option value="running" label="运行中" />
-        <t-option value="idle" label="空闲" />
-        <t-option value="failed" label="失败" />
-        <t-option value="disabled" label="已禁用" />
-        <t-option value="installed" label="仅安装" />
-      </t-select>
-      <t-input v-model="keyword" placeholder="插件名 / 节点" clearable style="width: 240px" @enter="applyFilter" />
-      <t-button variant="outline" @click="applyFilter">查询</t-button>
-    </div>
+    <SearchBox :show-query="false">
+      <t-form-item label="节点">
+        <t-select v-model="agentId" style="width: 260px" clearable placeholder="全部节点" @change="applyFilter">
+          <t-option v-for="agent in agents" :key="agent.id" :value="agent.id"
+            :label="`${agent.hostname || agent.ip}（${agent.ip}）`" />
+        </t-select>
+      </t-form-item>
+      <t-form-item label="状态">
+        <t-select v-model="statusFilter" style="width: 150px" clearable placeholder="全部" @change="applyFilter">
+          <t-option value="running" label="运行中" />
+          <t-option value="idle" label="空闲" />
+          <t-option value="failed" label="失败" />
+          <t-option value="disabled" label="已禁用" />
+          <t-option value="installed" label="仅安装" />
+        </t-select>
+      </t-form-item>
+      <t-form-item label="关键字">
+        <t-input v-model="keyword" placeholder="插件名 / 节点" clearable style="width: 220px" @enter="applyFilter" @clear="applyFilter" />
+      </t-form-item>
+    </SearchBox>
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && filtered.length === 0"
@@ -115,7 +126,7 @@
         </div>
       </t-form>
     </t-dialog>
-  </t-card>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -130,14 +141,15 @@ import {
   type Agent,
   type Artifact,
   type OpsTask,
-  type Project,
   type ProjectPlugin,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { useProjectScope } from '@/manage/projectScope';
+import ToolBox from '@/manage/components/ToolBox.vue';
+import SearchBox from '@/manage/components/SearchBox.vue';
 
-const projects = ref<Project[]>([]);
+const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
-const projectId = ref(0);
 const agentId = ref<number>(0);
 const statusFilter = ref('');
 const keyword = ref('');
@@ -202,11 +214,6 @@ function applyFilter() {
   // computed 已处理筛选；此处仅保留事件入口，便于后续扩展服务端筛选。
 }
 
-async function loadProjects() {
-  const data = await manageApi.listProjects({ page: 1, page_size: 100 });
-  projects.value = data.list || [];
-  if (!projectId.value && projects.value.length) projectId.value = projects.value[0].id;
-}
 async function loadAgents() {
   const data = await manageApi.listAgents({ page: 1, page_size: 500 });
   agents.value = data.list || [];
@@ -342,7 +349,8 @@ function act(row: ProjectPlugin, action: string) {
 
 onMounted(async () => {
   try {
-    await Promise.all([loadProjects(), loadAgents()]);
+    await bindScope();
+    await Promise.all([loadAgents()]);
     await load();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '初始化失败');
@@ -350,7 +358,47 @@ onMounted(async () => {
 });
 </script>
 
-<style scoped>
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.plugins-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.plugins-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.plugins-stat {
+  padding: 14px 20px;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+
+  &__label {
+    margin-bottom: 4px;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+
+  &__num {
+    font-size: 26px;
+    font-weight: 600;
+
+    &.ok {
+      color: #008858;
+    }
+
+    &.bad {
+      color: #d54941;
+    }
+  }
+}
+
 .plugin-muted {
   color: #8a8a8a;
   font-size: 12px;

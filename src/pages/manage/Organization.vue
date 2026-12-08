@@ -1,70 +1,71 @@
 <template>
-  <t-card :bordered="false" title="组织与业务层级">
-    <template #actions>
-      <t-select v-model="projectId" style="width: 220px" placeholder="选择项目" @change="loadBusiness">
-        <t-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
-      </t-select>
-    </template>
+  <!-- 组织架构：业务层级(卡片式新增)+部门，左右双卡布局（复刻原版 card-info 风格）。 -->
+  <div class="page-container">
+    <div class="org-header">
+      <span class="org-header__title">组织架构</span>
+    </div>
 
     <t-row :gutter="16">
       <t-col :span="7">
-        <t-card :bordered="false" title="业务层级" size="small">
-          <div class="manage-toolbar">
+        <CardInfo card-title="业务层级">
+          <div class="org-toolbar">
             <t-input v-model="businessForm.name" placeholder="名称" style="width: 160px" />
             <t-input v-model="businessForm.responser" placeholder="负责人" style="width: 140px" />
-            <t-button variant="outline" :disabled="!projectId" @click="addBusiness">新增</t-button>
+            <t-button variant="outline" :disabled="!projectId" @click="addBusiness">
+              <template #icon><t-icon name="add" /></template>
+              新增
+            </t-button>
           </div>
           <t-table row-key="id" size="small" :data="business" :columns="businessColumns">
+            <template #level="{ row }">
+              <t-tag theme="primary" light variant="light-outline">业务{{ row.level }}</t-tag>
+            </template>
             <template #business_action="{ row }">
-              <t-button variant="text" size="small" theme="danger" @click="removeBusiness(row)">删除</t-button>
+              <t-link theme="danger" @click="removeBusiness(row)">删除</t-link>
             </template>
           </t-table>
-        </t-card>
+        </CardInfo>
       </t-col>
       <t-col :span="5">
-        <t-card :bordered="false" title="部门" size="small">
-          <div class="manage-toolbar">
-            <t-input v-model="departmentName" placeholder="部门名称" style="width: 160px" />
-            <t-button variant="outline" @click="addDepartment">新增</t-button>
+        <CardInfo card-title="部门">
+          <div class="org-toolbar">
+            <t-input v-model="departmentName" placeholder="部门名称" style="width: 160px" @enter="addDepartment" />
+            <t-button variant="outline" @click="addDepartment">
+              <template #icon><t-icon name="add" /></template>
+              新增
+            </t-button>
           </div>
           <t-table row-key="id" size="small" :data="departments" :columns="departmentColumns">
             <template #department_action="{ row }">
-              <t-button variant="text" size="small" theme="danger" @click="removeDepartment(row)">删除</t-button>
+              <t-link theme="danger" @click="removeDepartment(row)">删除</t-link>
             </template>
           </t-table>
-        </t-card>
+        </CardInfo>
       </t-col>
     </t-row>
-  </t-card>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import {
-  manageApi,
-  orgApi,
-  type BusinessNode,
-  type DepartmentNode,
-  type Project,
-} from '@/manage/api';
+import { orgApi, type BusinessNode, type DepartmentNode } from '@/manage/api';
+import { useProjectScope } from '@/manage/projectScope';
+import CardInfo from '@/manage/components/CardInfo.vue';
 
-const projects = ref<Project[]>([]);
-const projectId = ref(0);
+const { projectId, bindScope } = useProjectScope();
 const business = ref<BusinessNode[]>([]);
 const departments = ref<DepartmentNode[]>([]);
 const businessForm = reactive({ name: '', responser: '' });
 const departmentName = ref('');
 const businessColumns = [
-  { colKey: 'id', title: 'ID', width: 70 },
-  { colKey: 'level', title: '层级', width: 70 },
-  { colKey: 'name', title: '名称', width: 150 },
-  { colKey: 'responser', title: '负责人', width: 120 },
+  { colKey: 'level', title: '层级', width: 90 },
+  { colKey: 'name', title: '名称', width: 180 },
+  { colKey: 'responser', title: '负责人', width: 140 },
   { colKey: 'business_action', title: '操作', width: 80 },
 ];
 const departmentColumns = [
-  { colKey: 'id', title: 'ID', width: 70 },
-  { colKey: 'level', title: '层级', width: 70 },
+  { colKey: 'level', title: '层级', width: 80 },
   { colKey: 'name', title: '名称', ellipsis: true },
   { colKey: 'department_action', title: '操作', width: 80 },
 ];
@@ -126,15 +127,31 @@ async function removeDepartment(row: DepartmentNode) {
 
 onMounted(async () => {
   try {
-    const data = await manageApi.listProjects({ page: 1, page_size: 100 });
-    projects.value = data.list || [];
-    if (projects.value.length) {
-      projectId.value = projects.value[0].id;
-      await loadBusiness();
-    }
+    await bindScope();
+    await loadBusiness();
     await loadDepartments();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '初始化失败');
   }
 });
 </script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.org-header {
+  padding: 4px 0 14px;
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+
+.org-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+</style>

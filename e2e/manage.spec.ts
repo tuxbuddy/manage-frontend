@@ -128,7 +128,7 @@ test('admin 登录后可以访问主机、插件与整机监控页面', async ({
   await expect(page.getByText('主机总数')).toBeVisible();
 
   await page.goto('/#/manage/plugins');
-  await expect(page.getByText('Agent 插件')).toBeVisible();
+  await expect(page.locator('.plugins-title').first()).toBeVisible();
 
   await page.goto('/#/manage/monitoring');
   await expect(page.getByText('自动刷新').first()).toBeVisible();
@@ -163,7 +163,7 @@ test('插件页聚合展示节点插件并暴露控制入口', async ({ page, re
   await loginAsSeededUser(page, seed);
   await page.goto('/#/manage/plugins');
 
-  await expect(page.getByText('Agent 插件')).toBeVisible();
+  await expect(page.locator('.plugins-title').first()).toBeVisible();
   await expect(page.getByText('sysinfo-collector').first()).toBeVisible();
   await expect(page.getByText('e2e-node-').first()).toBeVisible();
   await expect(page.getByRole('button', { name: '禁用' }).first()).toBeVisible();
