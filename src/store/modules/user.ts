@@ -21,7 +21,7 @@ export function mergeProjectList(data: { parent_project?: { id?: number } | null
   return [
     ...(parent_project ? [parent_project] : []),
     ...projects.filter(
-      (item): item is NonNullable<typeof item> =>
+      (item): item is { id?: number } =>
         !!item && (!parent_project || (item as { id?: number }).id !== parent_project.id),
     ),
   ];
@@ -108,7 +108,7 @@ export const useUserStore = defineStore('user', {
           this.setUserInfo(data.user);
           setTimeout(async () => {
             MessagePlugin.success('登录成功');
-            const projectData = await projectsApi.queryProjectList({
+            const projectData: any = await projectsApi.queryProjectList({
               page_request: { page_size: 1, page_number: 1 },
               forme: true,
             });

@@ -39,7 +39,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 

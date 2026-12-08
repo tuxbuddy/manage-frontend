@@ -4,6 +4,8 @@ import vueJsx from '@vitejs/plugin-vue-jsx';
 import { loadEnv } from 'vite';
 import { viteMockServe } from 'vite-plugin-mock';
 import svgLoader from 'vite-svg-loader';
+import Components from 'unplugin-vue-components/vite';
+import { TDesignResolver } from 'unplugin-vue-components/resolvers';
 import resolveDevProxyTargets from './src/config/devProxy';
 
 const CWD = process.cwd();
@@ -83,6 +85,32 @@ export default ({ mode }) => {
         output: {
           // 让产物 hash 只包含 0-9a-f，避免出现 "_"、"-" 等字符（rollup 4 支持）
           hashCharacters: 'hex',
+          // vendor 分包：发版只失效业务外壳 chunk，长缓存三方库（此前
+          // vue+tdesign+业务代码全部打进 1.87MB 的单文件 entry）。
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('tdesign-vue-next') || id.includes('tdesign-icons-vue-next')) return 'tdesign';
+            if (
+              id.includes('/@vue/') ||
+              id.includes('/vue/') ||
+              id.includes('vue-router') ||
+              id.includes('/pinia') ||
+              id.includes('vue-demi')
+            ) {
+              return 'vue-vendor';
+            }
+            if (
+              id.includes('@tdesign-vue-next/chat') ||
+              id.includes('markdown-it') ||
+              id.includes('highlight.js') ||
+              id.includes('dompurify')
+            ) {
+              // AI 专属三方库：只有懒加载的 AI 页面引用它
+              return 'ai-vendor';
+            }
+            if (id.includes('codemirror')) return 'codemirror';
+            return 'vendor';
+          },
         },
       },
     },
@@ -90,6 +118,16 @@ export default ({ mode }) => {
       isolateChatThirdPartyCss(),
       vue(),
       vueJsx(),
+      // TDesign 按需引入：模板里的 <t-*> 组件在构建期解析成 es 子路径导入
+      // （含组件级样式），替代此前全量注册进 entry 的 ~90 个组件。
+      // MessagePlugin/DialogPlugin 等命名导入不受影响，各页面仍按原样工作。
+      Components({
+        resolvers: [TDesignResolver({ library: 'vue-next', esm: true })],
+        // dts 关闭：生成的组件类型会让 vue-tsc 深入检查遗留共享组件，暴露出
+        // 大量存量类型错误；保持 components.d.ts 原状（@ts-nocheck），运行时
+        // 按需解析不受影响。
+        dts: false,
+      }),
       viteMockServe({
         mockPath: 'mock',
         enable: true,

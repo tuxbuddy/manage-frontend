@@ -1,14 +1,15 @@
-import TDesign from 'tdesign-vue-next';
 import { createApp } from 'vue';
 import useClipboard from 'vue-clipboard3';
 import App from './App.vue';
 import router from './router';
 import { pinia } from './store';
 
+// TDesign 基础 token 样式；组件本体与组件级样式由 vite.config.mts 里的
+// unplugin-vue-components + TDesignResolver 按需注入，不再全量注册
+// （此前 app.use(TDesign) 把 ~90 个组件全部打进 entry）。
 import 'tdesign-vue-next/es/style/index.css';
 import '@/style/index.less';
 import './permission';
-import { InstallCodeMirror } from "codemirror-editor-vue3";
 import { initVersionCheck } from '@/utils/versionCheck';
 
 const app = createApp(App);
@@ -17,12 +18,10 @@ const { toClipboard } = useClipboard();
 // AI 聊天组件只能在对应页面局部引入，禁止把 @tdesign-vue-next/chat 注册到全局。
 // 该包的全量入口会加载 tdesign-web-components 的全局样式和自定义元素，
 // 影响主框架的弹层、下拉框等组件。
-app.use(TDesign);
 app.use(pinia);
 app.use(router);
 
 app.component('t-page-header');
-app.use(InstallCodeMirror);
 
 // 挂载到全局属性
 app.config.globalProperties.$copyText = toClipboard;

@@ -76,7 +76,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   instanceApi, manageApi, manageSession, repositoryApi,
   type Cluster, type ManageUser, type Project, type ProjectMember, type ProjectOverview, type Repository,

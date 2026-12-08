@@ -1,20 +1,32 @@
 <template>
-  <t-card :bordered="false" :title="`实例 · ${ip}`">
+  <!-- 按 IP 查主机：复刻原版 /ipDetail 语义（唯一命中直接进详情，多命中列选）。 -->
+  <div class="page-container">
+    <div class="ip-detail-header">
+      <span class="ip-detail-header__ip">{{ ip }}</span>
+      <span class="ip-detail-header__hint">唯一命中会自动进入主机详情；多命中时请在此选择。</span>
+      <t-button variant="outline" @click="reload">
+        <template #icon><t-icon name="refresh" /></template>
+        重新查询
+      </t-button>
+    </div>
     <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="没有找到该 IP 对应的实例" />
+      <t-empty v-if="!loading && rows.length === 0" title="没有找到该 IP 对应的主机" />
       <t-table v-else row-key="id" size="small" :data="rows" :columns="columns">
+        <template #ip="{ row }">
+          <t-link theme="primary" @click="open(row)">{{ row.ip }}</t-link>
+        </template>
         <template #action="{ row }">
-          <t-button variant="text" size="small" @click="open(row)">查看详情</t-button>
+          <t-link theme="primary" @click="open(row)">查看详情</t-link>
         </template>
       </t-table>
     </t-loading>
-  </t-card>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { instanceApi, type Agent } from '@/manage/api';
 
 const route = useRoute();
@@ -23,18 +35,19 @@ const ip = String(route.params.ip || '');
 const rows = ref<Agent[]>([]);
 const loading = ref(false);
 const columns = [
-  { colKey: 'id', title: 'ID', width: 70 },
-  { colKey: 'hostname', title: '主机名', width: 160 },
-  { colKey: 'ip', title: 'IP', width: 130 },
-  { colKey: 'project_id', title: '项目', width: 90 },
-  { colKey: 'asset_id', title: '固资', width: 120 },
-  { colKey: 'action', title: '操作', width: 100 },
+  { colKey: 'id', title: 'ID', width: 80 },
+  { colKey: 'hostname', title: '主机名', width: 180 },
+  { colKey: 'ip', title: 'IP', width: 140 },
+  { colKey: 'project_id', title: '项目 ID', width: 100 },
+  { colKey: 'asset_id', title: '固资', width: 140 },
+  { colKey: 'maintainer', title: '负责人', width: 140 },
+  { colKey: 'action', title: '操作', width: 110 },
 ];
 
 function open(row: Agent) {
   router.push(`/manage/instances/${row.id}`);
 }
-onMounted(async () => {
+async function query() {
   loading.value = true;
   try {
     const data = await instanceApi.quickSearch(ip);
@@ -47,5 +60,35 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-});
+}
+function reload() {
+  query();
+}
+onMounted(query);
 </script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.ip-detail-header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 4px 0 14px;
+
+  &__ip {
+    padding: 2px 12px;
+    color: #003cab;
+    font-size: 16px;
+    font-weight: 600;
+    background: #e0ebff;
+    border-radius: 3px;
+  }
+
+  &__hint {
+    flex: 1;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+  }
+}
+</style>

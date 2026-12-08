@@ -1,219 +1,279 @@
 <template>
-  <t-card :bordered="false" title="命令助手">
-    <template #actions>
-      <t-space>
-        <t-select v-model="projectId" style="width: 220px" placeholder="选择项目" @change="onProjectChange">
-          <t-option v-for="project in projects" :key="project.id" :value="project.id" :label="project.name" />
-        </t-select>
-        <t-button variant="outline" :loading="loading" @click="reloadCommands">刷新</t-button>
-        <t-button theme="primary" :disabled="!projectId" @click="openCreate">新建命令</t-button>
-      </t-space>
-    </template>
+  <!-- 命令助手：复刻原版 monitor/commandHelper（公共/自定义/执行记录三 Tab +
+       命令卡片网格 + 执行参数弹窗 + 命令确认 + 记录轮询 + 重跑/复制）。 -->
+  <div class="page-container cmd-page">
+    <h3 class="cmd-intro">命令助手为用户提供各种常用且实用操作命令，可按类型筛选命令，选中命令后按表单填写参数并选择主机执行；执行记录支持实时刷新与重跑。</h3>
 
-    <div class="manage-toolbar">
-      <t-input v-model="commandKeyword" placeholder="命令名称 / 说明 / 内容" clearable style="width: 240px" @enter="reloadCommands" />
-      <t-select v-model="typeFilter" clearable placeholder="类型" style="width: 140px" @change="reloadCommands">
-        <t-option value="" label="全部类型" />
-        <t-option value="network" label="network" />
-        <t-option value="system" label="system" />
-        <t-option value="file" label="file" />
-        <t-option value="process" label="process" />
-        <t-option value="custom" label="custom" />
-      </t-select>
-      <t-button variant="outline" @click="reloadCommands">查询</t-button>
-    </div>
+    <t-tabs v-model="activeTab">
+      <t-tab-panel value="1" label="公共命令">
+        <div class="cmd-toolbar">
+          <span class="cmd-toolbar__label">执行类型</span>
+          <t-radio-group v-model="typeFilter" variant="default-filled" @change="reloadCommands">
+            <t-radio-button value="">全部</t-radio-button>
+            <t-radio-button v-for="item in typeOptions" :key="item.value" :value="item.value">{{ item.label }}</t-radio-button>
+          </t-radio-group>
+          <t-input-adornment prepend="标题关键字">
+            <t-input v-model="commandKeyword" clearable style="width: 220px" @enter="reloadCommands" />
+          </t-input-adornment>
+          <t-button theme="primary" @click="reloadCommands">
+            <template #icon><t-icon name="search" /></template>
+          </t-button>
+        </div>
+      </t-tab-panel>
+      <t-tab-panel value="3" label="自定义命令">
+        <div class="cmd-toolbar">
+          <t-input-adornment prepend="命令标题">
+            <t-input v-model="commandKeyword" clearable style="width: 220px" @enter="reloadCommands" />
+          </t-input-adornment>
+          <t-button theme="primary" @click="reloadCommands">
+            <template #icon><t-icon name="search" /></template>
+          </t-button>
+          <t-button theme="primary" @click="openCreate">
+            <template #icon><t-icon name="add" /></template>
+            新增命令
+          </t-button>
+        </div>
+      </t-tab-panel>
+      <t-tab-panel value="2" label="执行记录">
+        <div class="cmd-toolbar">
+          <t-input-adornment prepend="命令标题">
+            <t-input v-model="actionKeyword" clearable style="width: 180px" @enter="reloadActions" />
+          </t-input-adornment>
+          <t-input-adornment prepend="IP">
+            <t-input v-model="actionIp" clearable style="width: 160px" @enter="reloadActions" />
+          </t-input-adornment>
+          <t-select v-model="actionStatus" clearable placeholder="状态" style="width: 130px" @change="reloadActions">
+            <t-option v-for="item in statusOptions" :key="item.value" :value="item.value" :label="item.label" />
+          </t-select>
+          <t-input-adornment prepend="操作人">
+            <t-input v-model="actionOperator" clearable style="width: 140px" @enter="reloadActions" />
+          </t-input-adornment>
+          <t-button theme="primary" @click="reloadActions">
+            <template #icon><t-icon name="search" /></template>
+          </t-button>
+        </div>
+      </t-tab-panel>
+    </t-tabs>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && commandRows.length === 0" title="暂无命令（先选择项目，或新建自定义命令）" />
-      <t-table v-else row-key="id" hover stripe :data="commandRows" :columns="commandColumns">
-        <template #title="{ row }">
-          <span class="command-title">{{ row.title }}</span>
-          <t-tag v-if="row.builtin" theme="primary" variant="light" size="small">内置</t-tag>
-        </template>
-        <template #params="{ row }">
-          <span>{{ (row.params || []).length }} 个</span>
-        </template>
-        <template #timeout_sec="{ row }">{{ row.timeout_sec }}s</template>
-        <template #action="{ row }">
-          <t-space size="small">
-            <t-button variant="text" size="small" @click="openRun(row)">执行</t-button>
-            <template v-if="!row.builtin">
-              <t-button variant="text" size="small" @click="openEdit(row)">编辑</t-button>
-              <t-popconfirm content="删除后不可恢复，确认删除该命令？" @confirm="removeCommand(row)">
-                <t-button variant="text" size="small" theme="danger">删除</t-button>
-              </t-popconfirm>
+    <!-- 命令卡片网格（公共/自定义） -->
+    <template v-if="activeTab !== '2'">
+      <t-loading :loading="loading">
+        <t-empty v-if="!loading && commandRows.length === 0" title="暂无命令" />
+        <div v-else class="cmd-grid">
+          <t-card v-for="row in commandRows" :key="row.id" size="small" hover-shadow class="cmd-card">
+            <template #header>
+              <span class="cmd-card__title" :title="row.title">{{ row.title }}</span>
             </template>
-          </t-space>
-        </template>
-      </t-table>
-    </t-loading>
-    <div v-if="commandTotal > commandPageSize" class="manage-pager">
-      <t-pagination v-model="commandPage" v-model:pageSize="commandPageSize" :total="commandTotal" @change="loadCommands" />
-    </div>
-    <p class="manage-tip">
-      内置命令由平台维护、全局只读；项目自定义命令仅创建者或项目管理员可修改。参数由服务端按 shell 单引号转义后下发。
-    </p>
-  </t-card>
-
-  <t-card :bordered="false" title="执行历史" class="history-card">
-    <template #actions>
-      <t-space>
-        <t-select v-model="actionStatus" clearable placeholder="状态" style="width: 140px" @change="reloadActions">
-          <t-option value="" label="全部状态" />
-          <t-option v-for="item in statusOptions" :key="item.value" :value="item.value" :label="item.label" />
-        </t-select>
-        <t-input v-model="actionKeyword" placeholder="命令 / 节点 / 操作人" clearable style="width: 220px" @enter="reloadActions" />
-        <t-button variant="outline" @click="reloadActions">查询</t-button>
-      </t-space>
+            <template #header-subtitle>
+              <span class="cmd-card__sub">命令类型: {{ typeText(row.type) }} ｜ 作用范围: {{ row.domain || '-' }}</span>
+            </template>
+            <div class="cmd-card__content" :title="row.detail">{{ row.detail || '暂无说明' }}</div>
+            <template #footer>
+              <div class="cmd-card__actions">
+                <t-link theme="primary" hover="color" @click="openRun(row)">执行命令</t-link>
+                <t-divider layout="vertical" />
+                <t-link theme="primary" hover="color" @click="copyCommand(row)">复制命令</t-link>
+                <template v-if="!row.builtin">
+                  <t-divider layout="vertical" />
+                  <t-link theme="primary" hover="color" @click="openEdit(row)">修改命令</t-link>
+                  <t-divider layout="vertical" />
+                  <t-link theme="danger" hover="color" @click="removeCommand(row)">删除命令</t-link>
+                </template>
+              </div>
+            </template>
+          </t-card>
+        </div>
+      </t-loading>
+      <t-pagination
+        v-if="commandTotal > commandPageSize"
+        v-model="commandPage"
+        v-model:page-size="commandPageSize"
+        :total="commandTotal"
+        style="margin-top: 12px; justify-content: flex-end"
+        @change="loadCommands"
+      />
     </template>
 
-    <t-loading :loading="actionLoading">
-      <t-empty v-if="!actionLoading && actionRows.length === 0" title="暂无执行记录（执行一条命令后会出现在这里）" />
-      <t-table v-else row-key="id" hover stripe :data="actionRows" :columns="actionColumns">
-        <template #status="{ row }">
-          <t-tag :theme="statusTheme(row.status)">{{ statusLabel(row.status) }}</t-tag>
-        </template>
-        <template #agent="{ row }">{{ row.agent_hostname || '-' }} · {{ row.agent_ip || '-' }}</template>
-        <template #action="{ row }">
-          <t-button variant="text" size="small" @click="openDetail(row)">详情</t-button>
-        </template>
-      </t-table>
-    </t-loading>
-    <div v-if="actionTotal > actionPageSize" class="manage-pager">
-      <t-pagination v-model="actionPage" v-model:pageSize="actionPageSize" :total="actionTotal" @change="loadActions" />
-    </div>
-  </t-card>
+    <!-- 执行记录 -->
+    <template v-else>
+      <t-loading :loading="actionLoading">
+        <t-empty v-if="!actionLoading && actionRows.length === 0" title="暂无执行记录（执行一条命令后会出现在这里）" />
+        <t-table v-else row-key="id" hover stripe :data="actionRows" :columns="actionColumns">
+          <template #index="{ rowIndex }">{{ (actionPage - 1) * actionPageSize + rowIndex + 1 }}</template>
+          <template #status="{ row }">
+            <t-tag v-if="row.status === 'running'" theme="primary" light>
+              <t-icon name="loading" spin style="margin-right: 4px" />执行中
+            </t-tag>
+            <t-tag v-else :theme="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
+          </template>
+          <template #agent_ip="{ row }">{{ row.agent_ip || '-' }}</template>
+          <template #created_display="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
+          <template #action="{ row }">
+            <t-space size="8px" separator="|">
+              <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
+              <t-link theme="primary" @click="rerun(row)">重跑</t-link>
+            </t-space>
+          </template>
+        </t-table>
+      </t-loading>
+      <t-pagination
+        v-if="actionTotal > actionPageSize"
+        v-model="actionPage"
+        v-model:page-size="actionPageSize"
+        :total="actionTotal"
+        style="margin-top: 12px; justify-content: flex-end"
+        @change="loadActions"
+      />
+    </template>
 
-  <!-- 新建 / 编辑命令 -->
-  <t-dialog v-model:visible="formVisible" :header="form.id ? '编辑命令' : '新建命令'" :footer="false" width="720px">
-    <t-form :data="form" label-align="top" @submit="submitForm">
-      <div class="form-grid">
-        <t-form-item label="名称" name="title" required-mark>
-          <t-input v-model="form.title" placeholder="例如：查看 Nginx 错误日志" />
+    <!-- 新建 / 编辑命令 -->
+    <t-dialog v-model:visible="formVisible" :header="form.id ? '编辑命令' : '新增命令'" :footer="false" width="720px" :close-on-overlay-click="false">
+      <t-form :data="form" label-align="top" @submit="submitForm">
+        <div class="form-grid">
+          <t-form-item label="命令名称" name="title" required-mark help="最多 50 字">
+            <t-input v-model="form.title" :maxlength="50" placeholder="例如：查看 Nginx 错误日志" />
+          </t-form-item>
+          <t-form-item label="超时时间" name="timeout_sec" help="1-15 分钟">
+            <t-input-number v-model="form.timeoutMin" :min="1" :max="15" theme="column" style="width: 120px" />
+          </t-form-item>
+        </div>
+        <t-form-item label="命令描述" name="detail" required-mark help="最多 256 字">
+          <t-input v-model="form.detail" :maxlength="256" placeholder="给使用者看的用途说明" />
         </t-form-item>
-        <t-form-item label="超时（秒）" name="timeout_sec">
-          <t-input-number v-model="form.timeout_sec" :min="1" :max="900" theme="normal" />
+        <t-form-item label="示例命令" name="content" required-mark>
+          <t-textarea
+            v-model="form.content"
+            :autosize="{ minRows: 4, maxRows: 8 }"
+            placeholder="支持 {param} 占位符，例如：tail -n {lines} {path}"
+          />
         </t-form-item>
-        <t-form-item label="类型" name="type">
-          <t-input v-model="form.type" placeholder="network / system / custom" />
-        </t-form-item>
-        <t-form-item label="域" name="domain">
-          <t-input v-model="form.domain" placeholder="网络 / 系统 / 自定义" />
-        </t-form-item>
-      </div>
-      <t-form-item label="说明">
-        <t-input v-model="form.detail" placeholder="给使用者看的用途说明" />
-      </t-form-item>
-      <t-form-item label="命令模板" name="content" required-mark>
-        <t-textarea
-          v-model="form.content"
-          :autosize="{ minRows: 4, maxRows: 8 }"
-          placeholder="支持 {param} 占位符，例如：tail -n {lines} {path}"
-        />
-      </t-form-item>
 
-      <t-form-item label="参数定义">
-        <div class="param-editor">
-          <div v-for="(param, index) in form.params" :key="index" class="param-row">
-            <t-input v-model="param.name" placeholder="名称" style="width: 120px" />
-            <t-select v-model="param.type" style="width: 100px">
-              <t-option value="input" label="input" />
-              <t-option value="list" label="list" />
-            </t-select>
-            <t-input v-model="param.describe" placeholder="说明" style="width: 150px" />
-            <t-input v-model="param.default" placeholder="默认值" style="width: 110px" />
-            <t-input
-              v-if="param.type === 'list'"
-              v-model="param.optionsText"
-              placeholder="选项，逗号分隔"
-              style="width: 170px"
-            />
-            <t-checkbox v-model="param.required">必填</t-checkbox>
-            <t-button variant="text" size="small" theme="danger" @click="removeParam(index)">删除</t-button>
+        <t-form-item label="输入参数">
+          <div class="param-editor">
+            <div v-for="(param, index) in form.params" :key="index" class="param-row">
+              <t-input v-model="param.name" placeholder="名称" style="width: 120px" />
+              <t-select v-model="param.type" style="width: 100px">
+                <t-option value="input" label="input" />
+                <t-option value="list" label="list" />
+              </t-select>
+              <t-input v-model="param.describe" placeholder="说明" style="width: 150px" />
+              <t-input v-model="param.default" placeholder="默认值" style="width: 110px" />
+              <t-input v-if="param.type === 'list'" v-model="param.optionsText" placeholder="选项，逗号分隔" style="width: 170px" />
+              <t-checkbox v-model="param.required">必填</t-checkbox>
+              <t-button variant="text" size="small" theme="danger" @click="removeParam(index)">删除</t-button>
+            </div>
+            <t-button variant="dashed" size="small" @click="addParam">添加参数</t-button>
+            <p class="cmd-tip">
+              占位符写法为 <code>{name}</code>，名称需与参数一致；下发时参数值会自动加单引号，模板里不要再手动加引号。
+            </p>
           </div>
-          <t-button variant="dashed" size="small" @click="addParam">添加参数</t-button>
-          <p class="manage-tip">
-            占位符写法为 <code>{name}</code>，名称需与参数一致；下发时参数值会自动加单引号，模板里不要再手动加引号。
-          </p>
+        </t-form-item>
+
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="formVisible = false">关闭</t-button>
+            <t-button theme="primary" type="submit" :loading="saving">提交</t-button>
+          </t-space>
         </div>
-      </t-form-item>
-
-      <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="formVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="saving">{{ form.id ? '保存' : '创建' }}</t-button>
-      </div>
-    </t-form>
-  </t-dialog>
-
-  <!-- 执行命令 -->
-  <t-dialog v-model:visible="runVisible" :header="`执行 · ${runCommand?.title || ''}`" :footer="false" width="620px">
-    <template v-if="runCommand">
-      <p class="manage-tip">{{ runCommand.detail || '选择节点并填写参数后下发。' }}</p>
-      <pre class="manage-code">{{ runCommand.content }}</pre>
-      <t-form label-align="top">
-        <t-form-item v-for="param in runCommand.params" :key="param.name" :label="param.name" :required-mark="param.required">
-          <t-select v-if="param.type === 'list'" v-model="runParams[param.name]">
-            <t-option v-for="option in param.options || []" :key="option" :value="option" :label="option" />
-          </t-select>
-          <t-input v-else v-model="runParams[param.name]" :placeholder="param.describe || param.name" />
-        </t-form-item>
-        <t-form-item label="目标节点" required-mark>
-          <t-select v-model="runAgentIds" multiple filterable clearable style="width: 100%" placeholder="选择节点（可多选）">
-            <t-option
-              v-for="agent in agents"
-              :key="agent.id"
-              :value="agent.id"
-              :label="`${agent.hostname || agent.agent_uuid} · ${agent.ip || '?'} · ${agent.online === 'online' ? '在线' : '离线'}`"
-            />
-          </t-select>
-        </t-form-item>
       </t-form>
-      <p class="manage-tip">命令超时 {{ runCommand.timeout_sec }} 秒；节点需开启 control_plane.execute_commands 才会执行并回传。</p>
-      <div v-if="previewLine" class="manage-preview">
-        <div class="manage-tip">渲染后的命令：</div>
-        <pre class="manage-code">{{ previewLine }}</pre>
-      </div>
-      <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="runVisible = false">取消</t-button>
-        <t-button variant="outline" :loading="previewing" @click="previewCommandLine">预览</t-button>
-        <t-button theme="primary" :loading="running" @click="submitRun">下发</t-button>
-      </div>
-    </template>
-  </t-dialog>
+    </t-dialog>
 
-  <!-- 执行详情 -->
-  <t-drawer v-model:visible="detailVisible" header="执行详情" size="680px" :footer="false" @close="onDetailClose">
-    <t-loading :loading="detailLoading">
-      <template v-if="detail">
-        <div class="detail-grid">
-          <div class="detail-item"><span>状态</span><t-tag :theme="statusTheme(detail.status)">{{ statusLabel(detail.status) }}</t-tag></div>
-          <div class="detail-item"><span>退出码</span><b>{{ detail.exit_code ?? 0 }}</b></div>
-          <div class="detail-item"><span>命令</span><b>{{ detail.command_title }}</b></div>
-          <div class="detail-item"><span>节点</span><b>{{ detail.agent_hostname }} · {{ detail.agent_ip }}</b></div>
-          <div class="detail-item"><span>操作人</span><b>{{ detail.operator_name || '-' }}</b></div>
-          <div class="detail-item"><span>批次</span><b>{{ detail.batch_id }}</b></div>
-          <div class="detail-item"><span>下发时间</span><b>{{ formatTime(detail.created_at) }}</b></div>
-          <div class="detail-item"><span>结束时间</span><b>{{ formatTime(detail.finished_at) }}</b></div>
+    <!-- 执行命令（参数 + 目标主机） -->
+    <t-dialog v-model:visible="runVisible" :header="runCommand ? (isRun ? '执行命令' : '查看命令') : ''" :footer="false" width="680px" :close-on-overlay-click="false">
+      <template v-if="runCommand">
+        <t-collapse default-value="content">
+          <t-collapse-panel value="content" header="命令内容">
+            <div class="detail-grid">
+              <div class="detail-item"><span>命令名称</span><b>{{ runCommand.title }}</b></div>
+              <div class="detail-item"><span>命令类型</span><b>{{ typeText(runCommand.type) }}</b></div>
+              <div class="detail-item"><span>作用范围</span><b>{{ runCommand.domain || '-' }}</b></div>
+              <div class="detail-item"><span>超时时间</span><b>{{ Math.round(runCommand.timeout_sec / 60) }} min</b></div>
+            </div>
+            <pre class="cmd-code">{{ runCommand.content }}</pre>
+          </t-collapse-panel>
+          <t-collapse-panel v-if="(runCommand.params || []).length" value="params" header="输入参数">
+            <t-form label-align="top">
+              <t-form-item
+                v-for="param in runCommand.params"
+                :key="param.name"
+                :label="param.describe || param.name"
+                :required-mark="param.required"
+              >
+                <t-select v-if="param.type === 'list'" v-model="runParams[param.name]">
+                  <t-option v-for="option in param.options || []" :key="option" :value="option" :label="option" />
+                </t-select>
+                <t-input v-else v-model="runParams[param.name]" :placeholder="param.name" />
+              </t-form-item>
+            </t-form>
+          </t-collapse-panel>
+          <t-collapse-panel value="hosts" header="选择主机">
+            <div class="cmd-toolbar">
+              <t-input v-model="hostKeyword" clearable placeholder="搜索 IP / 主机名，可逗号分隔多个" style="width: 280px" />
+            </div>
+            <t-table
+              row-key="id"
+              :data="hostCandidates"
+              :columns="hostColumns"
+              max-height="280"
+              :selected-row-keys="runAgentIds"
+              :ellipsis="true"
+              @select-change="(keys: number[]) => (runAgentIds = keys)"
+            >
+              <template #status="{ row }">
+                <t-tag :theme="row.online === 'online' ? 'success' : 'default'" light>{{ row.online === 'online' ? '在线' : '离线' }}</t-tag>
+              </template>
+            </t-table>
+          </t-collapse-panel>
+        </t-collapse>
+        <div v-if="previewLine" class="cmd-preview">
+          <div class="cmd-tip">渲染后的命令（可复制至设备上执行）：</div>
+          <pre class="cmd-code">{{ previewLine }}</pre>
         </div>
-
-        <h4 class="detail-title">命令内容</h4>
-        <pre class="manage-code">{{ detail.command_line }}</pre>
-        <p v-if="Object.keys(detail.params || {}).length" class="manage-tip">
-          参数：<code>{{ paramSummary(detail.params) }}</code>
-        </p>
-
-        <h4 class="detail-title">输出</h4>
-        <pre class="manage-code manage-output">{{ detail.output || '（暂无输出）' }}</pre>
-        <t-tag v-if="detail.output_truncated" theme="warning" variant="light">输出已截断</t-tag>
-        <p v-if="detail.error" class="manage-error">{{ detail.error }}</p>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="runVisible = false">关闭</t-button>
+            <t-button variant="outline" :loading="previewing" @click="previewCommandLine">预览</t-button>
+            <t-button theme="primary" :loading="running" @click="confirmRun">执行</t-button>
+          </t-space>
+        </div>
       </template>
-    </t-loading>
-  </t-drawer>
+    </t-dialog>
+
+    <!-- 执行详情 -->
+    <t-drawer v-model:visible="detailVisible" header="任务详情" size="680px" :footer="false" @close="onDetailClose">
+      <t-loading :loading="detailLoading">
+        <template v-if="detail">
+          <div class="detail-grid">
+            <div class="detail-item"><span>状态</span><t-tag :theme="statusTheme(detail.status)" light>{{ statusLabel(detail.status) }}</t-tag></div>
+            <div class="detail-item"><span>退出码</span><b>{{ detail.exit_code ?? 0 }}</b></div>
+            <div class="detail-item"><span>命令</span><b>{{ detail.command_title }}</b></div>
+            <div class="detail-item"><span>节点</span><b>{{ detail.agent_hostname }} · {{ detail.agent_ip }}</b></div>
+            <div class="detail-item"><span>操作人</span><b>{{ detail.operator_name || '-' }}</b></div>
+            <div class="detail-item"><span>批次</span><b>{{ detail.batch_id }}</b></div>
+            <div class="detail-item"><span>下发时间</span><b>{{ formatTime(detail.created_at) }}</b></div>
+            <div class="detail-item"><span>结束时间</span><b>{{ formatTime(detail.finished_at) }}</b></div>
+          </div>
+
+          <h4 class="detail-title">命令内容</h4>
+          <pre class="cmd-code">{{ detail.command_line }}</pre>
+          <p v-if="Object.keys(detail.params || {}).length" class="cmd-tip">
+            参数：<code>{{ paramSummary(detail.params) }}</code>
+          </p>
+
+          <h4 class="detail-title">输出内容</h4>
+          <pre class="cmd-code cmd-output">{{ detail.output || '（暂无输出）' }}</pre>
+          <t-tag v-if="detail.output_truncated" theme="warning" light>输出已截断</t-tag>
+          <p v-if="detail.error" class="cmd-error">{{ detail.error }}</p>
+        </template>
+      </t-loading>
+    </t-drawer>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   commandApi,
   manageApi,
@@ -221,17 +281,17 @@ import {
   type Command,
   type CommandAction,
   type CommandParam,
-  type Project,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { useProjectScope } from '@/manage/projectScope';
 
 interface ParamEditor extends CommandParam {
   optionsText?: string;
 }
 
-const projects = ref<Project[]>([]);
-const projectId = ref<number | undefined>(undefined);
+const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
+const activeTab = ref('1');
 
 // 命令库
 const loading = ref(false);
@@ -242,35 +302,30 @@ const commandPage = ref(1);
 const commandPageSize = ref(20);
 const commandTotal = ref(0);
 
-const commandColumns = [
-  { colKey: 'title', title: '命令', width: 220 },
-  { colKey: 'type', title: '类型', width: 100 },
-  { colKey: 'domain', title: '域', width: 100 },
-  { colKey: 'detail', title: '说明', ellipsis: true },
-  { colKey: 'params', title: '参数', width: 80 },
-  { colKey: 'timeout_sec', title: '超时', width: 80 },
-  { colKey: 'creator_name', title: '创建者', width: 140 },
-  { colKey: 'action', title: '操作', width: 170 },
+const typeOptions = [
+  { value: 'network', label: '网络' },
+  { value: 'system', label: '系统' },
+  { value: 'file', label: '文件' },
+  { value: 'process', label: '进程' },
+  { value: 'custom', label: '自定义' },
 ];
-const commandRows = computed(() =>
-  commands.value.map((item) => ({
-    ...item,
-    params: item.params || [],
-  })),
-);
 
-async function loadProjects() {
-  const data = await manageApi.listProjects({ page: 1, page_size: 100 });
-  projects.value = data.list || [];
-  if (!projectId.value && projects.value.length > 0) {
-    projectId.value = projects.value[0].id;
-  }
+const commandRows = computed(() => {
+  // 公共命令 tab 只看内置；自定义 tab 只看非内置（与原版口径一致）。
+  const list = commands.value.filter((item) =>
+    activeTab.value === '3' ? !item.builtin : item.builtin || item.type !== 'custom');
+  return list.map((item) => ({ ...item, params: item.params || [] }));
+});
+
+function typeText(type: string) {
+  return typeOptions.find((item) => item.value === type)?.label || type;
 }
 
 async function loadAgents() {
   try {
-    const data = await manageApi.listAgents({ page: 1, page_size: 100 });
-    agents.value = data.list || [];
+    const data = await manageApi.listAgents({ page: 1, page_size: 200 });
+    // 后端 /agents 不带项目过滤，前端按当前项目裁剪（与整机监控一致）。
+    agents.value = (data.list || []).filter((item) => item.project_id === projectId.value);
   } catch (error: any) {
     MessagePlugin.error(error?.message || '加载节点失败');
   }
@@ -284,7 +339,7 @@ async function loadCommands() {
       page: commandPage.value,
       page_size: commandPageSize.value,
       keyword: commandKeyword.value || undefined,
-      type: typeFilter.value || undefined,
+      type: activeTab.value === '3' ? 'custom' : typeFilter.value || undefined,
     });
     commands.value = data.list || [];
     commandTotal.value = data.total;
@@ -300,13 +355,11 @@ function reloadCommands() {
   loadCommands();
 }
 
-function onProjectChange() {
-  commands.value = [];
-  actions.value = [];
-  commandPage.value = 1;
-  actionPage.value = 1;
-  loadCommands();
-  loadActions();
+function copyCommand(row: Command) {
+  navigator.clipboard
+    ?.writeText(row.content)
+    .then(() => MessagePlugin.success('复制成功'))
+    .catch(() => MessagePlugin.error('复制失败'));
 }
 
 // 新建 / 编辑
@@ -319,7 +372,7 @@ const form = reactive({
   domain: '自定义',
   detail: '',
   content: '',
-  timeout_sec: 120,
+  timeoutMin: 2,
   params: [] as ParamEditor[],
 });
 
@@ -330,7 +383,7 @@ function resetForm() {
   form.domain = '自定义';
   form.detail = '';
   form.content = '';
-  form.timeout_sec = 120;
+  form.timeoutMin = 2;
   form.params = [];
 }
 
@@ -347,7 +400,7 @@ function openEdit(row: Command) {
   form.domain = row.domain;
   form.detail = row.detail;
   form.content = row.content;
-  form.timeout_sec = row.timeout_sec;
+  form.timeoutMin = Math.max(1, Math.round(row.timeout_sec / 60));
   form.params = (row.params || []).map((param) => ({
     ...param,
     optionsText: (param.options || []).join(','),
@@ -395,17 +448,17 @@ async function submitForm() {
     domain: form.domain.trim(),
     detail: form.detail.trim(),
     content: form.content,
-    timeout_sec: form.timeout_sec,
+    timeout_sec: form.timeoutMin * 60,
     params,
   };
   saving.value = true;
   try {
     if (form.id) {
       await commandApi.update(form.id, payload);
-      MessagePlugin.success('命令已保存');
+      MessagePlugin.success('编辑成功');
     } else {
       await commandApi.create(projectId.value, payload);
-      MessagePlugin.success('命令已创建');
+      MessagePlugin.success('新增成功');
     }
     formVisible.value = false;
     loadCommands();
@@ -417,13 +470,23 @@ async function submitForm() {
 }
 
 async function removeCommand(row: Command) {
-  try {
-    await commandApi.remove(row.id);
-    MessagePlugin.success('命令已删除');
-    loadCommands();
-  } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
-  }
+  const dialog = DialogPlugin.confirm({
+    header: '删除命令',
+    body: '你确定要删除该命令？',
+    confirmBtn: { content: '确定', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await commandApi.remove(row.id);
+        MessagePlugin.success('删除成功！');
+        dialog.destroy();
+        loadCommands();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
 }
 
 // 执行
@@ -434,6 +497,29 @@ const runAgentIds = ref<number[]>([]);
 const runParams = reactive<Record<string, string>>({});
 const previewLine = ref('');
 const previewing = ref(false);
+const hostKeyword = ref('');
+const isRun = computed(() => Boolean(runCommand.value));
+
+const hostColumns = [
+  { colKey: 'row-select', type: 'multiple', width: 46 },
+  { colKey: 'ip', title: 'IP', width: 140 },
+  { colKey: 'asset_id', title: '固资', width: 120 },
+  { colKey: 'agent_version', title: 'Agent 版本', width: 110 },
+  { colKey: 'status', title: '状态', width: 90 },
+];
+
+const hostCandidates = computed(() => {
+  const kws = hostKeyword.value.split(/[,;\s]+/).map((item) => item.trim().toLowerCase()).filter(Boolean);
+  if (!kws.length) return agents.value;
+  return agents.value.filter((agent) =>
+    kws.some(
+      (kw) =>
+        agent.ip.toLowerCase().includes(kw) ||
+        (agent.hostname || '').toLowerCase().includes(kw) ||
+        (agent.asset_id || '').toLowerCase().includes(kw),
+    ),
+  );
+});
 
 function openRun(row: Command) {
   runCommand.value = row;
@@ -443,7 +529,20 @@ function openRun(row: Command) {
     runParams[param.name] = param.default || '';
   }
   previewLine.value = '';
+  hostKeyword.value = '';
   runVisible.value = true;
+}
+
+// 重跑：按原记录回填参数与目标节点（复刻原版 rerun 流程）
+function rerun(row: CommandAction) {
+  const command = commands.value.find((item) => item.id === row.command_id);
+  if (!command) {
+    MessagePlugin.warning('原命令已被删除或不在当前列表，无法重跑');
+    return;
+  }
+  openRun(command);
+  Object.assign(runParams, row.params || {});
+  if (row.agent_id) runAgentIds.value = [row.agent_id];
 }
 
 async function previewCommandLine() {
@@ -461,16 +560,6 @@ async function previewCommandLine() {
 
 async function submitRun() {
   if (!projectId.value || !runCommand.value) return;
-  if (runAgentIds.value.length === 0) {
-    MessagePlugin.warning('请选择至少一个节点');
-    return;
-  }
-  for (const param of runCommand.value.params || []) {
-    if (param.required && !String(runParams[param.name] || '').trim()) {
-      MessagePlugin.warning(`参数 ${param.name} 不能为空`);
-      return;
-    }
-  }
   running.value = true;
   try {
     const data = await commandApi.run(projectId.value, runCommand.value.id, {
@@ -480,6 +569,7 @@ async function submitRun() {
     const batch = data.list?.[0]?.batch_id || '-';
     MessagePlugin.success(`已下发 ${data.list?.length || 0} 个节点，批次 ${batch}`);
     runVisible.value = false;
+    activeTab.value = '2';
     actionPage.value = 1;
     loadActions();
   } catch (error: any) {
@@ -489,7 +579,33 @@ async function submitRun() {
   }
 }
 
-// 执行历史
+// 命令确认（复刻原版风险提示弹窗）
+function confirmRun() {
+  if (!runCommand.value) return;
+  if (runAgentIds.value.length === 0) {
+    MessagePlugin.warning('请选择主机');
+    return;
+  }
+  for (const param of runCommand.value.params || []) {
+    if (param.required && !String(runParams[param.name] || '').trim()) {
+      MessagePlugin.warning(`参数 ${param.describe || param.name} 不能为空`);
+      return;
+    }
+  }
+  const dialog = DialogPlugin.confirm({
+    header: '命令确认',
+    body: `本命令操作可能存在引发安全风险或性能损耗等不确定性风险，相关风险将由设备负责人承担。即将向 ${runAgentIds.value.length} 台主机下发「${runCommand.value.title}」，确定执行？`,
+    confirmBtn: { content: '确认', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: () => {
+      dialog.destroy();
+      submitRun();
+    },
+    onClose: () => dialog.destroy(),
+  });
+}
+
+// 执行记录
 const actionLoading = ref(false);
 const actions = ref<CommandAction[]>([]);
 const actionPage = ref(1);
@@ -497,30 +613,26 @@ const actionPageSize = ref(10);
 const actionTotal = ref(0);
 const actionStatus = ref('');
 const actionKeyword = ref('');
+const actionIp = ref('');
+const actionOperator = ref('');
 
 const statusOptions = [
   { value: 'pending', label: '等待执行' },
   { value: 'running', label: '执行中' },
-  { value: 'success', label: '成功' },
-  { value: 'failed', label: '失败' },
-  { value: 'timeout', label: '超时' },
+  { value: 'success', label: '已完成' },
+  { value: 'failed', label: '执行失败' },
+  { value: 'timeout', label: '执行超时' },
 ];
 const actionColumns = [
-  { colKey: 'status', title: '状态', width: 100 },
-  { colKey: 'command_title', title: '命令', width: 180 },
-  { colKey: 'agent', title: '节点', width: 220 },
+  { colKey: 'index', title: '序号', width: 70 },
+  { colKey: 'command_title', title: '命令标题', width: 190, ellipsis: true },
+  { colKey: 'agent_ip', title: 'IP', width: 130 },
   { colKey: 'operator_name', title: '操作人', width: 110 },
-  { colKey: 'exit_code', title: '退出码', width: 90 },
-  { colKey: 'created_display', title: '下发时间', width: 170 },
-  { colKey: 'action', title: '操作', width: 80 },
+  { colKey: 'created_display', title: '操作时间', width: 160 },
+  { colKey: 'status', title: '状态', width: 110 },
+  { colKey: 'action', title: '操作', width: 130, fixed: 'right' },
 ];
-const actionRows = computed(() =>
-  actions.value.map((item) => ({
-    ...item,
-    exit_code: item.exit_code ?? 0,
-    created_display: formatTime(item.created_at),
-  })),
-);
+const actionRows = computed(() => actions.value);
 
 function statusLabel(status: string): string {
   return statusOptions.find((item) => item.value === status)?.label || status;
@@ -547,7 +659,7 @@ function scheduleActionPoll() {
   if (actionPollTimer) window.clearTimeout(actionPollTimer);
   const active = actions.value.some((item) => item.status === 'pending' || item.status === 'running');
   if (!active) return;
-  actionPollTimer = window.setTimeout(() => loadActions(false), 3000);
+  actionPollTimer = window.setTimeout(() => loadActions(false), 5000);
 }
 
 async function loadActions(showLoading = true) {
@@ -558,13 +670,13 @@ async function loadActions(showLoading = true) {
       page: actionPage.value,
       page_size: actionPageSize.value,
       status: actionStatus.value || undefined,
-      keyword: actionKeyword.value || undefined,
+      keyword: [actionKeyword.value, actionIp.value, actionOperator.value].filter(Boolean).join(' ').trim() || undefined,
     });
     actions.value = data.list || [];
     actionTotal.value = data.total;
     scheduleActionPoll();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载执行历史失败');
+    MessagePlugin.error(error?.message || '加载执行记录失败');
   } finally {
     if (showLoading) actionLoading.value = false;
   }
@@ -615,7 +727,7 @@ function onDetailClose() {
 
 onMounted(async () => {
   try {
-    await loadProjects();
+    await bindScope();
     await loadAgents();
     if (projectId.value) {
       loadCommands();
@@ -633,55 +745,104 @@ onUnmounted(() => {
 </script>
 
 <style lang="less" scoped>
-.history-card {
-  margin-top: 16px;
+@import '@/manage/style/page';
+
+.cmd-page {
+  padding: 24px 32px;
 }
 
-.command-title {
-  margin-right: 6px;
+.cmd-intro {
+  margin: 0 0 12px;
+  color: var(--td-text-color-secondary);
+  font-size: 14px;
+  font-weight: 400;
 }
 
-.manage-toolbar {
+.cmd-toolbar {
   display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 12px;
+  align-items: center;
   flex-wrap: wrap;
+  margin-bottom: 14px;
+
+  &__label {
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
 }
 
-.manage-tip {
-  margin-top: 8px;
-  color: #888;
+.cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cmd-card {
+  &__title {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--td-brand-color);
+    font-weight: 600;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    word-break: break-all;
+  }
+
+  &__sub {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+  }
+
+  &__content {
+    height: 72px;
+    overflow: hidden;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+    line-height: 24px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+  }
+}
+
+.cmd-tip {
+  margin: 8px 0 0;
+  color: var(--td-text-color-placeholder);
   font-size: 12px;
   line-height: 1.6;
 }
 
-.manage-pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
-}
-
-.manage-code {
-  background: #f7f8fa;
-  border: 1px solid #e7e7e7;
-  border-radius: 4px;
+.cmd-code {
+  max-height: 240px;
   padding: 10px 12px;
+  overflow: auto;
+  background: #2d2d2d;
+  color: #ccc;
   font-size: 12px;
+  line-height: 18px;
+  border-radius: 4px;
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 240px;
-  overflow: auto;
 }
 
-.manage-output {
+.cmd-preview {
+  margin-top: 10px;
+}
+
+.cmd-output {
   max-height: 440px;
 }
 
-.manage-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
+.cmd-error {
+  margin-top: 8px;
+  color: #d54941;
+  font-size: 12px;
+  white-space: pre-wrap;
 }
 
 .form-grid {
@@ -696,8 +857,8 @@ onUnmounted(() => {
 
 .param-row {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
   margin-bottom: 8px;
   flex-wrap: wrap;
 }
@@ -711,13 +872,14 @@ onUnmounted(() => {
 
 .detail-item {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
   font-size: 13px;
 
   span {
-    color: #888;
+    flex-shrink: 0;
     min-width: 64px;
+    color: var(--td-text-color-secondary);
   }
 }
 
@@ -726,10 +888,9 @@ onUnmounted(() => {
   font-size: 14px;
 }
 
-.manage-error {
-  color: #d54941;
-  font-size: 12px;
-  margin-top: 8px;
-  white-space: pre-wrap;
+.console-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 </style>

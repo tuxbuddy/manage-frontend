@@ -1,39 +1,170 @@
 <template>
-  <div class="manage-shell">
-    <header class="manage-header">
-      <div class="manage-brand">管理控制台</div>
-      <nav class="manage-nav">
-        <router-link
-          v-for="item in navs"
-          :key="item.path"
-          :to="item.path"
-          class="manage-nav-link"
-          :class="{ active: route.path === item.path || route.path.startsWith(`${item.path}/`) }"
-        >
-          {{ item.label }}
-        </router-link>
-      </nav>
-      <div class="manage-who">
-        <span v-if="user" class="manage-user">{{ user.username }}<em v-if="user.is_super_admin">（超管）</em></span>
-        <t-button variant="text" size="small" @click="passwordVisible = true">改密</t-button>
-        <t-button variant="text" size="small" @click="logout">退出</t-button>
-      </div>
-    </header>
-    <main class="manage-main">
-      <router-view />
-    </main>
+  <!-- 复刻原版壳层：深色顶栏(logo/全局 IP 搜索/用户弹出) + 侧边菜单(项目选择器/折叠) +
+       页签路由 + 面包屑 + 内容区；右下角返回顶部。 -->
+  <div class="manage-console">
+    <div class="framework-top-nav">
+      <t-head-menu theme="dark" expand-type="popup">
+        <template #logo>
+          <div class="console-logo" title="点击回到首页" @click="gotoIndex" />
+        </template>
+        <div class="menu-container">
+          <GlobalSearch />
+        </div>
+        <template #operations>
+          <t-popup
+            id="userInfoPop"
+            :overlay-style="{ marginTop: '18px', paddingBottom: '10px', minWidth: '160px' }"
+            placement="bottom"
+            attach="#userInfoPop"
+          >
+            <template #content>
+              <ul class="t-menu__popup-wrapper" style="overflow: visible">
+                <li class="avatar-wrap">
+                  <div class="avatar">
+                    <span class="avatar-img" />
+                    <span class="name ellipsis" :title="username">{{ username }}</span>
+                  </div>
+                </li>
+                <li
+                  v-if="user?.is_super_admin"
+                  class="t-menu__item t-menu__item--plain header-pop-content"
+                  @click="router.push('/manage/audit')"
+                >
+                  <a class="info-list">操作记录</a>
+                </li>
+                <li class="t-menu__item t-menu__item--plain header-pop-content" @click="passwordVisible = true">
+                  <a class="info-list">重置密码</a>
+                </li>
+                <li class="t-menu__item t-menu__item--plain header-pop-content" @click="logout">
+                  <a class="info-list">退出</a>
+                </li>
+              </ul>
+            </template>
+            <div class="user-entry">
+              <div class="user-info" />
+              {{ username }}
+            </div>
+          </t-popup>
+        </template>
+      </t-head-menu>
+    </div>
 
-    <t-dialog v-model:visible="passwordVisible" header="修改密码" :footer="false" width="420px">
+    <div class="console-body">
+      <aside v-if="showSidebar" class="console-sidebar">
+        <ProjectSelector class="console-sidebar__selector" :class="{ compact: collapsed }" />
+        <t-menu
+          class="console-menu"
+          width="232px"
+          theme="light"
+          :value="activeMenu"
+          :collapsed="collapsed"
+          expand-mutually
+        >
+          <t-submenu value="/manage/instance-group">
+            <template #icon><t-icon name="desktop" /></template>
+            <template #title>主机管理</template>
+            <t-menu-item value="/manage/instances" @click="go('/manage/instances')">
+              {{ TERMS.INSTANCE }}
+            </t-menu-item>
+            <t-menu-item value="/manage/clusters" @click="go('/manage/clusters')">
+              {{ TERMS.CLUSTER }}
+            </t-menu-item>
+          </t-submenu>
+          <t-submenu value="/manage/diag-group">
+            <template #icon><t-icon name="secured" /></template>
+            <template #title>系统诊断</template>
+            <t-menu-item value="/manage/commands" @click="go('/manage/commands')">
+              命令助手
+            </t-menu-item>
+            <t-menu-item value="/manage/operations" @click="go('/manage/operations')">
+              运维任务
+            </t-menu-item>
+          </t-submenu>
+          <t-submenu value="/manage/repo-group">
+            <template #icon><t-icon name="server" /></template>
+            <template #title>软件仓库</template>
+            <t-menu-item value="/manage/repositories" @click="go('/manage/repositories')">
+              仓库管理
+            </t-menu-item>
+            <t-menu-item value="/manage/repository-tasks" @click="go('/manage/repository-tasks')">
+              任务总览
+            </t-menu-item>
+            <t-menu-item value="/manage/repository-nodes" @click="go('/manage/repository-nodes')">
+              仓库节点
+            </t-menu-item>
+            <t-menu-item value="/manage/repository-sources" @click="go('/manage/repository-sources')">
+              上游源
+            </t-menu-item>
+          </t-submenu>
+          <t-menu-item value="/manage/dashboard" @click="go('/manage/dashboard')">
+            <template #icon><t-icon name="dashboard" /></template>
+            {{ TERMS.PROJECT }}总览
+          </t-menu-item>
+          <t-menu-item value="/manage/monitoring" @click="go('/manage/monitoring')">
+            <template #icon><t-icon name="chart" /></template>
+            整机监控
+          </t-menu-item>
+          <t-menu-item value="/manage/ai" @click="go('/manage/ai')">
+            <template #icon><t-icon name="chat" /></template>
+            AI 智能助手
+          </t-menu-item>
+          <t-submenu value="/manage/setting-group">
+            <template #icon><t-icon name="setting" /></template>
+            <template #title>设置</template>
+            <t-menu-item value="/manage/projects" @click="go('/manage/projects')">
+              {{ TERMS.PROJECT }}信息
+            </t-menu-item>
+            <t-menu-item value="/manage/organization" @click="go('/manage/organization')">
+              组织架构
+            </t-menu-item>
+            <t-menu-item value="/manage/plugins" @click="go('/manage/plugins')">
+              插件管理
+            </t-menu-item>
+            <t-menu-item value="/manage/agents" @click="go('/manage/agents')">
+              节点准入
+            </t-menu-item>
+            <t-menu-item value="/manage/artifacts" @click="go('/manage/artifacts')">
+              物料管理
+            </t-menu-item>
+            <t-menu-item v-if="user?.is_super_admin" value="/manage/users" @click="go('/manage/users')">
+              用户管理
+            </t-menu-item>
+            <t-menu-item v-if="user?.is_super_admin" value="/manage/audit" @click="go('/manage/audit')">
+              操作记录
+            </t-menu-item>
+          </t-submenu>
+          <template #operations>
+            <t-button variant="text" shape="square" class="console-menu__collapse" @click="toggleCollapsed">
+              <template #icon><t-icon name="view-list" /></template>
+            </t-button>
+          </template>
+        </t-menu>
+      </aside>
+
+      <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
+        <div class="console-content__inner">
+          <TabStrip @refresh="reloadKey += 1" />
+          <ConsoleBreadcrumb />
+          <router-view :key="`${route.path}-${reloadKey}`" />
+        </div>
+      </main>
+    </div>
+
+    <t-back-top :target="getScrollParent" theme="circle" size="small" :visible-height="360" :offset="[20, 144]" />
+
+    <t-dialog v-model:visible="passwordVisible" header="重置密码" :footer="false" width="420px" :close-on-overlay-click="false">
       <t-form :data="passwordForm" label-align="top" @submit="submitPassword">
         <t-form-item label="原密码">
           <t-input v-model="passwordForm.old_password" type="password" />
         </t-form-item>
-        <t-form-item label="新密码">
-          <t-input v-model="passwordForm.new_password" type="password" placeholder="至少 6 位" />
+        <t-form-item label="新密码" help="至少 6 位">
+          <t-input v-model="passwordForm.new_password" type="password" />
         </t-form-item>
-        <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="passwordVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="passwordSaving">保存</t-button>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="passwordVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="passwordSaving">确认</t-button>
+          </t-space>
         </div>
       </t-form>
     </t-dialog>
@@ -41,46 +172,66 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
+import { TERMS } from '@/manage/terms';
+import GlobalSearch from '@/manage/components/GlobalSearch.vue';
+import ProjectSelector from '@/manage/components/ProjectSelector.vue';
+import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
+import TabStrip from '@/manage/components/TabStrip.vue';
 
 const route = useRoute();
 const router = useRouter();
 const user = computed(() => manageSession.user());
+const username = computed(() => user.value?.username || '');
 const passwordVisible = ref(false);
 const passwordSaving = ref(false);
 const passwordForm = reactive({ old_password: '', new_password: '' });
-const navs = computed(() => {
-  const items = [
-    { path: '/manage/dashboard', label: '总览' },
-    { path: '/manage/projects', label: '项目' },
-    { path: '/manage/instances', label: '实例' },
-    { path: '/manage/clusters', label: '集群' },
-    { path: '/manage/agents', label: '节点' },
-    { path: '/manage/plugins', label: '插件' },
-    { path: '/manage/monitoring', label: '监控' },
-    { path: '/manage/repositories', label: '仓库' },
-    { path: '/manage/repository-ops', label: '仓库运维' },
-    { path: '/manage/commands', label: '命令' },
-    { path: '/manage/organization', label: '组织' },
-    { path: '/manage/operations', label: '运维' },
-    { path: '/manage/artifacts', label: '物料' },
-    { path: '/manage/ai', label: 'AI' },
-  ];
-  if (user.value?.is_super_admin) {
-    items.push({ path: '/manage/audit', label: '审计' });
-    items.push({ path: '/manage/users', label: '用户' });
-  }
-  return items;
+const reloadKey = ref(0);
+const collapsed = ref(false);
+
+// 403 页不带侧栏；AI 助手保留侧栏但隐藏页签（聊天窗自带标题栏、自带会话列表）。
+const showSidebar = computed(() => route.path !== '/manage/403');
+const showTabStrip = computed(() => route.path !== '/manage/403' && !route.matched.some((r) => r.meta?.noBreadcrumb));
+
+function getScrollParent() {
+  return document.querySelector('.console-content');
+}
+
+// 菜单 active：取 path 前三段；仓库运维旧收敛页高亮到仓库管理。
+const activeMenu = computed(() => {
+  const segments = route.path.split('/').filter(Boolean).slice(0, 3);
+  const prefix = `/${segments.join('/')}`;
+  if (prefix === '/manage/repository-ops') return '/manage/repositories';
+  return prefix;
 });
 
+const MIN_POINT = 991;
+function autoCollapse() {
+  collapsed.value = window.innerWidth <= MIN_POINT;
+}
 onMounted(() => {
+  autoCollapse();
+  window.addEventListener('resize', autoCollapse);
   if (!manageSession.token()) {
     router.replace('/manage/login');
   }
 });
+onBeforeUnmount(() => window.removeEventListener('resize', autoCollapse));
+
+function toggleCollapsed() {
+  collapsed.value = !collapsed.value;
+}
+
+function go(path: string) {
+  router.push(path);
+}
+
+function gotoIndex() {
+  router.push('/manage/dashboard');
+}
 
 async function submitPassword() {
   if (passwordForm.new_password.length < 6) {
@@ -110,59 +261,186 @@ function logout() {
 }
 </script>
 
-<style lang="less" scoped>
-.manage-shell {
+<style lang="less">
+@nav-bg-color: #111e48;
+@nav-height: 48px;
+
+.manage-console {
+  min-width: 1000px;
   min-height: 100vh;
-  background: #f5f7fa;
+  background: var(--td-bg-color-page, #f5f7fa);
 
-  .manage-header {
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    padding: 0 24px;
-    height: 56px;
-    background: #fff;
-    border-bottom: 1px solid #e7e7e7;
+  .framework-top-nav {
+    .t-head-menu {
+      &.t-menu--dark {
+        background-color: @nav-bg-color;
+
+        .t-menu__popup {
+          background-color: @nav-bg-color;
+        }
+      }
+    }
+
+    .t-head-menu__inner {
+      height: @nav-height;
+    }
+
+    .console-logo {
+      width: 180px;
+      height: 36px;
+      margin-left: 24px;
+      background: url('@/assets/logo-white.png') no-repeat;
+      background-size: contain;
+
+      &:hover {
+        cursor: pointer;
+      }
+    }
+
+    .menu-container {
+      display: flex;
+      align-items: center;
+      min-width: 30%;
+    }
+
+    .t-menu__operations {
+      height: @nav-height !important;
+      line-height: @nav-height !important;
+
+      &:not(:empty) {
+        overflow: visible !important;
+      }
+    }
+
+    .user-entry {
+      display: flex;
+      align-items: center;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .user-info {
+      width: 24px;
+      height: 24px;
+      margin-right: 8px;
+      overflow: hidden;
+      border-radius: 50%;
+      background: url('@/assets/avatar.svg') no-repeat;
+      background-size: cover;
+    }
+
+    div[id='userInfoPop'] {
+      margin-right: 16px;
+
+      .header-pop-content {
+        padding-right: 16px;
+        padding-left: 16px;
+        color: #fff;
+        justify-content: flex-start;
+      }
+
+      .info-list {
+        width: 100%;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .t-popup__content {
+        background-color: @nav-bg-color !important;
+      }
+
+      .avatar-wrap {
+        .avatar {
+          display: flex;
+          align-items: center;
+          padding: 10px 16px;
+          color: rgb(255 255 255 / 70%);
+        }
+
+        .avatar-img {
+          display: inline-block;
+          width: 32px;
+          height: 32px;
+          margin-right: 10px;
+          vertical-align: middle;
+          border-radius: 50%;
+          background: url('@/assets/avatar.svg') no-repeat;
+          background-size: cover;
+        }
+
+        .name {
+          flex: 1;
+          max-width: 100px;
+          display: inline-block;
+        }
+      }
+    }
   }
+}
 
-  .manage-brand {
-    font-size: 16px;
-    font-weight: 600;
+.t-menu--dark {
+  .t-popup__content {
+    background-color: @nav-bg-color !important;
   }
+}
+</style>
 
-  .manage-nav {
-    display: flex;
-    gap: 4px;
-    flex: 1;
-  }
+<style lang="less" scoped>
+// scoped 块独立编译，引用不到上方全局块的变量，这里取同值
+@nav-height: 48px;
 
-  .manage-nav-link {
-    padding: 6px 12px;
-    border-radius: 4px;
-    color: #555;
-    text-decoration: none;
-    font-size: 14px;
+.console-body {
+  display: flex;
+  min-height: calc(100vh - @nav-height);
+}
 
-    &.active,
-    &:hover {
-      color: #0052d9;
-      background: #f2f3ff;
+.console-sidebar {
+  flex-shrink: 0;
+  background: #fff;
+  border-right: 1px solid var(--td-component-border);
+
+  &__selector {
+    border-bottom: 1px solid var(--td-component-border);
+
+    &.compact {
+      :deep(.project-selector__trigger) {
+        justify-content: center;
+
+        .project-selector__current {
+          display: none;
+        }
+      }
     }
   }
 
-  .manage-who {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .console-menu {
+    // 项目选择器下方菜单铺满剩余高度，折叠按钮沉底
+    min-height: calc(100vh - @nav-height - 56px);
+  }
+}
+
+.console-content {
+  flex: 1;
+  min-width: 0;
+
+  &__inner {
+    padding: 12px 16px 40px;
   }
 
-  .manage-user {
-    font-size: 13px;
-    color: #666;
+  &.no-sidebar {
+    background: #fff;
   }
+}
 
-  .manage-main {
-    padding: 20px 24px 40px;
-  }
+.ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.console-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 </style>

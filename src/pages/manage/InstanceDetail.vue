@@ -1,197 +1,201 @@
 <template>
-  <div v-if="agent">
-    <t-card :bordered="false">
-      <template #title>
-        <div class="detail-title">
-          <t-button variant="text" size="small" @click="back">← 返回实例</t-button>
-          <span class="detail-host">{{ agent.hostname || agent.ip || `#${agent.id}` }}</span>
-          <t-tag :theme="agent.online === 'online' ? 'success' : 'default'" variant="light">
-            {{ agent.online === 'online' ? '在线' : '离线' }}
-          </t-tag>
-          <t-tag :theme="agent.status === 'allowed' ? 'success' : 'danger'" variant="outline">
-            {{ agent.status }}
-          </t-tag>
-        </div>
-      </template>
-      <template #actions>
-        <t-button variant="outline" :loading="loading" @click="reloadAll">刷新</t-button>
-      </template>
-
-      <div class="manage-stat-grid">
-        <div class="manage-stat"><span>IP</span><b>{{ agent.ip || '-' }}</b></div>
-        <div class="manage-stat"><span>操作系统</span><b>{{ agent.os_name || agent.os_family || '-' }}</b></div>
-        <div class="manage-stat"><span>内核</span><b>{{ agent.os_kernel || '-' }}</b></div>
-        <div class="manage-stat"><span>Agent 版本</span><b>{{ agent.agent_version || '-' }}</b></div>
-        <div class="manage-stat"><span>最后心跳</span><b>{{ formatTime(agent.last_seen_at) }}</b></div>
-        <div class="manage-stat"><span>插件</span><b>{{ plugins.length }}</b></div>
+  <!-- 主机详情：复刻原版 detail.vue 三 Tab（主机信息[锚点分区]/整机监控/命令助手），
+       tab 同步到 query；数据逻辑沿用 REST 版实现。 -->
+  <div v-if="agent" class="page-container detail-page">
+    <div class="detail-header">
+      <div class="detail-header__left">
+        <t-button variant="text" shape="square" @click="back">
+          <template #icon><t-icon name="chevron-left" /></template>
+        </t-button>
+        <span class="detail-ip">{{ agent.ip || '-' }}</span>
+        <span class="detail-host">{{ agent.hostname || '' }}</span>
+        <StatusText :status="agentStatusOf(agent)" />
+        <t-tag v-if="agent.status === 'blocked'" theme="danger" light>已封禁</t-tag>
       </div>
-    </t-card>
+      <t-button variant="outline" :loading="loading" @click="reloadAll">刷新</t-button>
+    </div>
 
-    <t-card :bordered="false" class="manage-section">
-      <t-tabs v-model="tab">
-        <t-tab-panel value="overview" label="概览">
-          <t-descriptions :column="3" bordered size="small">
-            <t-descriptions-item label="ID">{{ agent.id }}</t-descriptions-item>
-            <t-descriptions-item label="Agent UUID">{{ agent.agent_uuid }}</t-descriptions-item>
-            <t-descriptions-item label="集群">{{ clusterName }}</t-descriptions-item>
-            <t-descriptions-item label="MAC">{{ agent.mac || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="固资">{{ agent.asset_id || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="SN">{{ agent.sn || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="架构">{{ agent.arch || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="设备类型">{{ agent.server_sub_type || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="负责人">{{ agent.maintainer || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="备负责人">{{ agent.maintainer_bak || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="业务线">{{ agent.business_level1 || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="部门">{{ agent.department || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="CPU">{{ agent.cpu_count || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="内存">{{ formatKB(agent.memory_kb) }}</t-descriptions-item>
-            <t-descriptions-item label="磁盘">{{ formatKB(agent.disk_kb) }}</t-descriptions-item>
-          </t-descriptions>
-        </t-tab-panel>
+    <t-tabs v-model="tabValue" @change="onTabChange">
+      <t-tab-panel value="0" :label="`${TERMS.INSTANCE}信息`">
+        <div class="detail-body">
+          <div class="detail-scroll" ref="scrollDivRef">
+            <CardInfo card-title="基础信息" id="basic">
+              <div class="flex-info-group">
+                <div class="flex-info"><span class="info-label">IP</span><span class="info-value">{{ agent.ip || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">所属环境</span><span class="info-value">{{ clusterName }}</span></div>
+                <div class="flex-info"><span class="info-label">发行版</span><span class="info-value">{{ agent.os_name || agent.os_family || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">内核</span><span class="info-value">{{ agent.os_kernel || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">UUID</span><span class="info-value">{{ agent.agent_uuid || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">设备类型</span><span class="info-value">{{ deviceTypeText }}</span></div>
+                <div class="flex-info"><span class="info-label">架构</span><span class="info-value">{{ agent.arch || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">CPU</span><span class="info-value">{{ agent.cpu_count || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">内存</span><span class="info-value">{{ formatKB(agent.memory_kb) }}</span></div>
+                <div class="flex-info"><span class="info-label">磁盘</span><span class="info-value">{{ formatKB(agent.disk_kb) }}</span></div>
+                <div class="flex-info"><span class="info-label">Agent 状态</span><span class="info-value"><StatusText :status="agentStatusOf(agent)" /></span></div>
+                <div class="flex-info"><span class="info-label">Agent 版本</span><span class="info-value">{{ agent.agent_version || '--' }}</span></div>
+                <div class="flex-info"><span class="info-label">最近心跳</span><span class="info-value">{{ formatTime(agent.last_seen_at) }}</span></div>
+                <div class="flex-info"><span class="info-label">MAC</span><span class="info-value">{{ agent.mac || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">固资</span><span class="info-value">{{ agent.asset_id || '-' }}</span></div>
+                <div class="flex-info"><span class="info-label">负责人</span><span class="info-value">{{ agent.maintainer || '-' }}</span></div>
+              </div>
+            </CardInfo>
 
-        <t-tab-panel value="asset" label="资产">
-          <t-form :data="assetForm" label-align="top">
-            <div class="manage-form-grid">
-              <t-form-item label="主机名"><t-input v-model="assetForm.hostname" /></t-form-item>
-              <t-form-item label="IP"><t-input v-model="assetForm.ip" /></t-form-item>
-              <t-form-item label="固资"><t-input v-model="assetForm.asset_id" /></t-form-item>
-              <t-form-item label="SN"><t-input v-model="assetForm.sn" /></t-form-item>
-              <t-form-item label="操作系统"><t-input v-model="assetForm.os_name" /></t-form-item>
-              <t-form-item label="内核"><t-input v-model="assetForm.os_kernel" /></t-form-item>
-              <t-form-item label="负责人"><t-input v-model="assetForm.maintainer" /></t-form-item>
-              <t-form-item label="备负责人"><t-input v-model="assetForm.maintainer_bak" /></t-form-item>
-              <t-form-item label="业务线"><t-input v-model="assetForm.business_level1" /></t-form-item>
-              <t-form-item label="部门"><t-input v-model="assetForm.department" /></t-form-item>
-              <t-form-item label="集群">
-                <t-select v-model="assetForm.cluster_id" clearable>
-                  <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
-                </t-select>
-              </t-form-item>
-            </div>
-            <t-button theme="primary" :loading="saving" @click="saveAsset">保存资产信息</t-button>
-          </t-form>
-          <t-divider>多 IP 映射</t-divider>
-          <div class="manage-toolbar">
-            <t-input v-model="ipInput" placeholder="附加 IP" style="width: 220px" @enter="addIP" />
-            <t-checkbox v-model="ipPrimary">主 IP</t-checkbox>
-            <t-button variant="outline" @click="addIP">添加</t-button>
+            <CardInfo card-title="资产信息" id="asset">
+              <t-form :data="assetForm" label-align="top">
+                <div class="detail-form-grid">
+                  <t-form-item label="主机名"><t-input v-model="assetForm.hostname" /></t-form-item>
+                  <t-form-item label="IP"><t-input v-model="assetForm.ip" /></t-form-item>
+                  <t-form-item label="固资"><t-input v-model="assetForm.asset_id" /></t-form-item>
+                  <t-form-item label="SN"><t-input v-model="assetForm.sn" /></t-form-item>
+                  <t-form-item label="操作系统"><t-input v-model="assetForm.os_name" /></t-form-item>
+                  <t-form-item label="内核"><t-input v-model="assetForm.os_kernel" /></t-form-item>
+                  <t-form-item label="负责人"><t-input v-model="assetForm.maintainer" /></t-form-item>
+                  <t-form-item label="备负责人"><t-input v-model="assetForm.maintainer_bak" /></t-form-item>
+                  <t-form-item label="业务线"><t-input v-model="assetForm.business_level1" /></t-form-item>
+                  <t-form-item label="部门"><t-input v-model="assetForm.department" /></t-form-item>
+                  <t-form-item label="环境">
+                    <t-select v-model="assetForm.cluster_id" clearable>
+                      <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
+                    </t-select>
+                  </t-form-item>
+                </div>
+                <t-button theme="primary" :loading="saving" @click="saveAsset">保存资产信息</t-button>
+              </t-form>
+              <t-divider>多 IP 映射</t-divider>
+              <div class="detail-toolbar">
+                <t-input v-model="ipInput" placeholder="附加 IP" style="width: 220px" @enter="addIP" />
+                <t-checkbox v-model="ipPrimary">主 IP</t-checkbox>
+                <t-button variant="outline" @click="addIP">添加</t-button>
+              </div>
+              <t-table row-key="id" size="small" :data="ipRows" :columns="ipColumns">
+                <template #ip_action="{ row }">
+                  <t-link theme="danger" @click="removeIP(row)">删除</t-link>
+                </template>
+              </t-table>
+            </CardInfo>
+
+            <CardInfo card-title="软件包" id="packages">
+              <div class="detail-toolbar">
+                <t-input v-model="packageKeyword" placeholder="请输入包名" clearable style="width: 240px" @enter="loadPackages" />
+                <t-button variant="outline" @click="loadPackages">查询</t-button>
+                <span class="detail-muted">共 {{ packages.length }} 个包</span>
+              </div>
+              <t-table row-key="id" size="small" :data="packages" :columns="packageColumns" max-height="400" />
+            </CardInfo>
+
+            <CardInfo card-title="系统信息" id="sysinfo">
+              <t-collapse default-value="mods">
+                <t-collapse-panel value="mods" :header="`内核模块（${inventory?.patches?.length || 0}）`">
+                  <t-table row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns" />
+                </t-collapse-panel>
+                <t-collapse-panel value="args" :header="`内核参数（${inventory?.system_args?.length || 0}）`">
+                  <t-table row-key="id" size="small" :data="inventory?.system_args || []" :columns="argColumns" />
+                </t-collapse-panel>
+                <t-collapse-panel value="sysinfo" header="插件采集数据">
+                  <div class="detail-toolbar">
+                    <t-select v-model="pluginName" style="width: 190px" @change="onPluginChange">
+                      <t-option v-for="name in pluginNameOptions" :key="name" :value="name" :label="name" />
+                    </t-select>
+                    <t-select v-model="pluginGroup" style="width: 190px" @change="loadPluginData">
+                      <t-option v-for="group in pluginGroupOptions" :key="group" :value="group" :label="group" />
+                    </t-select>
+                    <t-input v-model="pluginKeyword" placeholder="指标名 / 值" clearable style="width: 200px" @enter="loadPluginData" />
+                    <t-checkbox v-model="pluginLatest">仅最新</t-checkbox>
+                    <t-button variant="outline" @click="loadPluginData">查询</t-button>
+                  </div>
+                  <t-empty v-if="pluginGroups.length === 0" title="暂无插件数据（确认 sysinfo-collector / os-monitor 插件已启用）" />
+                  <t-table v-else row-key="id" size="small" :data="pluginRows" :columns="pluginDataColumns" max-height="360" />
+                </t-collapse-panel>
+              </t-collapse>
+            </CardInfo>
+
+            <CardInfo card-title="插件管理" id="plugins">
+              <div class="detail-toolbar">
+                <span class="detail-muted">启用/禁用/运行通过运维任务下发，agent 需开启 enable_ops 与 allow_plugin_management。</span>
+              </div>
+              <t-table row-key="id" size="small" :data="plugins" :columns="pluginColumns">
+                <template #status="{ row }">
+                  <t-tag :theme="pluginStatusTheme(row.status)" light>{{ pluginStatusLabel(row.status) }}</t-tag>
+                </template>
+                <template #enabled="{ row }">{{ row.enabled ? '启用' : '禁用' }}</template>
+                <template #last_run="{ row }">{{ formatTime(row.last_run_at) }}</template>
+                <template #action="{ row }">
+                  <t-space size="8px" separator="|">
+                    <t-link theme="primary" @click="pluginAct(row, 'run')">运行</t-link>
+                    <t-link v-if="row.running" theme="warning" @click="pluginAct(row, 'stop')">停止</t-link>
+                    <t-link v-if="row.enabled" theme="warning" @click="pluginAct(row, 'disable')">禁用</t-link>
+                    <t-link v-else theme="primary" @click="pluginAct(row, 'enable')">启用</t-link>
+                  </t-space>
+                </template>
+              </t-table>
+            </CardInfo>
           </div>
-          <t-table row-key="id" size="small" :data="ipRows" :columns="ipColumns">
-            <template #ip_action="{ row }">
-              <t-button variant="text" size="small" theme="danger" @click="removeIP(row)">删除</t-button>
-            </template>
-          </t-table>
-        </t-tab-panel>
-
-        <t-tab-panel value="inventory" label="软件清单">
-          <div class="manage-toolbar">
-            <t-input v-model="packageKeyword" placeholder="包名 / 版本" clearable style="width: 260px"
-              @enter="loadPackages" />
-            <t-button variant="outline" @click="loadPackages">查询</t-button>
-            <span class="detail-muted">共 {{ inventory?.packages?.length || 0 }} 个包</span>
+          <div class="detail-anchor">
+            <t-anchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
+              <t-anchor-item href="#basic" title="基础信息" />
+              <t-anchor-item href="#asset" title="资产信息" />
+              <t-anchor-item href="#packages" title="软件包" />
+              <t-anchor-item href="#sysinfo" title="系统信息" />
+              <t-anchor-item href="#plugins" title="插件管理" />
+            </t-anchor>
           </div>
-          <t-table row-key="id" size="small" :data="packages" :columns="packageColumns" />
-          <t-divider>补丁（{{ inventory?.patches?.length || 0 }}）</t-divider>
-          <t-table row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns" />
-          <t-divider>系统参数（{{ inventory?.system_args?.length || 0 }}）</t-divider>
-          <t-table row-key="id" size="small" :data="inventory?.system_args || []" :columns="argColumns" />
-        </t-tab-panel>
+        </div>
+      </t-tab-panel>
 
-        <t-tab-panel value="sysinfo" label="系统信息">
-          <div class="manage-toolbar">
-            <t-select v-model="pluginName" style="width: 190px" @change="onPluginChange">
-              <t-option v-for="name in pluginNameOptions" :key="name" :value="name" :label="name" />
-            </t-select>
-            <t-select v-model="pluginGroup" style="width: 190px" @change="loadPluginData">
-              <t-option v-for="group in pluginGroupOptions" :key="group" :value="group" :label="group" />
-            </t-select>
-            <t-input v-model="pluginKeyword" placeholder="指标名 / 值" clearable style="width: 220px"
-              @enter="loadPluginData" />
-            <t-checkbox v-model="pluginLatest">仅最新</t-checkbox>
-            <t-button variant="outline" @click="loadPluginData">查询</t-button>
-            <span class="detail-muted">共 {{ pluginRows.length }} 条</span>
+      <t-tab-panel value="1" label="整机监控">
+        <div class="detail-toolbar">
+          <t-select v-model="metric" style="width: 220px" placeholder="选择指标" @change="loadMetricSamples">
+            <t-option v-for="name in metricNames" :key="name" :value="name" :label="name" />
+          </t-select>
+          <t-radio-group v-model="range" variant="default-filled" @change="loadMetricSamples">
+            <t-radio-button value="15m">15分钟</t-radio-button>
+            <t-radio-button value="1h">1小时</t-radio-button>
+            <t-radio-button value="6h">6小时</t-radio-button>
+            <t-radio-button value="24h">24小时</t-radio-button>
+          </t-radio-group>
+          <t-button variant="outline" @click="loadMetrics">刷新</t-button>
+        </div>
+        <div class="detail-chart">
+          <svg :viewBox="`0 0 ${chartWidth} ${chartHeight}`" preserveAspectRatio="none">
+            <polyline :points="points" fill="none" stroke="#0052d9" stroke-width="2" />
+          </svg>
+          <div class="detail-chart-axis">
+            <span>{{ samples[0] ? formatTime(samples[0].ts) : '' }}</span>
+            <span>{{ samples[samples.length - 1] ? formatTime(samples[samples.length - 1].ts) : '' }}</span>
           </div>
-          <t-empty v-if="pluginGroups.length === 0" title="暂无插件数据（确认 sysinfo-collector / os-monitor 插件已启用）" />
-          <t-table v-else row-key="id" size="small" :data="pluginRows" :columns="pluginDataColumns" />
-        </t-tab-panel>
+        </div>
+        <t-table row-key="row_key" size="small" :data="latestRows" :columns="latestColumns" />
+      </t-tab-panel>
 
-        <t-tab-panel value="plugins" label="插件">
-          <div class="manage-toolbar">
-            <span class="detail-muted">启用/禁用/运行通过运维任务下发，agent 需开启 enable_ops 与 allow_plugin_management。</span>
-          </div>
-          <t-table row-key="id" size="small" :data="plugins" :columns="pluginColumns">
-            <template #status="{ row }">
-              <t-tag :theme="pluginStatusTheme(row.status)" variant="light">{{ pluginStatusLabel(row.status) }}</t-tag>
-            </template>
-            <template #enabled="{ row }">{{ row.enabled ? '启用' : '禁用' }}</template>
-            <template #last_run="{ row }">{{ formatTime(row.last_run_at) }}</template>
-            <template #action="{ row }">
-              <t-space size="small">
-                <t-button variant="text" size="small" @click="pluginAct(row, 'run')">运行</t-button>
-                <t-button v-if="row.running" variant="text" size="small" @click="pluginAct(row, 'stop')">停止</t-button>
-                <t-button v-if="row.enabled" variant="text" size="small" theme="warning"
-                  @click="pluginAct(row, 'disable')">禁用</t-button>
-                <t-button v-else variant="text" size="small" theme="success"
-                  @click="pluginAct(row, 'enable')">启用</t-button>
-              </t-space>
-            </template>
-          </t-table>
-        </t-tab-panel>
-
-        <t-tab-panel value="metrics" label="监控">
-          <div class="manage-toolbar">
-            <t-select v-model="metric" style="width: 220px" placeholder="选择指标" @change="loadMetricSamples">
-              <t-option v-for="name in metricNames" :key="name" :value="name" :label="name" />
-            </t-select>
-            <t-select v-model="range" style="width: 140px" @change="loadMetricSamples">
-              <t-option value="15m" label="最近 15 分钟" />
-              <t-option value="1h" label="最近 1 小时" />
-              <t-option value="6h" label="最近 6 小时" />
-              <t-option value="24h" label="最近 24 小时" />
-            </t-select>
-            <t-button variant="outline" @click="loadMetrics">刷新</t-button>
-          </div>
-          <div class="manage-chart">
-            <svg :viewBox="`0 0 ${chartWidth} ${chartHeight}`" preserveAspectRatio="none">
-              <polyline :points="points" fill="none" stroke="#0052d9" stroke-width="2" />
-            </svg>
-            <div class="manage-chart-axis">
-              <span>{{ samples[0] ? formatTime(samples[0].ts) : '' }}</span>
-              <span>{{ samples[samples.length - 1] ? formatTime(samples[samples.length - 1].ts) : '' }}</span>
-            </div>
-          </div>
-          <t-table row-key="row_key" size="small" :data="latestRows" :columns="latestColumns" />
-        </t-tab-panel>
-
-        <t-tab-panel value="operations" label="运维任务">
-          <t-table row-key="id" size="small" :data="opsTasks" :columns="opsColumns">
-            <template #status="{ row }">
-              <t-tag :theme="opsStatusTheme(row.status)" variant="light">{{ row.status }}</t-tag>
-            </template>
-          </t-table>
-        </t-tab-panel>
-
-        <t-tab-panel value="commands" label="命令记录">
+      <t-tab-panel value="5" label="命令助手">
+        <CardInfo card-title="执行记录">
           <t-table row-key="id" size="small" :data="commandActions" :columns="commandColumns">
             <template #status="{ row }">
-              <t-tag :theme="opsStatusTheme(row.status)" variant="light">{{ row.status }}</t-tag>
+              <t-tag :theme="opsStatusTheme(row.status)" light>{{ row.status }}</t-tag>
             </template>
           </t-table>
-        </t-tab-panel>
-      </t-tabs>
-    </t-card>
+        </CardInfo>
+        <CardInfo card-title="运维任务">
+          <t-table row-key="id" size="small" :data="opsTasks" :columns="opsColumns">
+            <template #status="{ row }">
+              <t-tag :theme="opsStatusTheme(row.status)" light>{{ row.status }}</t-tag>
+            </template>
+          </t-table>
+        </CardInfo>
+      </t-tab-panel>
+    </t-tabs>
   </div>
 
-  <t-card v-else :bordered="false">
+  <div v-else class="page-container">
     <t-loading :loading="loading" size="small" />
-    <t-empty v-if="!loading" title="实例不存在或无权限" />
-  </t-card>
+    <t-empty v-if="!loading" title="主机不存在或无权限" />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   commandApi,
   instanceApi,
@@ -209,13 +213,17 @@ import {
   type PluginGroup,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { TERMS, agentStatusOf } from '@/manage/terms';
+import StatusText from '@/manage/components/StatusText.vue';
+import CardInfo from '@/manage/components/CardInfo.vue';
 
 const route = useRoute();
 const router = useRouter();
 const agentId = Number(route.params.id || 0);
 const agent = ref<Agent | null>(null);
 const clusters = ref<Cluster[]>([]);
-const tab = ref('overview');
+// tab 与原 /ipDetail?tab= 口径一致：0=主机信息 1=整机监控 5=命令助手
+const tabValue = ref(['1', '4'].includes(String(route.query.tab)) ? '1' : String(route.query.tab) === '5' ? '5' : '0');
 const loading = ref(false);
 const saving = ref(false);
 const inventory = ref<InventoryView | null>(null);
@@ -248,28 +256,32 @@ const ipColumns = [
 const chartWidth = 900;
 const chartHeight = 220;
 
+function onTabChange(value: string | number) {
+  router.replace({ path: route.path, query: { ...route.query, tab: String(value) } });
+}
+
 const assetForm = reactive({
   hostname: '', ip: '', asset_id: '', sn: '', os_name: '', os_kernel: '',
   maintainer: '', maintainer_bak: '', business_level1: '', department: '', cluster_id: 0,
 });
 
 const packageColumns = [
-  { colKey: 'name', title: '包名', width: 220 },
-  { colKey: 'version', title: '版本', width: 150 },
+  { colKey: 'name', title: '包名', width: 260 },
+  { colKey: 'version', title: '版本', width: 160 },
   { colKey: 'release', title: 'Release', width: 130 },
   { colKey: 'arch', title: '架构', width: 100 },
-  { colKey: 'source', title: '来源', width: 80 },
+  { colKey: 'summary', title: '摘要', ellipsis: true },
 ];
 const patchColumns = [
   { colKey: 'name', title: '模块', width: 220 },
   { colKey: 'status', title: '状态', width: 90 },
   { colKey: 'size', title: '大小', width: 100 },
-  { colKey: 'load_count', title: '加载次数', width: 90 },
-  { colKey: 'dependencies', title: '依赖', ellipsis: true },
-  { colKey: 'offset', title: '偏移', width: 120 },
+  { colKey: 'load_count', title: '使用数', width: 90 },
+  { colKey: 'dependencies', title: '下游模块', ellipsis: true },
+  { colKey: 'offset', title: '偏移地址', width: 120 },
 ];
 const argColumns = [
-  { colKey: 'name', title: '参数', width: 220 },
+  { colKey: 'name', title: '参数名', width: 280 },
   { colKey: 'value', title: '值', ellipsis: true },
 ];
 const pluginColumns = [
@@ -304,6 +316,10 @@ const commandColumns = [
 
 const clusterName = computed(() =>
   clusters.value.find((item) => item.id === agent.value?.cluster_id)?.name || '-');
+const deviceTypeText = computed(() => {
+  const map: Record<string, string> = { physical: '物理机', virtual: '虚拟机', container: '容器' };
+  return map[agent.value?.server_sub_type || ''] || agent.value?.server_sub_type || '-';
+});
 const latestRows = computed(() =>
   latest.value.map((row, index) => ({
     row_key: `${row.metric}-${index}`,
@@ -372,13 +388,13 @@ function pluginStatusLabel(status: string) {
   }
 }
 function opsStatusTheme(status: string) {
-  if (status === 'success' || status === 'online') return 'success';
+  if (status === 'success' || status === 'online' || status === 'completed') return 'success';
   if (status === 'failed' || status === 'timeout') return 'danger';
   if (status === 'running') return 'primary';
   return 'default';
 }
 function back() {
-  router.push('/manage/instances');
+  router.push({ path: '/manage/instances', query: route.query.project_id ? { project_id: route.query.project_id } : {} });
 }
 
 async function loadAgent() {
@@ -535,7 +551,7 @@ async function reloadAll() {
     await loadAgent();
     await Promise.all([loadInventory(), loadMetrics(), loadOps(), loadCommands(), loadPluginGroups(), loadIPs()]);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载实例失败');
+    MessagePlugin.error(error?.message || '加载主机详情失败');
   } finally {
     loading.value = false;
   }
@@ -584,23 +600,105 @@ async function pluginAct(row: InventoryPlugin, action: string) {
   }
 }
 
+watch(tabValue, (value) => {
+  if (String(value) === '1' && samples.value.length === 0) loadMetrics().catch(() => {});
+});
+
 onMounted(async () => {
   if (!agentId) return;
   await reloadAll();
 });
 </script>
 
-<style scoped>
-.detail-title {
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.detail-header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  padding: 4px 0 12px;
+
+  &__left {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
 }
+
+.detail-ip {
+  padding: 2px 12px;
+  color: #003cab;
+  font-size: 15px;
+  font-weight: 600;
+  background: #e0ebff;
+  border-radius: 3px;
+}
+
 .detail-host {
+  font-size: 16px;
   font-weight: 600;
 }
+
+.detail-body {
+  display: flex;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.detail-scroll {
+  flex: 1;
+  min-width: 0;
+  height: calc(100vh - 280px);
+  overflow-y: auto;
+}
+
+.detail-anchor {
+  flex-shrink: 0;
+  width: 130px;
+
+  :deep(.t-anchor__item) {
+    font-size: 13px;
+  }
+}
+
+.detail-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
 .detail-muted {
-  color: #8a8a8a;
+  color: var(--td-text-color-placeholder);
   font-size: 12px;
+}
+
+.detail-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0 16px;
+  margin-bottom: 8px;
+}
+
+.detail-chart {
+  margin-bottom: 12px;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+
+  svg {
+    display: block;
+    width: 100%;
+    height: 220px;
+  }
+
+  &-axis {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 12px;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+  }
 }
 </style>

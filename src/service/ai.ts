@@ -1,6 +1,9 @@
-
-import { fetchApi } from '@/utils/http';
-import { getUserStore } from '@/store/modules/user';
+/**
+ * ai-service v2 AI 客户端：路径保持相对（/api/v2/ai），dev 经 vite 代理转发
+ * 到 ai-service（VITE_AI_TARGET，缺省 127.0.0.1:8000）；鉴权统一用 manage-service
+ * 登录签发的 JWT（Authorization: Bearer），ai-service 以同密钥 HS256 校验。
+ */
+import { manageSession } from '@/manage/api';
 
 /** v2 ai 接口前缀 */
 export const AI_V2_PREFIX = '/api/v2/ai';
@@ -8,22 +11,47 @@ export const AI_V2_PREFIX = '/api/v2/ai';
 /** 流式对话 URL：Chat.vue 用原生 fetch 直读 ReadableStream */
 export const AI_CHAT_STREAM_URL = `${AI_V2_PREFIX}/chat`;
 
-function call<T = unknown>(opts: {
+// 历史 envelope 兼容：ai-service 响应统一 {code, message, data}，成功拆包取 data。
+export function normalizeApiBody<T = unknown>(body: unknown): T {
+  if (body !== null && typeof body === 'object') {
+    const b = body as Record<string, unknown>;
+    if (typeof b.code === 'number' && b.code === 0 && 'data' in b && b.data !== undefined) {
+      return b.data as T;
+    }
+  }
+  return body as T;
+}
+
+function buildQuery(params: Record<string, unknown>): string {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value));
+    }
+  });
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
+async function call<T = unknown>(opts: {
   url: string;
   method: 'get' | 'post' | 'delete';
   params?: Record<string, unknown>;
-  showError?: boolean;
-  other?: { showLoading?: boolean; isBlob?: boolean };
-  headers?: Record<string, unknown>;
-  timeout?: number;
 }): Promise<T> {
-  const merged = {
-    showError: false,
-    ...opts,
-    params: opts.params ?? {},
-    other: { showLoading: false, isBlob: false, ...(opts.other ?? {}) },
-  };
-  return fetchApi(merged as unknown as Parameters<typeof fetchApi>[0]) as unknown as Promise<T>;
+  const token = manageSession.token();
+  const response = await fetch(`${opts.url}${buildQuery(opts.params ?? {})}`, {
+    method: opts.method.toUpperCase(),
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = (body as { message?: string })?.message || `请求失败（${response.status}）`;
+    throw new Error(message);
+  }
+  return normalizeApiBody<T>(body);
 }
 
 const aiApi = {
@@ -100,28 +128,18 @@ const aiApi = {
 
 /**
  * SSE 流式对话需要原生 fetch 直读 ReadableStream，无法走 axios。
- * 把主项目鉴权 header（动态字段名 + token）拼一份，供 Chat.vue 直接拼 fetch 请求。
+ * 这里把 manage-service 登录 JWT 以 Authorization: Bearer 提供给 Chat.vue 拼 fetch 请求。
  */
 export function buildAiAuthHeaders(): Record<string, string> {
   try {
-    const { token, requestHeader } = getUserStore();
-    if (token && requestHeader) {
-      return { [requestHeader]: token };
+    const token = manageSession.token();
+    if (token) {
+      return { Authorization: `Bearer ${token}` };
     }
   } catch {
+    // manageSession 读取失败时按未登录处理，交由后端 401 兜底。
   }
   return {};
-}
-
-// 历史 envelope 兼容
-export function normalizeApiBody<T = unknown>(body: unknown): T {
-  if (body !== null && typeof body === 'object') {
-    const b = body as Record<string, unknown>;
-    if (typeof b.code === 'number' && b.code === 0 && 'data' in b && b.data !== undefined) {
-      return b.data as T;
-    }
-  }
-  return body as T;
 }
 
 export default aiApi;

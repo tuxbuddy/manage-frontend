@@ -1,7 +1,12 @@
 import { Color } from 'tvision-color';
-import * as echarts from 'echarts/core';
 import trim from 'lodash/trim';
 import { TColorToken } from '@/config/color';
+
+/** 与图表实例解耦的最小结构类型：echarts 依赖已随死页面移除，仅保留此工具函数。 */
+interface ChartLike {
+  getOption(): { color?: string[] };
+  setOption(option: unknown, notMerge?: boolean): void;
+}
 
 /**
  * 依据主题类型获取颜色
@@ -35,7 +40,7 @@ export function getChartListColor(): Array<string> {
  * @param {Array<string>} chartsList
  * @param {string} theme
  */
-export function changeChartsTheme(chartsList: echarts.EChartsType[]): void {
+export function changeChartsTheme(chartsList: ChartLike[]): void {
   if (chartsList && chartsList.length) {
     const chartChangeColor = getChartListColor();
 

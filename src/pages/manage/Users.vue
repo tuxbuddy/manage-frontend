@@ -1,16 +1,21 @@
 <template>
-  <t-card :bordered="false" title="用户">
-    <template #actions>
-      <t-button v-if="isSuperAdmin" theme="primary" @click="openCreate">新建用户</t-button>
-    </template>
+  <div class="page-container">
+    <div class="users-header">
+      <span class="users-header__title">用户管理</span>
+      <t-button v-if="isSuperAdmin" theme="primary" @click="openCreate">
+        <template #icon><t-icon name="add" /></template>
+        新建用户
+      </t-button>
+    </div>
 
     <t-alert v-if="!isSuperAdmin" theme="warning" title="仅超级管理员可以查看和创建用户" />
 
     <template v-else>
-      <div class="manage-toolbar">
-        <t-input v-model="keyword" placeholder="用户名 / 显示名" clearable style="width: 240px" @enter="reload" />
-        <t-button variant="outline" @click="reload">查询</t-button>
-      </div>
+      <SearchBox :show-query="false">
+        <t-form-item label="关键字">
+          <t-input v-model="keyword" placeholder="用户名 / 显示名" clearable style="width: 240px" @enter="reload" @clear="reload" />
+        </t-form-item>
+      </SearchBox>
 
       <t-loading :loading="loading">
         <t-empty v-if="!loading && rows.length === 0" title="暂无用户" />
@@ -24,21 +29,26 @@
             <t-tag :theme="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</t-tag>
           </template>
           <template #action="{ row }">
-            <t-space size="small">
-              <t-button variant="text" size="small" @click="openEdit(row)">编辑</t-button>
-              <t-button variant="text" size="small" @click="openReset(row)">重置密码</t-button>
-              <t-button variant="text" size="small" @click="openPermissions(row)">权限</t-button>
-              <t-button variant="text" size="small" theme="danger" @click="removeUser(row)">删除</t-button>
+            <t-space size="8px" separator="|">
+              <t-link theme="primary" @click="openEdit(row)">编辑</t-link>
+              <t-link theme="primary" @click="openReset(row)">重置密码</t-link>
+              <t-link theme="primary" @click="openPermissions(row)">权限</t-link>
+              <t-link theme="danger" @click="removeUser(row)">删除</t-link>
             </t-space>
           </template>
         </t-table>
       </t-loading>
 
-      <div v-if="total > 0" class="manage-pager">
-        <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
-      </div>
+      <t-pagination
+        v-if="total > 0"
+        v-model="page"
+        v-model:page-size="pageSize"
+        :total="total"
+        style="margin-top: 12px; justify-content: flex-end"
+        @change="load"
+      />
     </template>
-  </t-card>
+  </div>
 
   <t-dialog v-model:visible="createVisible" header="新建用户" :footer="false" width="460px">
     <t-form ref="formRef" :data="form" :rules="rules" label-align="top" @submit="submit">
@@ -103,9 +113,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession, userPermissionApi, type ManageUser, type UserPermission } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import SearchBox from '@/manage/components/SearchBox.vue';
 
 const isSuperAdmin = computed(() => manageSession.user()?.is_super_admin === true);
 const loading = ref(false);
@@ -301,16 +313,20 @@ onMounted(load);
 </script>
 
 <style lang="less" scoped>
-.manage-toolbar {
+@import '@/manage/style/page';
+
+.users-header {
   display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 14px;
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+  }
 }
-.manage-pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
-}
+
 .manage-dialog-actions {
   display: flex;
   justify-content: flex-end;

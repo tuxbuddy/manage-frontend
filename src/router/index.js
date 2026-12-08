@@ -4,12 +4,25 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 // 旧控制面页面已全部下线；保留空数组兼容权限 store 的调用方。
 export const asyncRouterList = [];
 
-// 旧仓库子页面统一收敛到仓库运维页，并保留 project_id/repository_id。
-function toRepoOps(to) {
-  const query = {};
-  if (to.query.project_id) query.project_id = to.query.project_id;
-  if (to.query.repository_id) query.repository_id = to.query.repository_id;
-  return { path: '/manage/repository-ops', query };
+// 旧仓库子页面按语义分流到新仓库域各页，保留 project_id/repository_id 等上下文。
+function toRepo(queryKeys, path) {
+  return (to) => {
+    const query = {};
+    queryKeys.forEach((key) => {
+      if (to.query[key]) query[key] = to.query[key];
+    });
+    return { path, query };
+  };
+}
+
+function toRepoDetail(to) {
+  const repositoryId = to.query.repository_id;
+  if (repositoryId) {
+    const query = {};
+    if (to.query.project_id) query.project_id = to.query.project_id;
+    return { path: `/manage/repositories/${repositoryId}`, query };
+  }
+  return { path: '/manage/repositories', query: to.query.project_id ? { project_id: to.query.project_id } : {} };
 }
 
 // 存放固定的路由
@@ -33,43 +46,43 @@ const defaultRouterList = [
       {
         path: 'dashboard',
         name: 'ManageDashboard',
-        meta: { title: '总览' },
+        meta: { title: '部门总览' },
         component: () => import('@/pages/manage/Dashboard.vue'),
       },
       {
         path: 'instances',
         name: 'ManageInstances',
-        meta: { title: '实例' },
+        meta: { title: '主机' },
         component: () => import('@/pages/manage/Instances.vue'),
       },
       {
         path: 'clusters',
         name: 'ManageClusters',
-        meta: { title: '集群' },
+        meta: { title: '环境' },
         component: () => import('@/pages/manage/Clusters.vue'),
       },
       {
         path: 'instances/by-ip/:ip',
         name: 'ManageInstanceByIP',
-        meta: { title: '实例详情' },
+        meta: { title: '主机详情' },
         component: () => import('@/pages/manage/IpDetail.vue'),
       },
       {
         path: 'instances/:id',
         name: 'ManageInstanceDetail',
-        meta: { title: '实例详情' },
+        meta: { title: '主机详情' },
         component: () => import('@/pages/manage/InstanceDetail.vue'),
       },
       {
         path: 'plugins',
         name: 'ManagePlugins',
-        meta: { title: '插件' },
+        meta: { title: '插件管理' },
         component: () => import('@/pages/manage/Plugins.vue'),
       },
       {
         path: 'monitoring',
         name: 'ManageMonitoring',
-        meta: { title: '监控' },
+        meta: { title: '整机监控' },
         component: () => import('@/pages/manage/Monitoring.vue'),
       },
       {
@@ -81,13 +94,13 @@ const defaultRouterList = [
       {
         path: 'artifacts',
         name: 'ManageArtifacts',
-        meta: { title: '物料' },
+        meta: { title: '物料管理' },
         component: () => import('@/pages/manage/Artifacts.vue'),
       },
       {
         path: 'organization',
         name: 'ManageOrganization',
-        meta: { title: '组织' },
+        meta: { title: '组织架构' },
         component: () => import('@/pages/manage/Organization.vue'),
       },
       {
@@ -99,7 +112,7 @@ const defaultRouterList = [
       {
         path: 'projects',
         name: 'ManageProjects',
-        meta: { title: '项目' },
+        meta: { title: '部门信息' },
         component: () => import('@/pages/manage/Projects.vue'),
       },
       {
@@ -111,14 +124,38 @@ const defaultRouterList = [
       {
         path: 'agents',
         name: 'ManageAgents',
-        meta: { title: '节点' },
+        meta: { title: '节点准入' },
         component: () => import('@/pages/manage/Agents.vue'),
       },
       {
         path: 'repositories',
         name: 'ManageRepositories',
-        meta: { title: '仓库' },
+        meta: { title: '仓库管理' },
         component: () => import('@/pages/manage/Repositories.vue'),
+      },
+      {
+        path: 'repositories/:id',
+        name: 'ManageRepositoryDetail',
+        meta: { title: '仓库详情' },
+        component: () => import('@/pages/manage/RepositoryDetail.vue'),
+      },
+      {
+        path: 'repository-tasks',
+        name: 'ManageRepositoryTasks',
+        meta: { title: '任务总览' },
+        component: () => import('@/pages/manage/RepositoryTasks.vue'),
+      },
+      {
+        path: 'repository-nodes',
+        name: 'ManageRepositoryNodes',
+        meta: { title: '仓库节点' },
+        component: () => import('@/pages/manage/RepositoryNodes.vue'),
+      },
+      {
+        path: 'repository-sources',
+        name: 'ManageRepositorySources',
+        meta: { title: '上游源' },
+        component: () => import('@/pages/manage/RepositorySources.vue'),
       },
       {
         path: 'repository-ops',
@@ -129,8 +166,8 @@ const defaultRouterList = [
       {
         path: 'ai',
         name: 'ManageAI',
-        meta: { title: 'AI' },
-        component: () => import('@/pages/manage/AI.vue'),
+        meta: { title: 'AI 智能助手', noBreadcrumb: true },
+        component: () => import('@/pages/manage/Ai.vue'),
       },
       {
         path: 'commands',
@@ -141,7 +178,7 @@ const defaultRouterList = [
       {
         path: 'users',
         name: 'ManageUsers',
-        meta: { title: '用户' },
+        meta: { title: '用户管理' },
         component: () => import('@/pages/manage/Users.vue'),
       },
     ],
@@ -158,9 +195,10 @@ const defaultRouterList = [
   { path: '/instance/instanceDetail/:pathMatch(.*)*', redirect: '/manage/instances' },
   { path: '/monitor', redirect: '/manage/monitoring' },
   { path: '/monitor/commandHelper/log', redirect: '/manage/commands' },
-  { path: '/repository', redirect: toRepoOps },
-  { path: '/repository/detail', redirect: toRepoOps },
+  { path: '/repository', redirect: toRepo(['project_id'], '/manage/repositories') },
+  { path: '/repository/detail', redirect: toRepoDetail },
   { path: '/ai/chat', redirect: '/manage/ai' },
+  { path: '/manage/ai', redirect: '/manage/ai' },
   { path: '/permission/reset-password', redirect: '/manage/users' },
   {
     path: '/setting/project',
@@ -182,10 +220,10 @@ const defaultRouterList = [
   { path: '/instance/instance', redirect: '/manage/instances' },
   { path: '/instance/cluster', redirect: '/manage/clusters' },
   { path: '/monitor/commandHelper', redirect: '/manage/commands' },
-  { path: '/repository/list', redirect: toRepoOps },
-  { path: '/repository/tasks', redirect: toRepoOps },
-  { path: '/repository/nodes', redirect: toRepoOps },
-  { path: '/repository/sources', redirect: toRepoOps },
+  { path: '/repository/list', redirect: toRepo(['project_id'], '/manage/repositories') },
+  { path: '/repository/tasks', redirect: toRepo(['project_id', 'repository_id', 'storage_node_id', 'status'], '/manage/repository-tasks') },
+  { path: '/repository/nodes', redirect: toRepo(['project_id'], '/manage/repository-nodes') },
+  { path: '/repository/sources', redirect: toRepo(['project_id'], '/manage/repository-sources') },
   { path: '/permission/operation-log', redirect: '/manage/audit' },
   { path: '/permission', redirect: '/manage/audit' },
   { path: '/osportrait/overview', redirect: '/manage/monitoring' },

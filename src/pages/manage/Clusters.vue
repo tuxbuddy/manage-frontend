@@ -1,204 +1,290 @@
 <template>
-  <t-card :bordered="false" title="集群管理">
-    <template #actions>
-      <t-select v-model="projectId" style="width: 220px" placeholder="选择项目" @change="reload">
-        <t-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
-      </t-select>
-      <t-button variant="outline" :loading="loading" @click="reload">刷新</t-button>
+  <!-- 环境列表：复刻原版 instance/cluster（tool-box 创建环境 + 筛选 + 环境表 +
+       删除需输入环境名确认 + 修改名称 + 映射导入 + 内核分布）。 -->
+  <div class="page-container">
+    <ToolBox :create-text="`创建${TERMS.CLUSTER}`" @create="openCreate">
+      <template #left>
+        <t-button variant="outline" @click="reload">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+      </template>
+      <template #right />
+    </ToolBox>
+
+    <SearchBox :show-query="false">
+      <t-form-item :label="`${TERMS.CLUSTER}名称`">
+        <t-input v-model="keyword" clearable placeholder="按名称过滤" @enter="reload" @clear="reload" />
+      </t-form-item>
+    </SearchBox>
+
+    <div class="cluster-stats">
+      <div class="cluster-stat">
+        <div class="cluster-stat__label">{{ TERMS.CLUSTER }}数</div>
+        <div class="cluster-stat__num">{{ rows.length }}</div>
+      </div>
+      <div class="cluster-stat">
+        <div class="cluster-stat__label">{{ TERMS.INSTANCE }}总数</div>
+        <div class="cluster-stat__num">{{ totalAgents }}</div>
+      </div>
+      <div class="cluster-stat">
+        <div class="cluster-stat__label">未归属{{ TERMS.CLUSTER }}</div>
+        <div class="cluster-stat__num">{{ unassigned }}</div>
+      </div>
+    </div>
+
+    <t-table row-key="id" hover stripe :data="filteredRows" :columns="columns" :loading="loading" :empty="`暂无${TERMS.CLUSTER}`">
+      <template #name="{ row }">
+        <t-link theme="primary" @click="openInstances(row)">{{ row.name }}</t-link>
+      </template>
+      <template #created_at="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
+      <template #action="{ row }">
+        <t-space size="8px" separator="|">
+          <t-link theme="primary" @click="openInstances(row)">{{ TERMS.INSTANCE }}</t-link>
+          <t-link theme="primary" @click="openRename(row)">修改名称</t-link>
+          <t-link theme="primary" @click="openMapping(row)">映射导入</t-link>
+          <t-link theme="danger" @click="openDelete(row)">删除</t-link>
+        </t-space>
+      </template>
+    </t-table>
+
+    <template v-if="kernels.length">
+      <CardInfo card-title="内核分布">
+        <t-table row-key="kernel" size="small" :data="kernels" :columns="kernelColumns" />
+      </CardInfo>
     </template>
 
-    <div class="manage-toolbar">
-      <t-input v-model="clusterName" placeholder="新集群名称" style="width: 220px" />
-      <t-input v-model="clusterDesc" placeholder="描述（可选）" style="width: 260px" />
-      <t-button theme="primary" :disabled="!projectId || !clusterName.trim()" @click="createCluster">新建集群</t-button>
-      <t-input v-model="keyword" placeholder="搜索集群名称" clearable style="width: 220px" @enter="reload" />
-    </div>
-
-    <div class="manage-stat-row">
-      <div class="manage-stat"><span>集群数</span><b>{{ rows.length }}</b></div>
-      <div class="manage-stat"><span>实例总数</span><b>{{ totalAgents }}</b></div>
-      <div class="manage-stat"><span>未归属集群</span><b>{{ unassigned }}</b></div>
-    </div>
-
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="暂无集群" />
-      <t-table v-else row-key="id" hover stripe size="small" :data="filteredRows" :columns="columns">
-        <template #name="{ row }">
-          <t-link theme="primary" @click="openInstances(row)">{{ row.name }}</t-link>
-        </template>
-        <template #created_at="{ row }">{{ formatTime(row.created_at) }}</template>
-        <template #action="{ row }">
-          <t-space size="small">
-            <t-button variant="text" size="small" @click="openInstances(row)">实例</t-button>
-            <t-button variant="text" size="small" @click="rename(row)">修改名称</t-button>
-            <t-button variant="text" size="small" @click="openMapping(row)">映射导入</t-button>
-            <t-button variant="text" size="small" theme="danger" @click="remove(row)">删除</t-button>
+    <!-- 创建环境 -->
+    <t-dialog v-model:visible="createVisible" :header="`创建${TERMS.CLUSTER}`" :footer="false" width="520px" :close-on-overlay-click="false">
+      <t-form label-align="top" @submit="submitCreate">
+        <t-form-item :label="`${TERMS.CLUSTER}名称`" help="必填">
+          <t-input v-model="createName" placeholder="请输入名称" />
+        </t-form-item>
+        <t-form-item label="描述">
+          <t-textarea v-model="createDesc" :autosize="{ minRows: 2 }" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="createVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="createSaving">确认</t-button>
           </t-space>
-        </template>
-      </t-table>
-    </t-loading>
-
-    <t-divider>集群内核分布</t-divider>
-    <t-table row-key="kernel" size="small" :data="kernels" :columns="kernelColumns" />
-
-    <t-dialog v-model:visible="mappingVisible" :header="`集群映射导入 · ${mappingCluster?.name || ''}`"
-      :footer="false" width="680px">
-      <t-form label-align="top">
-        <t-form-item label="实例列表（每行：IP 或 UUID，可选第三列固资）">
-          <t-textarea v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }"
-            placeholder="10.0.0.1,aa:bb:cc:dd:ee:01,ASSET-001&#10;10.0.0.2" />
-        </t-form-item>
-        <t-button theme="primary" :loading="mappingSaving" @click="submitMapping">导入</t-button>
-      </t-form>
-    </t-dialog>
-
-    <t-dialog v-model:visible="renameVisible" header="修改集群名称" :footer="false" width="420px">
-      <t-form label-align="top" @submit="submitRename">
-        <t-form-item label="集群名称">
-          <t-input v-model="renameName" placeholder="请输入集群名称" />
-        </t-form-item>
-        <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="renameVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="renameSaving">保存</t-button>
         </div>
       </t-form>
     </t-dialog>
-  </t-card>
+
+    <!-- 修改名称 -->
+    <t-dialog v-model:visible="renameVisible" :header="`修改${TERMS.CLUSTER}名称`" :footer="false" width="420px" :close-on-overlay-click="false">
+      <t-form label-align="top" @submit="submitRename">
+        <t-form-item :label="`${TERMS.CLUSTER}名称`" help="环境名称不能为空">
+          <t-input v-model="renameName" placeholder="请输入名称" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="renameVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="renameSaving">保存</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <!-- 删除：输入环境名确认（复刻原版强确认） -->
+    <t-dialog v-model:visible="deleteVisible" :header="`删除${TERMS.CLUSTER}`" :footer="false" width="480px" :close-on-overlay-click="false">
+      <t-alert theme="warning">
+        这将永久删除您的环境，包括环境下面的机器，所有关联环境或环境下面的机器的功能将受到影响，确定要继续吗？
+      </t-alert>
+      <t-form label-align="top" @submit="submitDelete">
+        <t-form-item label="请确认你要删除的环境名">
+          <t-input v-model="deleteName" :placeholder="deleteRow?.name" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="deleteVisible = false">取消</t-button>
+            <t-button theme="danger" type="submit" :disabled="deleteName !== (deleteRow?.name || '')" :loading="deleteSaving">
+              删除
+            </t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <!-- 映射导入 -->
+    <t-dialog v-model:visible="mappingVisible" :header="`关联主机 · ${mappingCluster?.name || ''}`" :footer="false" width="680px" :close-on-overlay-click="false">
+      <t-form label-align="top">
+        <t-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
+          <t-textarea v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="mappingVisible = false">取消</t-button>
+            <t-button theme="primary" :loading="mappingSaving" @click="submitMapping">导入</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
+import { useRouter } from 'vue-router';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
-  instanceApi, instanceStatsApi, manageApi,
-  type Cluster, type KernelStat, type Project, type ProjectOverview,
+  instanceApi,
+  instanceStatsApi,
+  type Cluster,
+  type KernelStat,
+  type ProjectOverview,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { TERMS } from '@/manage/terms';
+import { useProjectScope } from '@/manage/projectScope';
+import ToolBox from '@/manage/components/ToolBox.vue';
+import SearchBox from '@/manage/components/SearchBox.vue';
+import CardInfo from '@/manage/components/CardInfo.vue';
 
 const router = useRouter();
-const route = useRoute();
-const projects = ref<Project[]>([]);
-const projectId = ref(0);
+const { projectId, bindScope } = useProjectScope();
+
 const rows = ref<Cluster[]>([]);
-const kernels = ref<KernelStat[]>([]);
 const overview = ref<ProjectOverview | null>(null);
-const loading = ref(false);
-const clusterName = ref('');
-const clusterDesc = ref('');
+const kernels = ref<KernelStat[]>([]);
 const keyword = ref('');
-const mappingVisible = ref(false);
-const mappingSaving = ref(false);
-const mappingCluster = ref<Cluster | null>(null);
-const mappingText = ref('');
-const renameVisible = ref(false);
-const renameSaving = ref(false);
-const renameTarget = ref<Cluster | null>(null);
-const renameName = ref('');
+const loading = ref(false);
 
 const columns = [
-  { colKey: 'id', title: 'ID', width: 70 },
-  { colKey: 'name', title: '集群名称', width: 200 },
+  { colKey: 'name', title: TERMS.CLUSTER, width: 240 },
+  { colKey: 'agent_count', title: `${TERMS.INSTANCE}数量`, width: 140 },
   { colKey: 'description', title: '描述', ellipsis: true },
-  { colKey: 'agent_count', title: '实例数', width: 100 },
-  { colKey: 'created_at', title: '创建时间', width: 180 },
-  { colKey: 'action', title: '操作', width: 320 },
+  { colKey: 'created_at', title: '创建时间', width: 200 },
+  { colKey: 'action', title: '操作', width: 240, fixed: 'right' },
 ];
+
 const kernelColumns = [
-  { colKey: 'kernel', title: '内核', width: 240 },
-  { colKey: 'count', title: '实例数', width: 100 },
+  { colKey: 'cluster', title: TERMS.CLUSTER, width: 200 },
+  { colKey: 'kernel', title: '内核版本', ellipsis: true },
+  { colKey: 'count', title: `${TERMS.INSTANCE}数`, width: 120 },
 ];
 
 const filteredRows = computed(() => {
-  const search = keyword.value.trim().toLowerCase();
-  if (!search) return rows.value;
-  return rows.value.filter((item) => item.name.toLowerCase().includes(search));
+  const kw = keyword.value.trim().toLowerCase();
+  if (!kw) return rows.value;
+  return rows.value.filter((item) => item.name.toLowerCase().includes(kw));
 });
-const totalAgents = computed(() => rows.value.reduce((sum, item) => sum + (item.agent_count || 0), 0));
-const unassigned = computed(() =>
-  Math.max(0, (overview.value?.machine_count || 0) - totalAgents.value));
 
-async function loadProjects() {
-  const data = await manageApi.listProjects({ page: 1, page_size: 100 });
-  projects.value = data.list || [];
-  const fromQuery = Number(route.query.project_id || 0);
-  if (fromQuery && projects.value.some((item) => item.id === fromQuery)) {
-    projectId.value = fromQuery;
-  }
-  if (!projectId.value && projects.value.length) projectId.value = projects.value[0].id;
-}
+const totalAgents = computed(() => overview.value?.machine_count ?? 0);
+const unassigned = computed(() => {
+  const assigned = rows.value.reduce((sum, item) => sum + (item.agent_count || 0), 0);
+  return Math.max(0, totalAgents.value - assigned);
+});
+
 async function reload() {
   if (!projectId.value) return;
   loading.value = true;
   try {
-    const [clusterData, kernelData, overviewData] = await Promise.all([
+    const [clusterData, overviewData, kernelData] = await Promise.all([
       instanceApi.listClusters(projectId.value),
-      instanceStatsApi.kernelStats(projectId.value, {}),
       instanceApi.overview(projectId.value),
+      instanceStatsApi.kernelStats(projectId.value, {}),
     ]);
     rows.value = clusterData.list || [];
-    kernels.value = kernelData.list || [];
     overview.value = overviewData;
+    kernels.value = kernelData.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载集群失败');
+    MessagePlugin.error(error?.message || `加载${TERMS.CLUSTER}失败`);
   } finally {
     loading.value = false;
   }
 }
-async function createCluster() {
-  const name = clusterName.value.trim();
-  if (!name) return;
+
+// 创建
+const createVisible = ref(false);
+const createSaving = ref(false);
+const createName = ref('');
+const createDesc = ref('');
+function openCreate() {
+  createName.value = '';
+  createDesc.value = '';
+  createVisible.value = true;
+}
+async function submitCreate() {
+  if (!createName.value.trim()) {
+    MessagePlugin.warning(`${TERMS.CLUSTER}名称不能为空`);
+    return;
+  }
+  createSaving.value = true;
   try {
-    await instanceApi.createCluster(projectId.value, { name, description: clusterDesc.value.trim() });
-    clusterName.value = '';
-    clusterDesc.value = '';
-    MessagePlugin.success('集群已创建');
-    await reload();
+    await instanceApi.createCluster(projectId.value, {
+      name: createName.value.trim(),
+      description: createDesc.value.trim() || undefined,
+    });
+    MessagePlugin.success('创建成功！');
+    createVisible.value = false;
+    reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建集群失败');
+    MessagePlugin.error(error?.message || '创建失败');
+  } finally {
+    createSaving.value = false;
   }
 }
-function openInstances(row: Cluster) {
-  router.push({ path: '/manage/instances', query: { cluster_id: String(row.id), project_id: String(projectId.value) } });
-}
-function rename(row: Cluster) {
-  renameTarget.value = row;
+
+// 重命名
+const renameVisible = ref(false);
+const renameSaving = ref(false);
+const renameRow = ref<Cluster | null>(null);
+const renameName = ref('');
+function openRename(row: Cluster) {
+  renameRow.value = row;
   renameName.value = row.name;
   renameVisible.value = true;
 }
 async function submitRename() {
-  const name = renameName.value.trim();
-  if (!renameTarget.value || !name) return;
+  if (!renameRow.value || !renameName.value.trim()) {
+    MessagePlugin.warning(`${TERMS.CLUSTER}名称不能为空`);
+    return;
+  }
   renameSaving.value = true;
   try {
-    await instanceApi.updateCluster(renameTarget.value.id, { name });
-    MessagePlugin.success('已修改');
+    await instanceApi.updateCluster(renameRow.value.id, { name: renameName.value.trim() });
+    MessagePlugin.success('修改成功！');
     renameVisible.value = false;
-    await reload();
+    reload();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '修改失败');
   } finally {
     renameSaving.value = false;
   }
 }
-function remove(row: Cluster) {
-  const dialog = DialogPlugin.confirm({
-    header: '删除集群',
-    body: `确认删除集群「${row.name}」？仍有实例归属时会被拒绝。`,
-    theme: 'danger',
-    confirmBtn: '删除',
-    onConfirm: async () => {
-      try {
-        await instanceApi.deleteCluster(row.id);
-        MessagePlugin.success('集群已删除');
-        await reload();
-      } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
-      }
-    },
-  });
-  dialog.show();
+
+// 删除（输入名称强确认）
+const deleteVisible = ref(false);
+const deleteSaving = ref(false);
+const deleteRow = ref<Cluster | null>(null);
+const deleteName = ref('');
+function openDelete(row: Cluster) {
+  deleteRow.value = row;
+  deleteName.value = '';
+  deleteVisible.value = true;
 }
+async function submitDelete() {
+  if (!deleteRow.value || deleteName.value !== deleteRow.value.name) return;
+  deleteSaving.value = true;
+  try {
+    await instanceApi.deleteCluster(deleteRow.value.id);
+    MessagePlugin.success('删除成功！');
+    deleteVisible.value = false;
+    reload();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  } finally {
+    deleteSaving.value = false;
+  }
+}
+
+// 映射导入
+const mappingVisible = ref(false);
+const mappingSaving = ref(false);
+const mappingCluster = ref<Cluster | null>(null);
+const mappingText = ref('');
 function openMapping(row: Cluster) {
   mappingCluster.value = row;
   mappingText.value = '';
@@ -207,11 +293,14 @@ function openMapping(row: Cluster) {
 async function submitMapping() {
   if (!mappingCluster.value) return;
   const instances = mappingText.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
-    const [first, second, third] = line.split(',').map((item) => item.trim());
-    return { ip: first, asset_id: second || '', agent_uuid: third || '' };
+    const [first, second] = line.split(',').map((item) => item.trim());
+    if (first.includes(':') || /^[0-9a-f-]{8,}$/i.test(first)) {
+      return { agent_uuid: first, ip: second || '', asset_id: '' };
+    }
+    return { ip: first, asset_id: second || '' };
   });
-  if (!instances.length) {
-    MessagePlugin.warning('请输入实例列表');
+  if (instances.length === 0) {
+    MessagePlugin.warning('请输入主机列表');
     return;
   }
   mappingSaving.value = true;
@@ -219,10 +308,12 @@ async function submitMapping() {
     const result = await instanceApi.importClusterMappings(projectId.value, {
       cluster_id: mappingCluster.value.id, instances,
     });
-    MessagePlugin.success(`已归入集群 ${result.assigned} 个实例`);
-    if (result.failures?.length) MessagePlugin.warning(`失败 ${result.failures.length} 条`);
+    MessagePlugin.success(`已归入环境 ${result.assigned} 个主机`);
+    if (result.failures?.length) {
+      MessagePlugin.warning(`失败 ${result.failures.length} 条：${result.failures[0]}`);
+    }
     mappingVisible.value = false;
-    await reload();
+    reload();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '导入失败');
   } finally {
@@ -230,12 +321,41 @@ async function submitMapping() {
   }
 }
 
+function openInstances(row: Cluster) {
+  router.push({ path: '/manage/instances', query: { project_id: String(projectId.value || ''), cluster_id: String(row.id) } });
+}
+
 onMounted(async () => {
-  try {
-    await loadProjects();
-    await reload();
-  } catch (error: any) {
-    MessagePlugin.error(error?.message || '初始化失败');
-  }
+  await bindScope();
+  reload();
 });
 </script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.cluster-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.cluster-stat {
+  padding: 14px 20px;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+
+  &__label {
+    margin-bottom: 4px;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+
+  &__num {
+    font-size: 26px;
+    font-weight: 600;
+  }
+}
+</style>

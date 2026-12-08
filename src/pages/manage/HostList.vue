@@ -1,0 +1,609 @@
+<template>
+  <!-- 主机列表：复刻原版 instance/instance（统计卡 + tool-box + search-box + 主机表 +
+       关联主机/导入资产/映射导入弹窗 + 导出）。 -->
+  <div class="page-container host-list-page">
+    <!-- 统计卡片行（复刻原版 4 卡 + 状态圆点条） -->
+    <div class="host-stats">
+      <StatCard title="主机总数" :num="overview?.machine_count ?? 0" :tips="coverageTips" clickable @click="clearFilters()">
+        <div class="dot-line">
+          <span><i class="dot" style="background: #0052d9" />初始化 {{ overview?.status_count?.init ?? 0 }}</span>
+          <span><i class="dot" style="background: #008858" />在线 {{ overview?.status_count?.online ?? 0 }}</span>
+          <span><i class="dot" style="background: #f5222d" />离线 {{ overview?.status_count?.offline ?? 0 }}</span>
+        </div>
+      </StatCard>
+      <StatCard title="物理机" :num="overview?.physical_machine_count ?? 0" :tips="physicalTips" clickable @click="filterByType('physical')" />
+      <StatCard title="虚拟机" :num="overview?.virtual_machine_count ?? 0" :tips="virtualTips" clickable @click="filterByType('virtual')" />
+      <StatCard
+        title="Agent 离线主机"
+        :num="overview?.offline_count ?? 0"
+        :tips="offlineTips"
+        :tip-color="tipColor"
+        :alert="(overview?.offline_count ?? 0) > 0"
+        clickable
+        @click="filterByOffline()"
+      />
+    </div>
+
+    <ToolBox tips="将主机 IP 关联到指定环境。本步骤不会自动安装 Agent，仅维护资产归属关系。" @create="openLinkHost">
+      <template #left>
+        <t-button variant="outline" @click="openLinkHost">关联主机</t-button>
+        <t-button variant="outline" @click="openImport">导入资产</t-button>
+        <t-button variant="outline" :disabled="selected.length === 0" @click="openMapping">关联到环境（{{ selected.length }}）</t-button>
+      </template>
+      <template #right>
+        <t-button theme="success" variant="outline" @click="onExport">
+          <template #icon><t-icon name="file-export" /></template>
+          导出
+        </t-button>
+        <t-button theme="danger" variant="outline" :disabled="selected.length === 0" @click="batchRemove">
+          批量删除（{{ selected.length }}）
+        </t-button>
+      </template>
+    </ToolBox>
+
+    <SearchBox show-reset @query="reload" @reset="clearFilters()">
+      <t-form-item label="环境">
+        <t-select v-model="clusterFilter" clearable filterable :options="clusterOptions" style="width: 180px" @change="reload" />
+      </t-form-item>
+      <t-form-item label="固资">
+        <t-input v-model="assetFilter" clearable placeholder="固资编号" @enter="reload" @clear="reload" />
+      </t-form-item>
+      <t-form-item label="Agent 状态">
+        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 150px" @change="reload" />
+      </t-form-item>
+      <t-form-item label="IP / 关键字">
+        <t-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @enter="reload" @clear="reload" />
+      </t-form-item>
+    </SearchBox>
+
+    <t-table
+      row-key="id"
+      hover
+      stripe
+      :data="tableRows"
+      :columns="columns"
+      :loading="loading"
+      :selected-row-keys="selected"
+      :ellipsis="true"
+      @select-change="(keys: number[]) => (selected = keys)"
+    >
+      <template #ip="{ row }">
+        <t-link theme="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</t-link>
+      </template>
+      <template #status="{ row }">
+        <StatusText :status="agentStatusOf(row)" />
+      </template>
+      <template #agent_installed="{ row }">
+        <t-tag :theme="agentInstalledTag(row.agent_installed).theme" light variant="light-outline">
+          {{ agentInstalledTag(row.agent_installed).label }}
+        </t-tag>
+      </template>
+      <template #maintainer="{ row }">{{ row.maintainer || '-' }}</template>
+      <template #last_seen="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
+      <template #action="{ row }">
+        <t-space size="8px" separator="|">
+          <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
+          <t-link theme="danger" @click="removeOne(row)">删除主机</t-link>
+        </t-space>
+      </template>
+    </t-table>
+    <t-pagination
+      v-model="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      :page-size-options="[20, 50, 100]"
+      show-jumper
+      style="margin-top: 12px; justify-content: flex-end"
+      @change="loadInstances"
+    />
+
+    <!-- 关联主机到环境（复刻原版 addForm：目标环境 + 候选多选表） -->
+    <t-dialog
+      v-model:visible="linkVisible"
+      header="关联主机到环境"
+      :footer="false"
+      width="860px"
+      :close-on-overlay-click="false"
+      destroy-on-close
+    >
+      <t-alert theme="info">本操作仅把 主机 IP 关联到指定 环境，不会自动安装 Agent。</t-alert>
+      <t-form label-align="top" @submit="submitLink">
+        <t-form-item label="目标环境" help="环境不能为空">
+          <t-select v-model="linkCluster" filterable placeholder="选择环境">
+            <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="候选主机">
+          <div class="link-filter">
+            <t-input v-model="linkKeyword" clearable placeholder="搜索 IP / 固资 / 发行版" />
+            <span class="link-filter__count">已选 {{ linkSelected.length }}/共 {{ linkCandidates.length }}</span>
+          </div>
+          <t-table
+            row-key="id"
+            :data="linkCandidates"
+            :columns="linkColumns"
+            max-height="320"
+            :selected-row-keys="linkSelected"
+            :ellipsis="true"
+            :empty="'默认环境暂无已上报主机'"
+            @select-change="(keys: number[]) => (linkSelected = keys)"
+          >
+            <template #status="{ row }">
+              <StatusText :status="agentStatusOf(row)" />
+            </template>
+            <template #clusters="{ row }">
+              <t-tag v-for="cid in row.cluster_ids" :key="cid" size="small" variant="outline">
+                {{ clusterNameById(cid) }}
+              </t-tag>
+            </template>
+          </t-table>
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="linkVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="linkSaving">确认</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <!-- 导入资产 -->
+    <t-dialog v-model:visible="importVisible" header="导入资产" :footer="false" width="680px" :close-on-overlay-click="false">
+      <p class="import-tip">单条填写，或粘贴 JSON 数组批量导入；未安装 agent 的资产会在 agent 注册后按 MAC 自动认领。</p>
+      <t-form :data="importForm" label-align="top" @submit="submitImport">
+        <div class="import-grid">
+          <t-form-item label="主机名"><t-input v-model="importForm.hostname" /></t-form-item>
+          <t-form-item label="IP"><t-input v-model="importForm.ip" /></t-form-item>
+          <t-form-item label="MAC"><t-input v-model="importForm.mac" /></t-form-item>
+          <t-form-item label="环境">
+            <t-select v-model="importForm.cluster_id" clearable>
+              <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
+            </t-select>
+          </t-form-item>
+          <t-form-item label="固资"><t-input v-model="importForm.asset_id" /></t-form-item>
+          <t-form-item label="SN"><t-input v-model="importForm.sn" /></t-form-item>
+          <t-form-item label="设备类型">
+            <t-select v-model="importForm.server_sub_type">
+              <t-option value="physical" label="物理机" />
+              <t-option value="virtual" label="虚拟机" />
+            </t-select>
+          </t-form-item>
+          <t-form-item label="负责人"><t-input v-model="importForm.maintainer" /></t-form-item>
+        </div>
+        <t-form-item label="批量 JSON">
+          <t-textarea v-model="importJSON" :autosize="{ minRows: 3, maxRows: 8 }" placeholder='[{"hostname":"node-1","ip":"10.0.0.1","mac":"aa:bb:cc:dd:ee:01"}]' />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="importVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="importing">导入</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <!-- 集群映射导入 -->
+    <t-dialog v-model:visible="mappingVisible" header="关联主机到环境（批量映射）" :footer="false" width="680px" :close-on-overlay-click="false">
+      <t-form label-align="top">
+        <t-form-item label="目标环境">
+          <t-select v-model="mappingCluster" clearable placeholder="选择环境">
+            <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
+          <t-textarea v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="mappingVisible = false">取消</t-button>
+            <t-button theme="primary" :loading="mappingSaving" @click="submitMapping">导入</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import {
+  downloadFile,
+  instanceApi,
+  instanceStatsApi,
+  type Agent,
+  type Cluster,
+  type ProjectOverview,
+} from '@/manage/api';
+import { formatTime } from '@/manage/format';
+import { agentInstalledTag, agentStatusOf, TERMS } from '@/manage/terms';
+import { useProjectScope } from '@/manage/projectScope';
+import StatCard from '@/manage/components/StatCard.vue';
+import ToolBox from '@/manage/components/ToolBox.vue';
+import SearchBox from '@/manage/components/SearchBox.vue';
+import StatusText from '@/manage/components/StatusText.vue';
+
+const route = useRoute();
+const router = useRouter();
+const { projectId, bindScope } = useProjectScope();
+
+const clusters = ref<Cluster[]>([]);
+const overview = ref<ProjectOverview | null>(null);
+const rows = ref<Agent[]>([]);
+const total = ref(0);
+const page = ref(1);
+const pageSize = ref(50);
+const clusterFilter = ref(Number(route.query.cluster_id || 0));
+const assetFilter = ref('');
+const statusFilter = ref('');
+const keyword = ref('');
+const loading = ref(false);
+const selected = ref<number[]>([]);
+
+const statusOptions = [
+  { label: '设备在线', value: 'online' },
+  { label: '设备离线', value: 'offline' },
+  { label: '已封禁', value: 'blocked' },
+];
+const clusterOptions = computed(() => clusters.value.map((item) => ({ value: item.id, label: item.name })));
+
+const columns = [
+  { colKey: 'row-select', type: 'multiple', width: 46 },
+  { colKey: 'ip', title: 'IP', width: 130 },
+  { colKey: 'cluster_name', title: TERMS.CLUSTER, width: 120 },
+  { colKey: 'asset_id', title: '固资', width: 120 },
+  { colKey: 'os_name', title: '发行版', width: 210, ellipsis: true },
+  { colKey: 'os_kernel', title: '内核版本', width: 190, ellipsis: true },
+  { colKey: 'status', title: 'Agent 状态', width: 100 },
+  { colKey: 'agent_version', title: 'Agent 版本', width: 110 },
+  { colKey: 'server_sub_type', title: '设备类型', width: 100 },
+  { colKey: 'agent_installed', title: '是否安装Agent', width: 120 },
+  { colKey: 'maintainer', title: '负责人', width: 110 },
+  { colKey: 'last_seen', title: '最后心跳', width: 150 },
+  { colKey: 'action', title: '操作', width: 150, fixed: 'right' },
+];
+
+const tableRows = computed(() =>
+  rows.value.map((item) => ({
+    ...item,
+    cluster_name: clusters.value.find((c) => c.id === item.cluster_id)?.name || '-',
+    os_name: [item.os_name, item.os_version_id].filter(Boolean).join(' ') || item.os_family || '-',
+  })),
+);
+
+function clusterNameById(id: number) {
+  return clusters.value.find((item) => item.id === id)?.name || String(id);
+}
+
+// ---------- 统计卡 ----------
+const coverageTips = computed(() => {
+  const total = overview.value?.machine_count ?? 0;
+  const installed = overview.value?.agent_installed_count ?? 0;
+  if (!total) return 'Agent 覆盖率 --';
+  return `Agent 覆盖率 ${Math.round((installed / total) * 100)}%`;
+});
+const physicalTips = computed(() => {
+  const total = overview.value?.machine_count ?? 0;
+  const n = overview.value?.physical_machine_count ?? 0;
+  return total ? `占比 ${Math.round((n / total) * 100)}%` : '占比 --';
+});
+const virtualTips = computed(() => {
+  const total = overview.value?.machine_count ?? 0;
+  const n = overview.value?.virtual_machine_count ?? 0;
+  return total ? `占比 ${Math.round((n / total) * 100)}%` : '占比 --';
+});
+const offlineTips = computed(() => {
+  const offline = overview.value?.offline_count ?? 0;
+  const total = overview.value?.machine_count ?? 0;
+  if (!total) return '';
+  const rate = Math.round((offline / total) * 100);
+  return rate > 0 ? `离线率 ${rate}%` : '全部在线';
+});
+const tipColor = computed(() => ((overview.value?.offline_count ?? 0) > 0 ? '#f5222d' : '#008858'));
+
+function filterByType(type: string) {
+  keyword.value = type;
+  reload();
+}
+function filterByOffline() {
+  statusFilter.value = 'offline';
+  reload();
+}
+function clearFilters(refresh = true) {
+  clusterFilter.value = 0;
+  assetFilter.value = '';
+  statusFilter.value = '';
+  keyword.value = '';
+  if (refresh) reload();
+}
+
+// ---------- 数据加载 ----------
+async function loadClusters() {
+  if (!projectId.value) return;
+  const data = await instanceApi.listClusters(projectId.value);
+  clusters.value = data.list || [];
+}
+async function loadOverview() {
+  if (!projectId.value) return;
+  overview.value = await instanceApi.overview(projectId.value);
+}
+async function loadInstances() {
+  if (!projectId.value) return;
+  loading.value = true;
+  try {
+    const data = await instanceApi.listInstances(projectId.value, {
+      page: page.value,
+      page_size: pageSize.value,
+      status: statusFilter.value || undefined,
+      keyword: [keyword.value, assetFilter.value].filter(Boolean).join(' ').trim() || undefined,
+      cluster_id: clusterFilter.value || undefined,
+    });
+    rows.value = data.list || [];
+    total.value = data.total || 0;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || `加载${TERMS.INSTANCE}失败`);
+  } finally {
+    loading.value = false;
+  }
+}
+function reload() {
+  page.value = 1;
+  loadInstances();
+}
+async function reloadAll() {
+  await Promise.all([loadClusters(), loadOverview()]);
+  reload();
+}
+
+// ---------- 导出 ----------
+async function onExport() {
+  if (!projectId.value) return;
+  try {
+    await downloadFile(instanceApi.exportUrl(projectId.value), 'instances.csv');
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '导出失败');
+  }
+}
+
+// ---------- 关联主机 ----------
+const linkVisible = ref(false);
+const linkSaving = ref(false);
+const linkCluster = ref(0);
+const linkKeyword = ref('');
+const linkSelected = ref<number[]>([]);
+const linkSource = ref<Agent[]>([]);
+
+const linkColumns = [
+  { colKey: 'row-select', type: 'multiple', width: 46 },
+  { colKey: 'ip', title: 'IP', width: 140 },
+  { colKey: 'status', title: 'Agent 状态', width: 100 },
+  { colKey: 'cluster_tags', title: '已关联环境', width: 160 },
+  { colKey: 'os_name', title: '发行版', width: 200, ellipsis: true },
+  { colKey: 'asset_id', title: '固资', width: 120 },
+];
+
+const linkCandidates = computed(() => {
+  const kw = linkKeyword.value.trim().toLowerCase();
+  return linkSource.value
+    .map((item) => ({
+      ...item,
+      os_name: [item.os_name, item.os_version_id].filter(Boolean).join(' ') || item.os_family,
+      cluster_tags: '',
+      cluster_ids: item.cluster_id ? [item.cluster_id] : [],
+    }))
+    .filter((item) => {
+      if (!kw) return true;
+      return (
+        item.ip.toLowerCase().includes(kw) ||
+        (item.asset_id || '').toLowerCase().includes(kw) ||
+        item.os_name.toLowerCase().includes(kw)
+      );
+    });
+});
+
+async function openLinkHost() {
+  linkCluster.value = clusters.value[0]?.id || 0;
+  linkKeyword.value = '';
+  linkSelected.value = [];
+  try {
+    const data = await instanceApi.listInstances(projectId.value, { page: 1, page_size: 200 });
+    linkSource.value = data.list || [];
+  } catch {
+    linkSource.value = [];
+  }
+  linkVisible.value = true;
+}
+
+async function submitLink() {
+  if (!linkCluster.value) {
+    MessagePlugin.warning('环境不能为空');
+    return;
+  }
+  if (linkSelected.value.length === 0) {
+    MessagePlugin.warning('请至少勾选一台主机');
+    return;
+  }
+  const picked = linkSource.value.filter((item) => linkSelected.value.includes(item.id));
+  const ips = Array.from(new Set(picked.map((item) => item.ip).filter(Boolean)));
+  linkSaving.value = true;
+  try {
+    await instanceApi.importClusterMappings(projectId.value, {
+      cluster_id: linkCluster.value,
+      instances: ips.map((ip) => ({ ip })),
+    });
+    MessagePlugin.success('关联成功，主机已绑定到所选环境。');
+    linkVisible.value = false;
+    await reloadAll();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '关联失败');
+  } finally {
+    linkSaving.value = false;
+  }
+}
+
+// ---------- 导入资产 / 映射导入 ----------
+const importVisible = ref(false);
+const importing = ref(false);
+const importJSON = ref('');
+const importForm = reactive({
+  hostname: '', ip: '', mac: '', cluster_id: 0, asset_id: '', sn: '',
+  server_sub_type: 'physical', maintainer: '',
+});
+function openImport() {
+  importJSON.value = '';
+  importVisible.value = true;
+}
+async function submitImport() {
+  importing.value = true;
+  try {
+    let agents: Array<Record<string, unknown>> = [];
+    if (importJSON.value.trim()) {
+      agents = JSON.parse(importJSON.value);
+      if (!Array.isArray(agents)) throw new Error('批量 JSON 必须是数组');
+    } else {
+      agents = [{ ...importForm, cluster_id: importForm.cluster_id || 0 }];
+    }
+    const result = await instanceApi.importAgents(projectId.value, agents);
+    MessagePlugin.success(`导入完成：成功 ${result.created} 条`);
+    if (result.failures?.length) {
+      MessagePlugin.warning(`失败 ${result.failures.length} 条：${result.failures[0]?.error || ''}`);
+    }
+    importVisible.value = false;
+    await reloadAll();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '导入失败');
+  } finally {
+    importing.value = false;
+  }
+}
+
+const mappingVisible = ref(false);
+const mappingSaving = ref(false);
+const mappingCluster = ref(0);
+const mappingText = ref('');
+function openMapping() {
+  mappingCluster.value = clusters.value[0]?.id || 0;
+  mappingText.value = '';
+  mappingVisible.value = true;
+}
+async function submitMapping() {
+  if (!mappingCluster.value) {
+    MessagePlugin.warning('请选择目标环境');
+    return;
+  }
+  const instances = mappingText.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [first, second] = line.split(',').map((item) => item.trim());
+    if (first.includes(':') || /^[0-9a-f-]{8,}$/i.test(first)) {
+      return { agent_uuid: first, ip: second || '', asset_id: '' };
+    }
+    return { ip: first, asset_id: second || '' };
+  });
+  if (instances.length === 0) {
+    MessagePlugin.warning('请输入主机列表');
+    return;
+  }
+  mappingSaving.value = true;
+  try {
+    const result = await instanceApi.importClusterMappings(projectId.value, {
+      cluster_id: mappingCluster.value, instances,
+    });
+    MessagePlugin.success(`已归入环境 ${result.assigned} 个主机`);
+    if (result.failures?.length) {
+      MessagePlugin.warning(`失败 ${result.failures.length} 条：${result.failures[0]}`);
+    }
+    mappingVisible.value = false;
+    await reloadAll();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '导入失败');
+  } finally {
+    mappingSaving.value = false;
+  }
+}
+
+// ---------- 行操作 ----------
+function openDetail(row: Agent) {
+  router.push(`/manage/instances/${row.id}`);
+}
+function removeOne(row: Agent) {
+  const dialog = DialogPlugin.confirm({
+    header: `删除${TERMS.INSTANCE}`,
+    body: '你确定要删除该主机？',
+    confirmBtn: '确定',
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await instanceApi.remove(row.id);
+        MessagePlugin.success('删除成功！');
+        await reloadAll();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+      dialog.hide();
+    },
+  });
+}
+async function batchRemove() {
+  const dialog = DialogPlugin.confirm({
+    header: '批量删除',
+    body: `确认删除选中的 ${selected.value.length} 个主机？`,
+    onConfirm: async () => {
+      try {
+        await instanceApi.batchRemove(projectId.value, selected.value);
+        MessagePlugin.success('删除成功！');
+        selected.value = [];
+        await reloadAll();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+      dialog.hide();
+    },
+  });
+}
+
+onMounted(async () => {
+  await bindScope();
+  await reloadAll();
+});
+</script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.host-list-page {
+  padding: 20px 32px;
+}
+
+.host-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.link-filter {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+
+  &__count {
+    flex-shrink: 0;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+}
+
+.import-tip {
+  margin: 0 0 12px;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+}
+
+.import-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0 16px;
+}
+</style>

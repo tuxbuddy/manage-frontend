@@ -89,7 +89,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, opsApi, type Agent, type OpsTask, type Project } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 

@@ -1246,3 +1246,149 @@ export const userPermissionApi = {
   remove: (userId: number, path: string) =>
     del<{ ok: boolean }>(`/api/v1/users/${userId}/permissions?path=${encodeURIComponent(path)}`),
 };
+
+// ==================== AI 助手（ai-service，/api/v2/ai）====================
+//
+// ai-service 独立部署（控制台经 Nginx /ai/ 反代），信封为 { code, msg, data }；
+// JWT 与 manage-service 共用同一密钥签发，直接透传 manage_token。
+
+export interface AISession {
+  session_id: string;
+  user_id?: string;
+  user_full_name?: string;
+  summary?: string;
+  status?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AIMessage {
+  id: number;
+  session_id?: string;
+  message_id?: string;
+  role: string;
+  content: string;
+  reasoning?: string;
+  timestamp?: number;
+}
+
+const AI_BASE = `${BASE_URL}/ai/api/v2/ai`;
+
+async function aiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${AI_BASE}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${manageSession.token()}`,
+      ...(init?.headers || {}),
+    },
+  });
+  const text = await response.text();
+  let parsed: { code?: number; msg?: string; data?: T } = {};
+  try {
+    parsed = JSON.parse(text) as { code?: number; msg?: string; data?: T };
+  } catch {
+    throw new Error(text || `HTTP ${response.status}`);
+  }
+  if (!response.ok || (parsed.code !== 0 && parsed.code !== undefined)) {
+    throw new Error(parsed.msg || `HTTP ${response.status}`);
+  }
+  return parsed.data as T;
+}
+
+export const aiApi = {
+  models: () => aiRequest<{ models?: unknown[] }>('/models'),
+  suggestions: () => aiRequest<{ questions: string[] }>('/suggested-questions'),
+  listSessions: (limit = 30) => aiRequest<{ sessions: AISession[] }>(`/sessions?limit=${limit}`),
+  searchSessions: (keyword: string) =>
+    aiRequest<{ sessions: AISession[] }>(`/sessions/search?keyword=${encodeURIComponent(keyword)}`),
+  sessionDetail: (sessionId: string) =>
+    aiRequest<{ session: AISession; messages: AIMessage[] }>(
+      `/sessions/detail?session_id=${encodeURIComponent(sessionId)}`,
+    ),
+  sessionSummary: (sessionId: string) =>
+    aiRequest<{ session_id: string; summary?: string }>(
+      `/sessions/summary?session_id=${encodeURIComponent(sessionId)}`,
+    ),
+  deleteSession: (sessionId: string) =>
+    aiRequest<{ ok?: boolean }>('/sessions/delete', {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionId }),
+    }),
+  cancelChat: (sessionId: string) =>
+    aiRequest<{ cancel_requested?: boolean }>('/chat/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionId }),
+    }),
+  chatStream: (
+    payload: {
+      session_id?: string;
+      messages: { role: string; content: string }[];
+      stream: boolean;
+    },
+    handlers: {
+      onSession?: (id: string) => void;
+      onDelta: (delta: string) => void;
+      onThinking?: (delta: string) => void;
+      onTool?: (name: string) => void;
+      onError?: (message: string) => void;
+    },
+  ): Promise<void> =>
+    new Promise<void>((resolve) => {
+      void (async () => {
+        const response = await fetch(`${AI_BASE}/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${manageSession.token()}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok || !response.body) {
+          const text = await response.text();
+          handlers.onError?.(text || `HTTP ${response.status}`);
+          resolve();
+          return;
+        }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let event = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trimEnd();
+          if (line.startsWith('event:')) {
+            event = line.slice(6).trim();
+            continue;
+          }
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          let parsed: Record<string, unknown> = {};
+          try {
+            parsed = JSON.parse(data) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (event === 'data' && typeof parsed.session_id === 'string') {
+            handlers.onSession?.(parsed.session_id);
+          } else if (event === 'text' && typeof parsed.delta === 'string') {
+            handlers.onDelta(parsed.delta);
+          } else if (event === 'thinking' && typeof parsed.delta === 'string') {
+            handlers.onThinking?.(parsed.delta);
+          } else if (event === 'tool_call' && typeof parsed.tool_name === 'string') {
+            handlers.onTool?.(parsed.tool_name);
+          } else if (event === 'error') {
+            handlers.onError?.(String(parsed.message ?? '对话失败'));
+          }
+        }
+      }
+      resolve();
+        })();
+  }),
+};
+

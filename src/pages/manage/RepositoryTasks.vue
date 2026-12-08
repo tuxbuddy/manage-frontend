@@ -1,0 +1,462 @@
+<template>
+  <!-- 任务总览：复刻原版 tasks.vue（统计卡切换过滤 + 仓库/类型/状态筛选 + 任务表 + 详情抽屉 + 活跃任务轮询）。 -->
+  <div class="page-container">
+    <div class="repo-page-header">
+      <div class="repo-page-header__left">
+        <span class="repo-page-header__title">任务总览</span>
+        <span class="repo-page-header__count">{{ filteredRows.length }} 个任务</span>
+      </div>
+      <t-button variant="outline" @click="reload">
+        <template #icon><t-icon name="refresh" /></template>
+        刷新
+      </t-button>
+    </div>
+
+    <div class="task-stats">
+      <div
+        v-for="item in statCards"
+        :key="item.key"
+        class="task-stat"
+        :class="{ active: statusFilter === item.key, [`is-${item.key}`]: true }"
+        @click="toggleStatusFilter(item.key)"
+      >
+        <div class="task-stat__label">{{ item.label }}</div>
+        <div class="task-stat__num">{{ item.count }}</div>
+      </div>
+    </div>
+
+    <SearchBox :show-query="false">
+      <t-form-item label="仓库">
+        <t-select
+          v-model="repoFilter"
+          clearable
+          filterable
+          :options="repoOptions"
+          style="width: 220px"
+          @change="applyFilters"
+        />
+      </t-form-item>
+      <t-form-item label="类型">
+        <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px" @change="applyFilters" />
+      </t-form-item>
+      <t-form-item label="状态">
+        <t-select v-model="statusSelect" clearable :options="statusOptions" style="width: 160px" @change="applyFilters" />
+      </t-form-item>
+      <t-form-item label="关键字">
+        <t-input v-model="keyword" clearable placeholder="摘要关键字" @enter="applyFilters" @clear="applyFilters" />
+      </t-form-item>
+    </SearchBox>
+
+    <t-table row-key="key" :data="pagedRows" :columns="columns" :loading="loading" stripe hover>
+      <template #repository="{ row }">
+        <t-link v-if="row.repository_name" theme="primary" @click="goDetail(row)">
+          {{ row.repository_name }}
+        </t-link>
+        <span v-else>-</span>
+      </template>
+      <template #type="{ row }">{{ typeText(row.type) }}</template>
+      <template #status="{ row }">
+        <t-tag :theme="statusTheme(row.status)" light>{{ statusText(row.status) }}</t-tag>
+      </template>
+      <template #progress="{ row }">
+        <t-progress
+          v-if="row.total > 0"
+          :value="row.succeeded / row.total"
+          :status="row.failed > 0 ? 'error' : undefined"
+          :label="`${row.succeeded}/${row.total}`"
+          style="width: 130px"
+        />
+        <span v-else>-</span>
+      </template>
+      <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
+      <template #action="{ row }">
+        <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
+      </template>
+    </t-table>
+    <t-pagination
+      v-model="page"
+      v-model:page-size="pageSize"
+      :total="filteredRows.length"
+      :page-size-options="[20, 50, 100]"
+      show-jumper
+      style="margin-top: 12px; justify-content: flex-end"
+    />
+
+    <!-- 任务详情抽屉 -->
+    <t-drawer v-model:visible="drawerVisible" :header="`任务详情 #${current?.id ?? ''}`" size="720px" :footer="false">
+      <template v-if="current">
+        <t-descriptions :column="2" border>
+          <t-descriptions-item label="任务 ID">{{ current.id }}</t-descriptions-item>
+          <t-descriptions-item label="仓库">{{ current.repository_name || '项目级任务' }}</t-descriptions-item>
+          <t-descriptions-item label="类型">{{ typeText(current.type) }}</t-descriptions-item>
+          <t-descriptions-item label="状态">
+            <t-tag :theme="statusTheme(current.status)" light>{{ statusText(current.status) }}</t-tag>
+          </t-descriptions-item>
+          <t-descriptions-item label="创建时间">{{ formatTime(current.created_at) }}</t-descriptions-item>
+          <t-descriptions-item label="结束时间">{{ formatTime(current.finished_at) }}</t-descriptions-item>
+          <t-descriptions-item label="处理进度" :span="2">
+            {{ current.succeeded }} 成功 / {{ current.failed }} 失败 / 共 {{ current.total }}
+          </t-descriptions-item>
+          <t-descriptions-item label="摘要" :span="2">{{ current.summary || '-' }}</t-descriptions-item>
+        </t-descriptions>
+        <div class="drawer-actions">
+          <t-space size="10px">
+            <t-button
+              v-if="current.status === 'pending' || current.status === 'running'"
+              variant="outline"
+              @click="onCancel(current)"
+            >
+              取消任务
+            </t-button>
+            <t-button
+              v-if="current.status === 'failed' || current.status === 'canceled'"
+              variant="outline"
+              @click="onRetry(current)"
+            >
+              重试
+            </t-button>
+            <t-button variant="outline" @click="onDownloadLogs(current)">
+              <template #icon><t-icon name="download" /></template>
+              下载日志
+            </t-button>
+          </t-space>
+        </div>
+        <t-loading :loading="detailLoading">
+          <pre v-if="detailLogs" class="task-log-pre">{{ detailLogs }}</pre>
+          <div v-else class="task-log-empty">任务日志尚未生成或已过期</div>
+        </t-loading>
+      </template>
+    </t-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import {
+  downloadFile,
+  repositoryApi,
+  repositoryContentApi,
+  repositoryExtraApi,
+  type Repository,
+  type RepositoryTask,
+} from '@/manage/api';
+import { useProjectScope } from '@/manage/projectScope';
+import { formatTime } from '@/manage/format';
+import SearchBox from '@/manage/components/SearchBox.vue';
+
+const router = useRouter();
+const { projectId, bindScope } = useProjectScope();
+
+interface TaskRow extends RepositoryTask {
+  key: string;
+  repository_name: string;
+}
+
+const rows = ref<TaskRow[]>([]);
+const repos = ref<Repository[]>([]);
+const loading = ref(false);
+const repoFilter = ref<number | undefined>();
+const typeFilter = ref('');
+const statusFilter = ref('');
+const statusSelect = ref('');
+const keyword = ref('');
+const page = ref(1);
+const pageSize = ref(20);
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+const TYPE_MAP: Record<string, string> = {
+  sync: '远程同步',
+  sync_upstream: '远程同步',
+  upload: '内容上传',
+  package_delete: '删除软件包',
+  rebuild_metadata: '重建元数据',
+  repository_delete: '删除仓库',
+  publish: '发布仓库',
+  validate: '校验仓库',
+  migrate: '迁移仓库',
+  node_install: '安装仓库节点',
+  package_install: '安装软件包',
+  inventory_import: '导入仓库清单',
+  check: '上游源检查',
+  remote_sync: '远程同步',
+  remote_publish: '远程发布',
+};
+
+const STATUS_MAP: Record<string, { text: string; theme: 'success' | 'danger' | 'warning' | 'primary' | 'default' }> = {
+  pending: { text: '等待执行', theme: 'warning' },
+  running: { text: '执行中', theme: 'primary' },
+  success: { text: '已完成', theme: 'success' },
+  partial_success: { text: '部分成功', theme: 'warning' },
+  failed: { text: '失败', theme: 'danger' },
+  timeout: { text: '超时', theme: 'danger' },
+  canceled: { text: '已取消', theme: 'default' },
+};
+
+function typeText(type: string) {
+  return TYPE_MAP[type] || type;
+}
+function statusText(status: string) {
+  return STATUS_MAP[status]?.text || status;
+}
+function statusTheme(status: string) {
+  return STATUS_MAP[status]?.theme || 'default';
+}
+
+const typeOptions = Object.entries(TYPE_MAP).map(([value, label]) => ({ value, label }));
+const statusOptions = Object.entries(STATUS_MAP).map(([value, item]) => ({ value, label: item.text }));
+const repoOptions = computed(() => repos.value.map((repo) => ({ value: repo.id, label: repo.name })));
+
+const statCards = computed(() => {
+  const count = (status: string) => rows.value.filter((row) => row.status === status).length;
+  return [
+    { key: 'pending', label: '等待执行', count: count('pending') },
+    { key: 'running', label: '执行中', count: count('running') },
+    { key: 'failed', label: '失败', count: count('failed') + count('partial_success') },
+    { key: 'success', label: '已完成', count: count('success') },
+  ];
+});
+
+const columns = [
+  { colKey: 'repository', title: '仓库', width: 180 },
+  { colKey: 'type', title: '任务类型', width: 130 },
+  { colKey: 'status', title: '状态', width: 100 },
+  { colKey: 'progress', title: '进度', width: 150 },
+  { colKey: 'summary', title: '摘要', ellipsis: true },
+  { colKey: 'created', title: '创建时间', width: 170 },
+  { colKey: 'action', title: '操作', width: 100 },
+];
+
+function schedulePolling() {
+  const active = rows.value.some((row) => row.status === 'running' || row.status === 'pending');
+  if (active && !pollTimer) {
+    pollTimer = setInterval(() => {
+      if (!document.hidden) reload();
+    }, 5000);
+  } else if (!active && pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function applyFilters() {
+  page.value = 1;
+  schedulePolling();
+}
+
+function toggleStatusFilter(key: string) {
+  statusFilter.value = statusFilter.value === key ? '' : key;
+  statusSelect.value = '';
+  applyFilters();
+}
+
+// 客户端合并过滤 + 倒序（REST 仅提供按仓库分页查询）。
+const filteredRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  const statusKey = statusSelect.value || statusFilter.value;
+  return rows.value
+    .filter((row) => {
+      if (repoFilter.value && row.repository_id !== repoFilter.value) return false;
+      if (typeFilter.value && row.type !== typeFilter.value) return false;
+      if (statusKey) {
+        if (statusKey === 'failed' ? !['failed', 'partial_success'].includes(row.status) : row.status !== statusKey) {
+          return false;
+        }
+      }
+      if (kw && !(row.summary || '').toLowerCase().includes(kw)) return false;
+      return true;
+    })
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+});
+
+const pagedRows = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return filteredRows.value.slice(start, start + pageSize.value);
+});
+
+async function reload() {
+  if (!projectId.value) return;
+  loading.value = true;
+  try {
+    const repoData = await repositoryApi.list(projectId.value, { page: 1, page_size: 200 });
+    repos.value = repoData.list || [];
+    const results = await Promise.allSettled(
+      repos.value.map(async (repo) => {
+        const data = await repositoryApi.listTasks(repo.id, { page: 1, page_size: 100 });
+        return (data.list || []).map((task) => ({ ...task, key: `${repo.id}-${task.id}`, repository_name: repo.name }));
+      }),
+    );
+    rows.value = results.flatMap((item) => (item.status === 'fulfilled' ? item.value : []));
+    schedulePolling();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载任务失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer);
+});
+
+const drawerVisible = ref(false);
+const current = ref<TaskRow | null>(null);
+const detailLoading = ref(false);
+const detailLogs = ref('');
+
+async function loadDetailLogs(row: TaskRow) {
+  detailLoading.value = true;
+  try {
+    const data = await repositoryContentApi.taskLogs(row.repository_id, row.id);
+    detailLogs.value = (data.list || [])
+      .map((entry) => `[${formatTime(entry.created_at as number)}] [${entry.level}] ${entry.message}`)
+      .join('\n');
+  } catch {
+    detailLogs.value = '';
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+function openDetail(row: TaskRow) {
+  current.value = row;
+  detailLogs.value = '';
+  drawerVisible.value = true;
+  loadDetailLogs(row);
+}
+
+async function onDownloadLogs(row: TaskRow) {
+  try {
+    await downloadFile(repositoryContentApi.taskLogsUrl(row.repository_id, row.id), `repository-task-${row.id}-logs.tar.gz`);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '下载失败');
+  }
+}
+
+async function onCancel(row: TaskRow) {
+  try {
+    await repositoryExtraApi.cancelTask(row.repository_id, row.id);
+    MessagePlugin.success('取消请求已提交，等待安全停止');
+    reload();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '取消失败');
+  }
+}
+
+async function onRetry(row: TaskRow) {
+  try {
+    const data = await repositoryExtraApi.retryTask(row.repository_id, row.id);
+    MessagePlugin.success(`重试任务已创建：${data.task?.id ?? row.id}`);
+    reload();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '重试失败');
+  }
+}
+
+function goDetail(row: TaskRow) {
+  router.push({ path: `/manage/repositories/${row.repository_id}`, query: { project_id: String(projectId.value) } });
+}
+
+onMounted(async () => {
+  await bindScope();
+  reload();
+});
+</script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.repo-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 12px;
+
+  &__left {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  &__count {
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+}
+
+.task-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.task-stat {
+  padding: 14px 20px;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+  }
+
+  &.active {
+    border-color: var(--td-brand-color);
+    box-shadow: 0 1px 6px rgb(0 82 217 / 15%);
+  }
+
+  &__label {
+    margin-bottom: 4px;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+
+  &__num {
+    font-size: 26px;
+    font-weight: 600;
+  }
+
+  &.is-running .task-stat__num {
+    color: var(--td-brand-color);
+  }
+
+  &.is-failed .task-stat__num {
+    color: #d54941;
+  }
+
+  &.is-success .task-stat__num {
+    color: #008858;
+  }
+}
+
+.drawer-actions {
+  margin: 14px 0;
+}
+
+.task-log-pre {
+  max-height: 420px;
+  padding: 12px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--td-gray-color-14, #1c1f23);
+  color: #e6e8ea;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.task-log-empty {
+  padding: 24px 0;
+  color: var(--td-text-color-placeholder);
+  text-align: center;
+}
+</style>

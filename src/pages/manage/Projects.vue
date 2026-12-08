@@ -1,5 +1,12 @@
 <template>
-  <t-card :bordered="false" title="项目">
+  <div class="page-container">
+  <div class="projects-header">
+    <span class="projects-header__title">部门信息</span>
+    <t-button theme="primary" @click="openCreate">
+      <template #icon><t-icon name="add" /></template>
+      创建部门
+    </t-button>
+  </div>
     <template #actions>
       <t-button theme="primary" @click="openCreate">新建项目</t-button>
     </template>
@@ -10,7 +17,7 @@
     </div>
 
     <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="暂无项目" />
+      <t-empty v-if="!loading && rows.length === 0" title="暂无部门" />
       <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
         <template #name="{ row }">
           <t-link theme="primary" @click="openDetail(row)">{{ row.name }}</t-link>
@@ -31,10 +38,10 @@
     <div v-if="total > 0" class="manage-pager">
       <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
     </div>
-  </t-card>
+  </div>
 
-  <!-- 新建项目 -->
-  <t-dialog v-model:visible="createVisible" header="新建项目" :footer="false" width="460px">
+  <!-- 创建部门 -->
+  <t-dialog v-model:visible="createVisible" header="创建部门" :footer="false" width="460px">
     <t-form ref="createFormRef" :data="createForm" :rules="projectRules" label-align="top" @submit="submitCreate">
       <t-form-item label="名称" name="name">
         <t-input v-model="createForm.name" placeholder="例如：生产环境" />
@@ -52,8 +59,8 @@
     </t-form>
   </t-dialog>
 
-  <!-- 编辑项目 -->
-  <t-dialog v-model:visible="editVisible" header="编辑项目" :footer="false" width="460px">
+  <!-- 修改部门 -->
+  <t-dialog v-model:visible="editVisible" header="修改部门" :footer="false" width="460px">
     <t-form ref="editFormRef" :data="editForm" :rules="projectRules" label-align="top" @submit="submitEdit">
       <t-form-item label="名称" name="name">
         <t-input v-model="editForm.name" />
@@ -101,7 +108,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 
@@ -281,6 +289,20 @@ onMounted(load);
 </script>
 
 <style lang="less" scoped>
+@import '@/manage/style/page';
+
+.projects-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 14px;
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+
 .manage-toolbar {
   display: flex;
   gap: 8px;

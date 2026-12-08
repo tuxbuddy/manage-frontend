@@ -117,50 +117,45 @@ async function loginAsSeededUser(page: import('@playwright/test').Page, seed: Se
   );
 }
 
-test('admin 登录后可以访问实例、插件与监控页面', async ({ page }) => {
+test('admin 登录后可以访问主机、插件与整机监控页面', async ({ page }) => {
   await page.goto('/#/manage/login');
-  await expect(page.getByText('manage-service 控制台')).toBeVisible();
-  await page.getByPlaceholder('请输入密码').fill(ADMIN_PASSWORD);
+  await expect(page.getByPlaceholder('请输入登录密码')).toBeVisible();
+  await page.getByPlaceholder('请输入登录密码').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: '登录' }).click();
-  await expect(page).toHaveURL(/#\/manage\/projects/);
+  await expect(page).toHaveURL(/#\/manage\/dashboard/);
 
-  await page.locator('.manage-nav-link', { hasText: '实例' }).click();
-  await expect(page.getByText('实例与集群')).toBeVisible();
+  // 部门总览 = 主机列表（与原版同组件）；主机/插件/监控三页直达
+  await expect(page.getByText('主机总数')).toBeVisible();
 
-  await page.locator('.manage-nav-link', { hasText: '插件' }).click();
+  await page.goto('/#/manage/plugins');
   await expect(page.getByText('Agent 插件')).toBeVisible();
 
-  await page.locator('.manage-nav-link', { hasText: '监控' }).click();
-  await expect(page.getByText('整机指标')).toBeVisible();
+  await page.goto('/#/manage/monitoring');
+  await expect(page.getByText('自动刷新').first()).toBeVisible();
 });
 
-test('实例详情页签展示资产、清单、插件与监控数据', async ({ page, request }) => {
+test('主机详情三页签展示资产、清单、插件与监控数据', async ({ page, request }) => {
   const seed = await seedConsole(request);
   await loginAsSeededUser(page, seed);
   await page.goto(`/#/manage/instances/${seed.agentId}`);
 
+  // 默认「主机信息」页签：锚点分区在同一滚动容器内
   await expect(page.locator('.detail-host')).toContainText('e2e-node-');
-  await expect(page.locator('.t-tabs__nav-item', { hasText: '概览' })).toBeVisible();
   await expect(page.getByText('6.6.0-e2e')).toBeVisible();
-  await expect(page.locator('.manage-stat', { hasText: '最后心跳' }))
-    .toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
-
-  await page.locator('.t-tabs__nav-item', { hasText: '软件清单' }).click();
+  await expect(page.getByText('最近心跳').first()).toBeVisible();
   await expect(page.getByText('nginx', { exact: true }).first()).toBeVisible();
+  // 插件管理分区（#plugins）里断言插件与调度，避免命中隐藏空态文案
+  await expect(page.locator('#plugins').getByText('sysinfo-collector', { exact: false }).first()).toBeVisible();
+  await expect(page.locator('#plugins').getByText('0 */5 * * * *').first()).toBeVisible();
 
-  await page.locator('.t-tabs__nav-item', { hasText: '插件' }).click();
-  await expect(page.getByText('sysinfo-collector').first()).toBeVisible();
-  await expect(page.getByText('运行中').first()).toBeVisible();
-  await expect(page.getByText('0 */5 * * * *').first()).toBeVisible();
-
-  await page.locator('.t-tabs__nav-item', { hasText: '监控' }).click();
+  // 整机监控页签
+  await page.locator('.t-tabs__nav-item', { hasText: '整机监控' }).click();
   await expect(page.getByText('cpu_usage').first()).toBeVisible();
 
-  await page.locator('.t-tabs__nav-item', { hasText: '运维任务' }).click();
-  await expect(page.getByText('动作').first()).toBeVisible();
-
-  await page.locator('.t-tabs__nav-item', { hasText: '命令记录' }).click();
-  await expect(page.getByText('命令行').first()).toBeVisible();
+  // 命令助手页签：执行记录 + 运维任务
+  await page.locator('.t-tabs__nav-item', { hasText: '命令助手' }).click();
+  await expect(page.locator('main').getByText('执行记录').first()).toBeVisible();
+  await expect(page.locator('main').getByText('运维任务').first()).toBeVisible();
 });
 
 test('插件页聚合展示节点插件并暴露控制入口', async ({ page, request }) => {
@@ -213,12 +208,12 @@ test('plugin_action 回传快照后实例详情立即更新', async ({ page, req
 
   await loginAsSeededUser(page, seed);
   await page.goto(`/#/manage/instances/${seed.agentId}`);
-  await page.locator('.t-tabs__nav-item', { hasText: '插件' }).click();
+  // 插件管理分区在「主机信息」页签内，无需切换
   await expect(page.getByText('e2e-updated-plugin').first()).toBeVisible();
   await expect(page.getByText('0 */10 * * * *').first()).toBeVisible();
 });
 
-test('集群页面支持创建、改名与映射导入入口', async ({ page, request }) => {
+test('环境页面支持创建、改名与映射导入入口', async ({ page, request }) => {
   const seed = await seedConsole(request);
   const auth = { Authorization: `Bearer ${seed.token}` };
   const clusterName = `e2e-cluster-${Date.now().toString(36)}`;
@@ -230,11 +225,10 @@ test('集群页面支持创建、改名与映射导入入口', async ({ page, re
 
   await loginAsSeededUser(page, seed);
   await page.goto(`/#/manage/clusters?project_id=${seed.projectId}`);
-  await expect(page.getByText('集群管理')).toBeVisible();
+  await expect(page.getByRole('button', { name: '创建环境' })).toBeVisible();
   await expect(page.getByText(clusterName).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: '新建集群' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '修改名称' }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: '映射导入' }).first()).toBeVisible();
+  await expect(page.getByText('修改名称').first()).toBeVisible();
+  await expect(page.getByText('映射导入').first()).toBeVisible();
 });
 
 test('项目详情页展示信息、成员、集群与仓库', async ({ page, request }) => {
@@ -259,7 +253,6 @@ test('项目详情页展示信息、成员、集群与仓库', async ({ page, re
 
   await loginAsSeededUser(page, seed);
   await page.goto(`/#/manage/projects/${seed.projectId}`);
-  await expect(page.getByText('项目详情', { exact: false })).toBeVisible();
   await expect(page.getByText('项目统计')).toBeVisible();
   await page.locator('.t-tabs__nav-item', { hasText: '成员' }).click();
   await expect(page.getByText('添加成员')).toBeVisible();
@@ -269,29 +262,12 @@ test('项目详情页展示信息、成员、集群与仓库', async ({ page, re
   await expect(page.getByText('detail-repo-', { exact: false }).first()).toBeVisible();
 });
 
-test('AI 会话附件在控制台可见', async ({ page, request }) => {
+test('AI 智能助手聊天窗渲染欢迎页', async ({ page, request }) => {
   const seed = await seedConsole(request);
-  const auth = { Authorization: `Bearer ${seed.token}` };
-  const sessionResp = await request.post(`${API}/api/v1/ai/sessions`, {
-    headers: auth,
-    data: { project_id: seed.projectId, title: `E2E 附件会话 ${Date.now()}` },
-  });
-  expect(sessionResp.ok()).toBeTruthy();
-  const sessionId = (await sessionResp.json()).data.session.id as number;
-  const uploadResp = await request.post(`${API}/api/v1/ai/sessions/${sessionId}/attachments`, {
-    headers: auth,
-    multipart: {
-      file: {
-        name: 'e2e-notes.txt',
-        mimeType: 'text/plain',
-        buffer: Buffer.from('nginx upstream timeout'),
-      },
-    },
-  });
-  expect(uploadResp.ok()).toBeTruthy();
-
   await loginAsSeededUser(page, seed);
+  // 旧 AI 入口收敛到 /manage/ai（聊天窗按需加载，稍等异步组件就绪）
   await page.goto('/#/manage/ai');
-  await page.getByText('E2E 附件会话', { exact: false }).first().click();
-  await expect(page.getByText('e2e-notes.txt', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('欢迎使用 AI 智能助手', { exact: false }).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('历史记录')).toBeVisible();
+  await expect(page.getByText('新增会话')).toBeVisible();
 });

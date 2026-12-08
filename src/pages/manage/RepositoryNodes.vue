@@ -1,0 +1,339 @@
+<template>
+  <!-- 仓库节点：复刻原版 nodes.vue（标题计数 + 统计卡 + 筛选 + 节点表 + 探测/新建/删除）。 -->
+  <div class="page-container">
+    <div class="repo-page-header">
+      <div class="repo-page-header__left">
+        <span class="repo-page-header__title">仓库节点</span>
+        <span class="repo-page-header__count">{{ rows.length }} 个节点</span>
+      </div>
+      <t-space size="10px">
+        <t-button variant="outline" @click="reload">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+        <t-button theme="primary" @click="openCreate">
+          <template #icon><t-icon name="add" /></template>
+          新建节点
+        </t-button>
+      </t-space>
+    </div>
+
+    <div class="node-stats">
+      <div class="node-stat">
+        <div class="node-stat__label">节点总数</div>
+        <div class="node-stat__num">{{ rows.length }}</div>
+      </div>
+      <div class="node-stat">
+        <div class="node-stat__label">在线/正常</div>
+        <div class="node-stat__num ok">{{ countByStatus.ok }}</div>
+      </div>
+      <div class="node-stat">
+        <div class="node-stat__label">异常</div>
+        <div class="node-stat__num" :class="{ bad: countByStatus.error > 0 }">{{ countByStatus.error }}</div>
+      </div>
+      <div class="node-stat">
+        <div class="node-stat__label">未探测</div>
+        <div class="node-stat__num">{{ countByStatus.unknown }}</div>
+      </div>
+    </div>
+
+    <SearchBox :show-query="false">
+      <t-form-item label="状态">
+        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px" @change="reload" />
+      </t-form-item>
+      <t-form-item label="关键字">
+        <t-input v-model="keyword" clearable placeholder="名称、地址或根路径" @enter="reload" @clear="reload" />
+      </t-form-item>
+    </SearchBox>
+
+    <t-table row-key="id" :data="rows" :columns="columns" :loading="loading" stripe hover>
+      <template #kind="{ row }">
+        <t-tag v-if="row.kind === 'remote'" theme="primary" light variant="light-outline">remote</t-tag>
+        <t-tag v-else theme="default" light>local</t-tag>
+      </template>
+      <template #status="{ row }">
+        <t-tag :theme="statusTheme(row.status)" light>{{ statusText(row.status) }}</t-tag>
+      </template>
+      <template #last_probe="{ row }">
+        {{ formatTime(row.last_probe_at) }}
+      </template>
+      <template #action="{ row }">
+        <t-space size="8px" separator="|">
+          <t-link theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
+            {{ probingId === row.id ? '探测中…' : '立即探测' }}
+          </t-link>
+          <t-link theme="danger" @click="onDelete(row)">删除</t-link>
+        </t-space>
+      </template>
+    </t-table>
+
+    <t-dialog
+      v-model:visible="createVisible"
+      header="新建仓库节点"
+      :footer="false"
+      width="640px"
+      :close-on-overlay-click="false"
+      destroy-on-close
+    >
+      <t-alert v-if="createdToken" theme="success" class="create-token">
+        节点已创建。一次性注册令牌（仅显示一次）：
+        <code>{{ createdToken }}</code>
+      </t-alert>
+      <t-form :data="form" label-align="top" @submit="submitCreate">
+        <t-form-item label="节点名称" help="必填，项目内唯一">
+          <t-input v-model="form.name" />
+        </t-form-item>
+        <t-form-item label="类型">
+          <t-radio-group v-model="form.kind">
+            <t-radio-button value="local">local（本机镜像目录）</t-radio-button>
+            <t-radio-button value="remote">remote（远程存储节点）</t-radio-button>
+          </t-radio-group>
+        </t-form-item>
+        <template v-if="form.kind === 'remote'">
+          <t-form-item label="存储地址" help="例如 https://node.example.com:8090">
+            <t-input v-model="form.base_url" placeholder="https://" />
+          </t-form-item>
+          <t-form-item label="根路径">
+            <t-input v-model="form.root_path" placeholder="/data/repository-storage" />
+          </t-form-item>
+        </template>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="createVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="saving">创建</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { storageNodeApi, type StorageNode } from '@/manage/api';
+import { useProjectScope } from '@/manage/projectScope';
+import { formatTime } from '@/manage/format';
+import SearchBox from '@/manage/components/SearchBox.vue';
+
+const { projectId, bindScope } = useProjectScope();
+
+const rows = ref<StorageNode[]>([]);
+const loading = ref(false);
+const statusFilter = ref('');
+const keyword = ref('');
+const probingId = ref<number | null>(null);
+
+const statusOptions = [
+  { label: '正常', value: 'ok' },
+  { label: '异常', value: 'error' },
+  { label: '未探测', value: 'unknown' },
+];
+
+const columns = [
+  { colKey: 'name', title: '节点名称', width: 200 },
+  { colKey: 'kind', title: '类型', width: 100 },
+  { colKey: 'status', title: '状态', width: 100 },
+  { colKey: 'base_url', title: '存储地址', ellipsis: true },
+  { colKey: 'root_path', title: '根路径', width: 220, ellipsis: true },
+  { colKey: 'last_probe', title: '最近探测', width: 170 },
+  { colKey: 'message', title: '最近消息', ellipsis: true },
+  { colKey: 'action', title: '操作', width: 170 },
+];
+
+const countByStatus = computed(() => ({
+  ok: rows.value.filter((row) => row.status === 'ok').length,
+  error: rows.value.filter((row) => row.status === 'error').length,
+  unknown: rows.value.filter((row) => row.status !== 'ok' && row.status !== 'error').length,
+}));
+
+function statusText(status: string) {
+  if (status === 'ok') return '正常';
+  if (status === 'error') return '异常';
+  return '未探测';
+}
+function statusTheme(status: string): 'success' | 'danger' | 'warning' {
+  if (status === 'ok') return 'success';
+  if (status === 'error') return 'danger';
+  return 'warning';
+}
+
+async function reload() {
+  if (!projectId.value) return;
+  loading.value = true;
+  try {
+    const data = await storageNodeApi.list(projectId.value);
+    let list = data.list || [];
+    if (statusFilter.value) {
+      list = list.filter((row) =>
+        statusFilter.value === 'ok' || statusFilter.value === 'error'
+          ? row.status === statusFilter.value
+          : row.status !== 'ok' && row.status !== 'error',
+      );
+    }
+    const kw = keyword.value.trim().toLowerCase();
+    if (kw) {
+      list = list.filter(
+        (row) =>
+          row.name.toLowerCase().includes(kw) ||
+          (row.base_url || '').toLowerCase().includes(kw) ||
+          (row.root_path || '').toLowerCase().includes(kw),
+      );
+    }
+    rows.value = list;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载仓库节点失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function onProbe(row: StorageNode) {
+  probingId.value = row.id;
+  try {
+    const data = await storageNodeApi.probe(row.id);
+    MessagePlugin.success(data.node?.status === 'ok' ? '节点预检通过' : '节点预检未通过');
+    reload();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '探测失败');
+  } finally {
+    probingId.value = null;
+  }
+}
+
+const createVisible = ref(false);
+const saving = ref(false);
+const createdToken = ref('');
+const form = reactive({ name: '', kind: 'local', base_url: '', root_path: '' });
+
+function openCreate() {
+  createdToken.value = '';
+  Object.assign(form, { name: '', kind: 'local', base_url: '', root_path: '' });
+  createVisible.value = true;
+}
+
+async function submitCreate() {
+  if (!form.name.trim()) {
+    MessagePlugin.warning('节点名称不能为空');
+    return;
+  }
+  if (form.kind === 'remote' && !/^https?:\/\//.test(form.base_url.trim())) {
+    MessagePlugin.warning('存储地址必须以 http(s):// 开头');
+    return;
+  }
+  saving.value = true;
+  try {
+    const data = await storageNodeApi.create(projectId.value, {
+      name: form.name.trim(),
+      kind: form.kind,
+      base_url: form.kind === 'remote' ? form.base_url.trim() : undefined,
+      root_path: form.kind === 'remote' ? form.root_path.trim() : undefined,
+    });
+    createdToken.value = data.token || '';
+    MessagePlugin.success('节点已创建');
+    reload();
+    if (!createdToken.value) createVisible.value = false;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '创建失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+function onDelete(row: StorageNode) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除仓库节点',
+    body: `确定删除节点「${row.name}」？仍被仓库引用的节点不能删除。`,
+    confirmBtn: { content: '删除', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await storageNodeApi.remove(row.id);
+        MessagePlugin.success('仓库节点已删除');
+        dialog.destroy();
+        reload();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '删除失败');
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
+}
+
+onMounted(async () => {
+  await bindScope();
+  reload();
+});
+</script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.repo-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 12px;
+
+  &__left {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  &__count {
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+}
+
+.node-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.node-stat {
+  padding: 14px 20px;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+
+  &__label {
+    margin-bottom: 4px;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+
+  &__num {
+    font-size: 28px;
+    font-weight: 600;
+
+    &.ok {
+      color: #008858;
+    }
+
+    &.bad {
+      color: #d54941;
+    }
+  }
+}
+
+.create-token {
+  margin-bottom: 12px;
+
+  code {
+    display: block;
+    margin-top: 6px;
+    word-break: break-all;
+    user-select: all;
+  }
+}
+</style>

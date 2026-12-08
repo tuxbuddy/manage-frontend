@@ -85,6 +85,7 @@ export default {
       params,
       other: {
         isBlob: true,
+        showLoading: true,
       },
       timeout: 60000,
     });

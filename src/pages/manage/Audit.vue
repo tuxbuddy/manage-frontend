@@ -1,20 +1,33 @@
 <template>
-  <t-card :bordered="false" title="操作记录">
-    <template #actions>
-      <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
-    </template>
+  <div class="page-container">
+    <ToolBox>
+      <template #left>
+        <span class="audit-title">操作记录</span>
+      </template>
+      <template #right>
+        <t-button variant="outline" :loading="loading" @click="load">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+      </template>
+    </ToolBox>
 
-    <div class="manage-toolbar">
-      <t-select v-model="action" style="width: 140px" @change="reload">
-        <t-option value="" label="全部动作" />
-        <t-option value="write" label="写操作" />
-        <t-option value="read" label="读操作" />
-        <t-option value="browse" label="浏览" />
-      </t-select>
-      <t-input v-model="path" placeholder="路径前缀，如 /api/v1/repositories" clearable style="width: 280px" @enter="reload" />
-      <t-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload" />
-      <t-button variant="outline" @click="reload">查询</t-button>
-    </div>
+    <SearchBox :show-query="false">
+      <t-form-item label="动作类型">
+        <t-select v-model="action" style="width: 140px" @change="reload">
+          <t-option value="" label="全部动作" />
+          <t-option value="write" label="写操作" />
+          <t-option value="read" label="读操作" />
+          <t-option value="browse" label="浏览" />
+        </t-select>
+      </t-form-item>
+      <t-form-item label="路径前缀">
+        <t-input v-model="path" placeholder="如 /api/v1/repositories" clearable style="width: 260px" @enter="reload" @clear="reload" />
+      </t-form-item>
+      <t-form-item label="关键字">
+        <t-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload" @clear="reload" />
+      </t-form-item>
+    </SearchBox>
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无记录" />
@@ -29,17 +42,24 @@
         </template>
       </t-table>
     </t-loading>
-    <div v-if="total > 0" class="manage-pager">
-      <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
-    </div>
-  </t-card>
+    <t-pagination
+      v-if="total > 0"
+      v-model="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      style="margin-top: 12px; justify-content: flex-end"
+      @change="load"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { auditApi, type AuditLog } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import ToolBox from '@/manage/components/ToolBox.vue';
+import SearchBox from '@/manage/components/SearchBox.vue';
 
 const loading = ref(false);
 const action = ref('');
@@ -85,3 +105,11 @@ function reload() {
 
 onMounted(load);
 </script>
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.audit-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+</style>
