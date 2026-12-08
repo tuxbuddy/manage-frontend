@@ -159,8 +159,11 @@ import TChatSender from '@/pages/ai/components/AiChatSender.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
 import '@/pages/ai/style/highlight.css';
+import { useRoute } from 'vue-router';
 import aiApi, { AI_CHAT_STREAM_URL, buildAiAuthHeaders } from '@/service/ai';
 import { AiHttpError, formatAiChatError } from '@/pages/ai/utils/aiErrors';
+// setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
+const route = useRoute();
 const emit = defineEmits<{
   'session-placeholder': [{ clientKey: string }];
   'session-bound': [{ clientKey: string; sessionId: string }];
@@ -1532,6 +1535,11 @@ const handleData = async (
 
     if (sessionId.value) {
       requestParams.session_id = sessionId.value;
+    }
+    // 带上控制台当前项目：ai-service 的工具（如主机统计）默认按项目作用域查询。
+    const projectId = Number(route.query.project_id || 0);
+    if (projectId > 0) {
+      requestParams.project_id = String(projectId);
     }
 
     const response = await fetch(AI_CHAT_STREAM_URL, {
