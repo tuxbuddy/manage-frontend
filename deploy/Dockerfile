@@ -3,10 +3,10 @@ FROM ${RUNTIME_IMAGE}
 ENV ENTRY=/home
 ENV DEST=/usr/share/nginx/html
 ENV CONF=/etc/nginx
-RUN groupadd -g 1001 旧系统 \
-    && useradd -u 1001 -g 1001 旧系统 \
-    && mkdir -p /data/旧系统-frontend \
-    && chown -R 旧系统:旧系统 /data/旧系统-frontend \
+RUN groupadd -g 1001 ocmanager \
+    && useradd -u 1001 -g 1001 ocmanager \
+    && mkdir -p /data/ocmanager-frontend \
+    && chown -R ocmanager:ocmanager /data/ocmanager-frontend \
     && dnf install -y nginx vi telnet net-tools \
     && dnf clean all \
     && chown -R nginx:nginx /var/lib/nginx
