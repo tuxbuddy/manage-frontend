@@ -31,7 +31,7 @@
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无记录" />
-      <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+      <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
         <template #action_tag="{ row }">
           <t-tag :theme="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" variant="light">{{ row.action }}</t-tag>
         </template>

@@ -3,13 +3,39 @@
 // 切换项目 = 记忆 LAST_PROJECT_ID 并跳转部门总览（与原版「切项目回第一个菜单」一致）。
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { manageApi, type Project } from '@/manage/api';
+import { manageApi, manageSession, type Project } from '@/manage/api';
 
 const LAST_PROJECT_KEY = 'LAST_PROJECT_ID';
 
 const projects = ref<Project[]>([]);
 const loaded = ref(false);
 let loadPromise: Promise<Project[]> | null = null;
+// cacheOwner 记录缓存归属的登录身份；身份变化必须让缓存的可见部门列表失效，
+// 否则同一标签页内换账号登录会沿用上一个账号的列表与作用域
+// （实测：admin 的 22 个部门被普通用户复用，落地到无权部门，整屏 0 台主机）。
+let cacheOwner = '';
+
+function sessionKey(): string {
+  const user = manageSession.user();
+  return user ? String(user.id) : '';
+}
+
+/** resetProjectScope：清空部门列表缓存与记忆，登录/登出时必须调用。 */
+export function resetProjectScope(): void {
+  cacheOwner = sessionKey();
+  projects.value = [];
+  loaded.value = false;
+  loadPromise = null;
+  localStorage.removeItem(LAST_PROJECT_KEY);
+}
+
+function ensureOwner(): void {
+  if (cacheOwner === sessionKey()) return;
+  cacheOwner = sessionKey();
+  projects.value = [];
+  loaded.value = false;
+  loadPromise = null;
+}
 
 export function lastProjectId(): number {
   return Number(localStorage.getItem(LAST_PROJECT_KEY) || 0);
@@ -20,6 +46,7 @@ export function useProjectScope() {
   const router = useRouter();
 
   async function ensureProjects(): Promise<Project[]> {
+    ensureOwner();
     // 空列表不缓存：新部门创建后下次拉取能拿到。
     if (loaded.value && projects.value.length > 0) return projects.value;
     if (!loadPromise) {

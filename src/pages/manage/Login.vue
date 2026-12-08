@@ -37,6 +37,7 @@ import { reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
+import { resetProjectScope } from '@/manage/projectScope';
 
 const router = useRouter();
 const formRef = ref();
@@ -56,6 +57,8 @@ async function onSubmit() {
   try {
     const data = await manageApi.login(form.username.trim(), form.password);
     manageSession.save(data.token, data.user);
+    // 换账号登录必须丢弃上一个身份的部门列表/作用域缓存。
+    resetProjectScope();
     MessagePlugin.success('登录成功');
     await router.replace('/manage/dashboard');
   } catch (error: any) {

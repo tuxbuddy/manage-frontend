@@ -30,7 +30,7 @@
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无物料" />
-      <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+      <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
         <template #size_display="{ row }">{{ formatSize(row.size) }}</template>
         <template #action="{ row }">
           <t-space size="small">

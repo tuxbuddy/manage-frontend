@@ -177,6 +177,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
 import { TERMS } from '@/manage/terms';
+import { resetProjectScope } from '@/manage/projectScope';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ProjectSelector from '@/manage/components/ProjectSelector.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
@@ -256,6 +257,8 @@ async function submitPassword() {
 
 function logout() {
   manageSession.clear();
+  // 退出时一并清掉部门列表缓存与 LAST_PROJECT_ID，避免下一个账号继承作用域。
+  resetProjectScope();
   MessagePlugin.success('已退出登录');
   router.replace('/manage/login');
 }

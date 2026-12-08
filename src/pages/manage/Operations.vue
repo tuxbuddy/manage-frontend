@@ -36,7 +36,7 @@
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无运维任务" />
-      <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+      <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
         <template #status="{ row }">
           <t-tag :theme="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
         </template>
