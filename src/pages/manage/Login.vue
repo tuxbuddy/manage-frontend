@@ -2,7 +2,7 @@
   <!-- 登录页：复刻原版 login（背景图 + logo + 账号/密码 + 块级登录按钮 + 版权页脚）。 -->
   <div class="login-wrapper">
     <div class="login-panel">
-      <img class="login-logo" src="@/assets/旧系统-logo.png" alt="旧系统" />
+      <img class="login-logo" src="@/assets/ai-logo.png" alt="管理控制台" />
       <t-form ref="formRef" :data="form" :rules="rules" label-width="0" @submit="onSubmit">
         <t-form-item name="username">
           <t-input v-model="form.username" size="large" clearable placeholder="请输入账号" autocomplete="username">
