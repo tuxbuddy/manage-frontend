@@ -29,6 +29,20 @@ export function agentInstalledTag(installed: boolean): { label: string; theme: '
   return installed ? { label: '已安装', theme: 'success' } : { label: '未安装', theme: 'warning' };
 }
 
+// 设备类型（server_sub_type）：agent 上报 physical / virtual / unknown。
+// 控制台统一走这里，避免各处自己写映射导致文案不一致。
+export const DEVICE_TYPE = {
+  physical: '物理机',
+  virtual: '虚拟机',
+  container: '容器',
+} as const;
+
+export function deviceTypeLabel(value?: string | null): string {
+  const key = (value || '').trim().toLowerCase();
+  if (!key) return '-';
+  return (DEVICE_TYPE as Record<string, string>)[key] || value || '-';
+}
+
 export const ARCH_OPTIONS = [
   { label: 'noarch', value: 'noarch' },
   { label: 'src', value: 'src' },

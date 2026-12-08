@@ -213,7 +213,7 @@ import {
   type PluginGroup,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
-import { TERMS, agentStatusOf } from '@/manage/terms';
+import { TERMS, agentStatusOf, deviceTypeLabel } from '@/manage/terms';
 import StatusText from '@/manage/components/StatusText.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
@@ -316,10 +316,8 @@ const commandColumns = [
 
 const clusterName = computed(() =>
   clusters.value.find((item) => item.id === agent.value?.cluster_id)?.name || '-');
-const deviceTypeText = computed(() => {
-  const map: Record<string, string> = { physical: '物理机', virtual: '虚拟机', container: '容器' };
-  return map[agent.value?.server_sub_type || ''] || agent.value?.server_sub_type || '-';
-});
+// 映射统一在 @/manage/terms，避免与主机列表两处文案漂移。
+const deviceTypeText = computed(() => deviceTypeLabel(agent.value?.server_sub_type));
 const latestRows = computed(() =>
   latest.value.map((row, index) => ({
     row_key: `${row.metric}-${index}`,

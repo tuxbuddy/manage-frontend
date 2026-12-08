@@ -78,6 +78,7 @@
           {{ agentInstalledTag(row.agent_installed).label }}
         </t-tag>
       </template>
+      <template #server_sub_type="{ row }">{{ deviceTypeLabel(row.server_sub_type) }}</template>
       <template #maintainer="{ row }">{{ row.maintainer || '-' }}</template>
       <template #last_seen="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
       <template #action="{ row }">
@@ -218,7 +219,7 @@ import {
   type ProjectOverview,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
-import { agentInstalledTag, agentStatusOf, TERMS } from '@/manage/terms';
+import { agentInstalledTag, agentStatusOf, deviceTypeLabel, TERMS } from '@/manage/terms';
 import { useProjectScope } from '@/manage/projectScope';
 import StatCard from '@/manage/components/StatCard.vue';
 import ToolBox from '@/manage/components/ToolBox.vue';
