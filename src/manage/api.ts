@@ -158,8 +158,8 @@ http.interceptors.response.use(
 function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   return http.get(url, { params }) as unknown as Promise<T>;
 }
-function post<T>(url: string, data?: unknown): Promise<T> {
-  return http.post(url, data ?? {}) as unknown as Promise<T>;
+function post<T>(url: string, data?: unknown, config?: { timeout?: number }): Promise<T> {
+  return http.post(url, data ?? {}, config) as unknown as Promise<T>;
 }
 function patch<T>(url: string, data?: unknown): Promise<T> {
   return http.patch(url, data ?? {}) as unknown as Promise<T>;
@@ -865,8 +865,9 @@ export const aiLegacyApi = {
     });
     return response as unknown as Blob;
   },
+  // AI 分析由上游模型生成，单次调用 20~60s，必须放宽超时，否则会被全局 20s 打断。
   analyzeRepository: (repositoryId: number) =>
-    post<{ session: LegacyAISession; answer: string }>(`/api/v1/repositories/${repositoryId}/ai-analysis`),
+    post<{ session: LegacyAISession; answer: string }>(`/api/v1/repositories/${repositoryId}/ai-analysis`, {}, { timeout: 180000 }),
   chatStream: async (
     payload: {
       session_id: number;
@@ -1086,9 +1087,12 @@ export interface RepositoryAIAnalysis {
 }
 
 export const repositoryAIApi = {
+  // 同 analyzeRepository：仓库 AI 分析耗时明显超过默认 20s，单独放宽到 180s。
   analyze: (repositoryId: number) =>
     post<{ session: LegacyAISession; answer: string; analysis?: RepositoryAIAnalysis }>(
       `/api/v1/repositories/${repositoryId}/ai-analysis`,
+      {},
+      { timeout: 180000 },
     ),
   context: (repositoryId: number) =>
     get<{ context: string }>(`/api/v1/repositories/${repositoryId}/ai-context`),
