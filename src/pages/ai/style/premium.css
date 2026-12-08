@@ -1,0 +1,197 @@
+/**
+ * AI 助手 premium 视觉层。
+ * 叠加在 style/index.css（变量层）之后加载：变量覆盖 + 装饰层 + 动效。
+ * 主色：靛蓝→紫→青的极光渐变（与 TDesign 主蓝同族）。
+ */
+
+/* ---------- 主题变量覆盖 ---------- */
+.ai-chat-root {
+  --td-chat-background-color: rgba(255, 255, 255, 0.86);
+  --chat-user-msg-bg: #5b7cfa;
+  --chat-user-msg-color: #ffffff;
+  --chat-window-header-bg: rgba(255, 255, 255, 0.72);
+  --chat-history-bg: rgba(255, 255, 255, 0.55);
+  --chat-panel-bg: rgba(255, 255, 255, 0.72);
+  --chat-history-item-hover: rgba(99, 102, 241, 0.08);
+  --chat-history-item-active: rgba(99, 102, 241, 0.16);
+  --chat-suggestion-card-bg: rgba(246, 247, 255, 0.9);
+  --chat-suggestion-card-hover-bg: rgba(228, 233, 255, 0.95);
+  --chat-suggestion-card-active-bg: rgba(218, 226, 255, 1);
+  --md-code-bg: rgba(246, 248, 255, 0.9);
+  --md-scrollbar-thumb: rgba(99, 102, 241, 0.35);
+  --md-scrollbar-thumb-hover: rgba(99, 102, 241, 0.55);
+}
+
+/* ---------- 极光背景（两层光斑，随时间漂移） ---------- */
+.ai-route {
+  position: relative;
+  background: linear-gradient(160deg, #eef1ff 0%, #f3f0ff 55%, #edf6ff 100%);
+}
+
+.ai-route::before,
+.ai-route::after {
+  content: '';
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  filter: blur(38px);
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ai-route::before {
+  top: -140px;
+  left: -320px;
+  background: radial-gradient(circle at 30% 30%, rgba(99, 102, 241, 0.7), rgba(139, 92, 246, 0.28) 55%, transparent 68%);
+  animation: ai-aurora-a 22s ease-in-out infinite alternate;
+}
+
+.ai-route::after {
+  bottom: -260px;
+  right: -300px;
+  background: radial-gradient(circle at 70% 70%, rgba(34, 211, 238, 0.55), rgba(139, 92, 246, 0.42) 48%, transparent 72%);
+  animation: ai-aurora-b 26s ease-in-out infinite alternate;
+}
+
+@keyframes ai-aurora-a {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(90px, 50px) scale(1.15); }
+}
+
+@keyframes ai-aurora-b {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(-80px, -60px) scale(1.1); }
+}
+
+/* 内容浮在光斑之上 */
+.ai-route > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 聊天头部：品牌渐变底 ---------- */
+.ai-route .chat-header {
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.1) 0%, rgba(34, 211, 238, 0.06) 45%, rgba(255, 255, 255, 0) 100%);
+  border-bottom: 1px solid rgba(99, 102, 241, 0.12);
+}
+
+/* ---------- 聊天主卡：玻璃拟态 ---------- */
+.ai-route .chat-page {
+  background:
+    linear-gradient(180deg, rgba(99, 102, 241, 0.055) 0%, rgba(255, 255, 255, 0) 120px),
+    linear-gradient(180deg, rgba(34, 211, 238, 0.04) 0%, rgba(255, 255, 255, 0) 180px),
+    rgba(255, 255, 255, 0.88);
+  border-radius: 16px;
+  border: 1px solid rgba(99, 102, 241, 0.16);
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 18px 50px rgba(80, 63, 205, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+/* ---------- 渐变 AI 词标 ---------- */
+.ai-route .ai-wordmark--brand,
+.ai-chat-root .ai-wordmark--brand {
+  background: linear-gradient(135deg, #4f7cff 0%, #8b5cf6 55%, #22d3ee 120%);
+  background-size: 180% 180%;
+  color: #fff;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+  animation: ai-wordmark-shift 7s ease-in-out infinite alternate;
+}
+
+@keyframes ai-wordmark-shift {
+  from { background-position: 0% 0%; }
+  to { background-position: 100% 100%; }
+}
+
+/* ---------- 历史侧栏：玻璃 + 渐变激活 ---------- */
+.ai-route .history-sidebar-wrap {
+  border-radius: 12px;
+  border: 1px solid rgba(99, 102, 241, 0.14);
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.ai-route .history-sidebar-wrap .history-search-input .t-input {
+  border-radius: 8px;
+}
+
+/* ---------- 仓库分析条：品牌色渐变左边线 ---------- */
+.ai-route .repository-analysis-bar {
+  border-left: 3px solid transparent;
+  border-image: linear-gradient(180deg, #4f7cff, #8b5cf6) 1;
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.07), rgba(255, 255, 255, 0.6));
+}
+
+/* ---------- 消息入场动画与滚动条 ---------- */
+.ai-route .t-chat__item {
+  animation: ai-msg-in 0.28s ease both;
+}
+
+@keyframes ai-msg-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ai-route *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.ai-route *::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.3);
+  border-radius: 8px;
+}
+
+.ai-route *::-webkit-scrollbar-thumb:hover {
+  background: rgba(99, 102, 241, 0.5);
+}
+
+.ai-route *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- 输入区：聚焦光环 + 渐变发送键 ---------- */
+.ai-route .t-chat textarea {
+  border-radius: 12px;
+}
+
+.ai-route .t-chat textarea:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.ai-chat-root button[aria-label='发送消息'] {
+  background: linear-gradient(135deg, #4f7cff, #8b5cf6);
+  border: none;
+  color: #fff;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.ai-chat-root button[aria-label='发送消息']:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.4);
+  filter: brightness(1.05);
+}
+
+.ai-chat-root button[aria-label='发送消息']:disabled {
+  background: #c9d2f5;
+  box-shadow: none;
+  transform: none;
+}
+
+/* ---------- 建议卡片：悬浮抬升 ---------- */
+.ai-route [class*='suggestion'] [class*='card'],
+.ai-chat-root .t-chat__suggestion {
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ai-route [class*='suggestion'] [class*='card']:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
+}

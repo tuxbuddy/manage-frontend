@@ -167,7 +167,7 @@ const defaultRouterList = [
         path: 'ai',
         name: 'ManageAI',
         meta: { title: 'AI 智能助手', noBreadcrumb: true },
-        component: () => import('@/pages/manage/Ai.vue'),
+        component: () => import('@/pages/ai/index.vue'),
       },
       {
         path: 'commands',

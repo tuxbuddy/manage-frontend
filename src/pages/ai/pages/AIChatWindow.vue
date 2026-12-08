@@ -24,7 +24,7 @@
           :loading="repositoryActionLoading"
           @click="retryRepositoryTask"
         >
-          由 旧系统 重试
+          由服务端重试
         </t-button>
       </t-space>
     </div>
@@ -249,7 +249,7 @@ async function retryRepositoryTask() {
     const task = response?.task;
     if (!task?.id) throw new Error('retry response is incomplete');
     await appendRepositoryFeedback(task.id, 'TASK_CREATED');
-    MessagePlugin.success(`旧系统 重试任务已创建：${task.id}`);
+    MessagePlugin.success(`重试任务已创建：${task.id}`);
     trackRepositoryAction(task.id);
   } catch (error: any) {
     MessagePlugin.error(error?.msg || '创建重试任务失败');

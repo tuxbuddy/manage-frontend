@@ -12,6 +12,7 @@ const ChatPage = defineAsyncComponent({
   loader: async () => {
     await import('@/pages/ai/style/index.css');
     await import('@/pages/ai/style/markdown.less');
+    await import('@/pages/ai/style/premium.css');
     return import('@/pages/ai/pages/AIChatWindow.vue');
   },
   onError: (err) => {

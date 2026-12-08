@@ -289,7 +289,7 @@ function logout() {
       width: 180px;
       height: 36px;
       margin-left: 24px;
-      background: url('@/assets/logo-white.png') no-repeat;
+      background: url('/tuxmanage-logo-white.svg') no-repeat;
       background-size: contain;
 
       &:hover {
@@ -442,5 +442,24 @@ function logout() {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+</style>
+
+<style lang="less" scoped>
+/* ===== premium 点缀层（纯附加，不影响既有壳层规则）===== */
+.console-logo {
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+.console-logo:hover {
+  filter: drop-shadow(0 0 10px rgba(99, 102, 241, 0.55)) brightness(1.15);
+  transform: translateY(-1px);
+}
+
+.manage-console {
+  /* 内容区极淡的顶部冷色渐变，与深色顶栏衔接 */
+  background:
+    linear-gradient(180deg, rgba(99, 102, 241, 0.05) 0%, rgba(245, 247, 255, 0) 120px),
+    var(--td-bg-color-page, #f5f7fa);
 }
 </style>
