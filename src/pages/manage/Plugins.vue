@@ -164,6 +164,28 @@ const installForm = reactive({
   config: "name: sysinfo-collector\ncron: '0 */5 * * * *'\ntimeout: 60\n",
 });
 
+// 控制面错误是英文，界面按码表翻译；未收录的原样透出，便于排查。
+const ERROR_TEXT: Record<string, string> = {
+  'invalid plugin name': '插件名不合法（字母或数字开头，只能包含字母、数字、点、下划线、短横线，最长 64 位）',
+  'plugin name is too long': '插件名过长（最长 128 位）',
+  'plugin is required': '请填写插件名',
+  'plugin (YAML) is required': '请填写插件 YAML',
+  'config (YAML) is required': '请填写插件 YAML',
+  'config (YAML) is invalid': '插件 YAML 格式错误',
+  'config (YAML) must be a mapping': '插件 YAML 必须是键值映射（key: value）',
+  'config (YAML) is too large': '插件 YAML 过大（上限 64KB）',
+  'artifact_id is required': '请选择物料',
+  'unsupported plugin action': '不支持的插件操作',
+  'agent is not assigned to a project': '该节点未归入任何项目',
+  'project admin required': '需要项目管理员权限',
+};
+const pluginNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+function errorText(error: any, fallback: string): string {
+  const raw = String(error?.message || '').trim();
+  return ERROR_TEXT[raw] || raw || fallback;
+}
+
 const columns = [
   { colKey: 'agent', title: '节点', width: 170 },
   { colKey: 'plugin', title: '插件', width: 180 },
@@ -228,7 +250,7 @@ async function load() {
       row_key: `${row.agent_id}-${row.name}`,
     }));
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载插件失败');
+    MessagePlugin.error(errorText(error, '加载插件失败'));
   } finally {
     loading.value = false;
   }
@@ -271,7 +293,7 @@ async function refreshAgent() {
     MessagePlugin.info(`已下发清单刷新任务 #${data.task?.id || ''}`);
     await finishAction(data.task);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下发失败');
+    MessagePlugin.error(errorText(error, '下发失败'));
   } finally {
     refreshing.value = false;
   }
@@ -283,13 +305,17 @@ async function openInstall() {
     artifacts.value = data.list || [];
     installVisible.value = true;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载物料失败');
+    MessagePlugin.error(errorText(error, '加载物料失败'));
   }
 }
 
 async function submitInstall() {
   if (!agentId.value || !installForm.plugin.trim() || !installForm.artifact_id) {
     MessagePlugin.warning('请选择节点、填写插件名并选择物料');
+    return;
+  }
+  if (!pluginNamePattern.test(installForm.plugin.trim())) {
+    MessagePlugin.warning('插件名不合法：字母或数字开头，只能包含字母、数字、点、下划线、短横线，最长 64 位');
     return;
   }
   installing.value = true;
@@ -304,7 +330,7 @@ async function submitInstall() {
     installVisible.value = false;
     await finishAction(data.task);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '安装失败');
+    MessagePlugin.error(errorText(error, '安装失败'));
   } finally {
     installing.value = false;
   }
@@ -318,11 +344,13 @@ function uninstall(row: ProjectPlugin) {
       try {
         const data = await instanceApi.pluginAction(row.agent_id, row.name, 'uninstall');
         MessagePlugin.info(`已下发卸载任务 #${data.task?.id || ''}`);
+        // 先关弹窗再轮询：waitForTask 最长等 40s，弹窗开着会一直挡住整页操作。
+        dialog.hide();
         await finishAction(data.task);
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '卸载失败');
+        dialog.hide();
+        MessagePlugin.error(errorText(error, '卸载失败'));
       }
-      dialog.hide();
     },
   });
 }
@@ -338,11 +366,12 @@ function act(row: ProjectPlugin, action: string) {
       try {
         const data = await instanceApi.pluginAction(row.agent_id, row.name, action);
         MessagePlugin.info(`已下发运维任务 #${data.task?.id || ''}`);
+        dialog.hide();
         await finishAction(data.task);
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '下发失败');
+        dialog.hide();
+        MessagePlugin.error(errorText(error, '下发失败'));
       }
-      dialog.hide();
     },
   });
 }
