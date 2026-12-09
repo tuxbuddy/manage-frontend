@@ -155,6 +155,8 @@ const columns = [
   { colKey: 'name', title: TERMS.CLUSTER, width: 240 },
   { colKey: 'agent_count', title: `${TERMS.INSTANCE}数量`, width: 140 },
   { colKey: 'description', title: '描述', ellipsis: true },
+  // 原版环境列表有「创建人」列；老数据未记录时显示 '-'
+  { colKey: 'creator_name', title: '创建人', width: 120, ellipsis: true },
   { colKey: 'created_at', title: '创建时间', width: 200 },
   { colKey: 'action', title: '操作', width: 240, fixed: 'right' },
 ];

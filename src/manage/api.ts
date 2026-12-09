@@ -297,6 +297,13 @@ export interface RepositoryTask {
   failed: number;
   created_at: number;
   finished_at: number;
+  // 原版任务总览的「执行节点 / 失败摘要」。
+  storage_node_id?: number;
+  storage_node_name?: string;
+  failure_summary?: string;
+  // 原版任务总览的「开始时间 / 触发方式」。
+  started_at?: number;
+  trigger?: string;
 }
 
 export interface RepositoryRevision {
@@ -477,6 +484,9 @@ export interface Cluster {
   name: string;
   description: string;
   agent_count: number;
+  // 原版环境列表「创建人」列。
+  created_by?: number;
+  creator_name?: string;
   created_at: number;
   updated_at: number;
 }

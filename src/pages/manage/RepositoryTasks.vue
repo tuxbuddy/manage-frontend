@@ -106,7 +106,10 @@
             <t-tag :theme="statusTheme(current.status)" light>{{ statusText(current.status) }}</t-tag>
           </t-descriptions-item>
           <t-descriptions-item label="创建时间">{{ formatTime(current.created_at) }}</t-descriptions-item>
+          <t-descriptions-item label="开始时间">{{ current.started_at ? formatTime(current.started_at) : '-' }}</t-descriptions-item>
           <t-descriptions-item label="结束时间">{{ formatTime(current.finished_at) }}</t-descriptions-item>
+          <t-descriptions-item label="触发方式">{{ TRIGGER_LABEL[current.trigger || ''] || '-' }}</t-descriptions-item>
+          <t-descriptions-item label="执行节点">{{ current.storage_node_name || '-' }}</t-descriptions-item>
           <t-descriptions-item label="处理进度" :span="2">
             {{ current.succeeded }} 成功 / {{ current.failed }} 失败 / 共 {{ current.total }}
           </t-descriptions-item>
@@ -239,11 +242,26 @@ const ALL_TASK_COLUMNS = [
   { colKey: 'progress', title: '进度', width: 150 },
   { colKey: 'summary', title: '摘要', ellipsis: true },
   { colKey: 'created', title: '创建时间', width: 170 },
+  { colKey: 'started', title: '开始时间', width: 170 },
+  { colKey: 'finished', title: '结束时间', width: 170 },
+  { colKey: 'trigger_display', title: '触发方式', width: 100 },
+  { colKey: 'storage_node_name', title: '执行节点', width: 130, ellipsis: true },
+  { colKey: 'failure_summary', title: '失败摘要', width: 200, ellipsis: true },
   { colKey: 'duration', title: '耗时', width: 100 },
   { colKey: 'action', title: '操作', width: 100, fixed: 'right' },
 ];
 const TASK_FIXED_COLUMNS = ['action'];
-const DEFAULT_TASK_COLUMNS = ['repository', 'type', 'status', 'progress', 'summary', 'created', 'duration'];
+// 触发方式中文名（后端存 manual / schedule / node）
+const TRIGGER_LABEL: Record<string, string> = {
+  manual: '手动',
+  schedule: '定时',
+  node: '节点',
+};
+// 默认展示对齐原版任务总览：仓库/类型/状态/进度/执行节点/创建/开始/结束/触发方式/耗时
+const DEFAULT_TASK_COLUMNS = [
+  'repository', 'type', 'status', 'progress', 'storage_node_name', 'created', 'started', 'finished',
+  'trigger_display', 'failure_summary', 'duration',
+];
 const TASK_COLUMN_STORAGE_KEY = 'repo-task-visible-columns';
 
 function loadTaskColumns(): string[] {
@@ -363,6 +381,10 @@ const pagedRows = computed(() => {
   return filteredRows.value.slice(start, start + pageSize.value).map((row) => ({
     ...row,
     duration: formatDuration(row as { created_at?: unknown; finished_at?: unknown; status?: string }),
+    // 原版任务总览的「开始时间 / 结束时间 / 触发方式」；缺失时统一显示 '-'。
+    started: row.started_at ? formatTime(row.started_at) : '-',
+    finished: row.finished_at ? formatTime(row.finished_at) : '-',
+    trigger_display: TRIGGER_LABEL[row.trigger || ''] || '-',
   }));
 });
 
