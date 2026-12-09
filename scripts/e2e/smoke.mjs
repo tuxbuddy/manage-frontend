@@ -94,12 +94,12 @@ try {
     .locator('.cmd-grid')
     .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
     .catch(() => 0);
-  results.push({ key: 'assert:commands', length: 1, errors: [], bad: [], extra: `hot=${hot} columns=${gridColumns}` });
+  results.push({ key: 'assert:commands', assert: true, length: 1, errors: [], bad: [], extra: `hot=${hot} columns=${gridColumns}` });
 } finally {
   await browser.close();
 }
 
-const failed = results.filter((item) => item.errors.length || item.bad.length || item.length < 20);
+const failed = results.filter((item) => !item.assert && (item.errors.length || item.bad.length || item.length < 20));
 const asserts = results.find((item) => item.key === 'assert:commands');
 const assertFailed = asserts && !/hot=6 columns=3/.test(asserts.extra || '');
 

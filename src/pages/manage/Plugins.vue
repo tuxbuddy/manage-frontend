@@ -23,7 +23,7 @@
     />
 
     <div class="plugins-stats">
-      <div class="plugins-stat"><div class="plugins-stat__label">插件条目</div><div class="plugins-stat__num">{{ rows.length }}</div></div>
+      <div class="plugins-stat"><div class="plugins-stat__label">插件条目</div><div class="plugins-stat__num">{{ filtered.length }}</div></div>
       <div class="plugins-stat"><div class="plugins-stat__label">运行中</div><div class="plugins-stat__num ok">{{ runningCount }}</div></div>
       <div class="plugins-stat"><div class="plugins-stat__label">启用</div><div class="plugins-stat__num">{{ enabledCount }}</div></div>
       <div class="plugins-stat"><div class="plugins-stat__label">失败</div><div class="plugins-stat__num" :class="{ bad: failedCount > 0 }">{{ failedCount }}</div></div>
