@@ -76,7 +76,7 @@
       </t-form-item>
       <t-form-item label="载荷 JSON">
         <t-textarea v-model="form.payload" :autosize="{ minRows: 6, maxRows: 14 }"
-          placeholder='例如 restart: {"reason":"maintenance"}；config_push: {"files":[{"path":"/etc/x.conf","content":"..."}]}' />
+          placeholder='例如 restart: {"reason":"maintenance"}；config_push: {"files":[{"path":"/etc/x.conf","content":"..."}]}；file_pull: {"local_path":"/var/log/messages"}；plugin_action: {"plugin":"sysinfo-collector","action":"status"}' />
       </t-form-item>
       <p class="manage-tip">agent 需开启 control_plane.enable_ops；升级/重启/包安装还分别需要 allow_upgrade / allow_restart / allow_package_install。</p>
       <div class="manage-dialog-actions">
@@ -123,6 +123,9 @@ const actions = [
   { value: 'restart', label: '重启（restart）' },
   { value: 'run_artifact', label: '物料执行（run_artifact）' },
   { value: 'package_install', label: '包安装（package_install）' },
+  // 后端 8 种动作里这两项此前没进下拉，导致「文件拉取」「插件操作」只能绕到 API 才能下发。
+  { value: 'file_pull', label: '文件拉取（file_pull）' },
+  { value: 'plugin_action', label: '插件操作（plugin_action）' },
 ];
 
 const { projectId, bindScope } = useProjectScope();
