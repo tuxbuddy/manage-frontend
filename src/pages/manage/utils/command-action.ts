@@ -17,7 +17,14 @@ export interface ActionNotice {
 /** 控制面等待领取的上限（分钟），与 manage-service defaultPendingTTL 对齐。 */
 export const PENDING_TTL_MINUTES = 60;
 
-const NOT_PICKED_UP_RE = /timed out waiting for an agent to pick up the command/i;
+// 控制面文案此前是英文（历史记录仍是），现在改为中文「等待超时：节点未在有效期内领取命令…」，
+// 两种都要认，否则改文案会让老记录和新记录里的一类被当成「执行超时」。
+const NOT_PICKED_UP_RE =
+  /timed out waiting for an agent to pick up the command|节点未在有效期内领取命令/i;
+
+// 列表里给一列「原因」，只用一句话说明；详细解释留给详情的 alert。
+const NOT_PICKED_UP_REASON = '节点未领取（未开启 execute_commands 或节点离线）';
+
 
 const STATUS_LABELS: Record<string, string> = {
   pending: '等待执行',
@@ -30,6 +37,17 @@ const STATUS_LABELS: Record<string, string> = {
 /** 服务端 error 是否表示「没人领取」，而不是「执行超时」。 */
 export function isNotPickedUp(error?: string): boolean {
   return NOT_PICKED_UP_RE.test(error || '');
+}
+
+/** 列表「原因」列：只给一句话，详细解释在详情 alert 里。 */
+export function actionReasonShort(status: string, error?: string): string {
+  if (isNotPickedUp(error)) return NOT_PICKED_UP_REASON;
+  const text = (error || '').trim();
+  if (text) return text;
+  if (status === 'timeout') return '节点已领取但未回传结果';
+  if (status === 'running') return '执行中';
+  if (status === 'pending') return '等待节点领取';
+  return '-';
 }
 
 /**

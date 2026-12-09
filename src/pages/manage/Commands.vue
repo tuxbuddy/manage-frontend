@@ -290,7 +290,7 @@
           <h4 class="detail-title">输出内容</h4>
           <pre class="cmd-code cmd-output">{{ detail.output || actionOutputPlaceholder(detail.status, detail.error) }}</pre>
           <t-tag v-if="detail.output_truncated" theme="warning" light>输出已截断</t-tag>
-          <p v-if="detail.error" class="cmd-error">服务端信息：{{ detail.error }}</p>
+          <p v-if="detail.error" class="cmd-error">服务端信息：{{ failureReason(detail.error) }}</p>
         </template>
       </t-loading>
     </t-drawer>
@@ -315,8 +315,10 @@ import {
   actionExitCodeText,
   actionNotice,
   actionOutputPlaceholder,
+  actionReasonShort,
   actionStatusLabel,
 } from '@/pages/manage/utils/command-action';
+import { failureReason } from '@/pages/manage/utils/ops-labels';
 
 interface ParamEditor extends CommandParam {
   optionsText?: string;
@@ -678,9 +680,16 @@ const actionColumns = [
   { colKey: 'operator_name', title: '操作人', width: 110 },
   { colKey: 'created_display', title: '操作时间', width: 160 },
   { colKey: 'status', title: '状态', width: 110 },
+  // 失败/未执行记录直接给出原因，不必逐条打开详情
+  { colKey: 'reason_display', title: '原因', width: 220, ellipsis: true },
   { colKey: 'action', title: '操作', width: 130, fixed: 'right' },
 ];
-const actionRows = computed(() => actions.value);
+const actionRows = computed(() =>
+  actions.value.map((row) => ({
+    ...row,
+    reason_display: actionReasonShort(row.status, row.error),
+  })),
+);
 
 function statusHint(row: CommandAction): string {
   const notice = actionNotice(row.status, row.error, row.created_at);

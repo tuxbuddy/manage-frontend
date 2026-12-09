@@ -182,20 +182,7 @@ const targetColumns = [
   { colKey: 'result', title: '结果', ellipsis: true },
 ];
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: '等待执行',
-  running: '执行中',
-  sent: '已下发',
-  success: '已完成',
-  partial_success: '部分成功',
-  failed: '失败',
-  timeout: '超时',
-  canceled: '已取消',
-};
-function statusLabel(value: string) {
-  return STATUS_LABEL[value] || value;
-}
-
+// 状态中文名统一走 utils/ops-labels 的 statusLabel（含 target 的 sent / timeout / canceled）
 function statusTheme(value: string) {
   if (value === 'success') return 'success';
   if (value === 'failed' || value === 'timeout' || value === 'canceled') return 'danger';

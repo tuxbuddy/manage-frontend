@@ -646,6 +646,8 @@ export interface OpsTask {
   created_at: number;
   finished_at?: number;
   targets?: OpsTarget[];
+  // 任务级失败原因（第一个非成功目标的消息，已由后端兜底过空文案）
+  reason?: string;
 }
 
 // ==================== 历史归档清理（命令执行记录 / 运维任务） ====================

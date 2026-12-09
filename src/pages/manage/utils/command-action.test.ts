@@ -6,6 +6,7 @@ import {
   actionOutputPlaceholder,
   actionStatusLabel,
   isNotPickedUp,
+  actionReasonShort,
 } from './command-action';
 
 const NOT_PICKED_UP = 'timed out waiting for an agent to pick up the command';
@@ -60,5 +61,20 @@ describe('command-action', () => {
   it('failed 说明直接给出服务端错误；成功记录不提示', () => {
     expect(actionNotice('failed', 'command exited with code 1')?.text).toContain('exited with code 1');
     expect(actionNotice('success', '')).toBeNull();
+  });
+
+  it('中文收割文案同样识别为「没人领取」', () => {
+    const zh = '等待超时：节点未在有效期内领取命令（节点可能离线，或未开启 control_plane.execute_commands）';
+    expect(isNotPickedUp(zh)).toBe(true);
+    expect(actionStatusLabel('timeout', zh)).toBe('未执行');
+  });
+
+  it('列表原因列给一句话说明', () => {
+    expect(actionReasonShort('timeout', NOT_PICKED_UP)).toContain('节点未领取');
+    expect(actionReasonShort('timeout', '等待超时：节点未在有效期内领取命令')).toContain('节点未领取');
+    expect(actionReasonShort('failed', 'bash: x: command not found')).toBe('bash: x: command not found');
+    expect(actionReasonShort('timeout', '别的错误')).toBe('别的错误');
+    expect(actionReasonShort('timeout')).toBe('节点已领取但未回传结果');
+    expect(actionReasonShort('pending')).toBe('等待节点领取');
   });
 });
