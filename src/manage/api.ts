@@ -459,6 +459,9 @@ export const commandApi = {
   preview: (projectId: number, commandId: number, params: Record<string, string>) =>
     post<{ command_line: string; timeout_sec: number }>(
       `/api/v1/projects/${projectId}/commands/${commandId}/preview`, { params }),
+  // 归档清理：只删终态记录，dry_run 默认 true（先看数再删）。
+  cleanupActions: (projectId: number, data: CleanupPayload) =>
+    post<CleanupResult>(`/api/v1/projects/${projectId}/command-actions/cleanup`, data),
 };
 
 // ==================== 实例 / 集群 / 清单 ====================
@@ -645,6 +648,21 @@ export interface OpsTask {
   targets?: OpsTarget[];
 }
 
+// ==================== 历史归档清理（命令执行记录 / 运维任务） ====================
+
+export interface CleanupPayload {
+  before?: number;
+  statuses?: string[];
+  dry_run?: boolean;
+}
+
+export interface CleanupResult {
+  matched: number;
+  deleted: number;
+  dry_run: boolean;
+  statuses: string[];
+}
+
 export const opsApi = {
   create: (projectId: number, data: { action: string; agent_ids: number[]; payload?: Record<string, unknown> }) =>
     post<{ task: OpsTask }>(`/api/v1/projects/${projectId}/ops-tasks`, data),
@@ -653,6 +671,9 @@ export const opsApi = {
   get: (taskId: number) => get<{ task: OpsTask }>(`/api/v1/ops-tasks/${taskId}`),
   cancel: (taskId: number) => post<{ task: OpsTask }>(`/api/v1/ops-tasks/${taskId}/cancel`),
   retry: (taskId: number) => post<{ task: OpsTask }>(`/api/v1/ops-tasks/${taskId}/retry`),
+  // 归档清理：只删终态任务及其 target，dry_run 默认 true。
+  cleanup: (projectId: number, data: CleanupPayload) =>
+    post<CleanupResult>(`/api/v1/projects/${projectId}/ops-tasks/cleanup`, data),
 };
 
 // ==================== 物料 ====================

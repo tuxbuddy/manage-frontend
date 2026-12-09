@@ -55,6 +55,10 @@
           <t-button theme="primary" @click="reloadActions">
             <template #icon><t-icon name="search" /></template>
           </t-button>
+          <t-button variant="outline" theme="danger" @click="cleanupActions">
+            <template #icon><t-icon name="delete" /></template>
+            清理历史
+          </t-button>
         </div>
       </t-tab-panel>
     </t-tabs>
@@ -684,6 +688,39 @@ async function loadActions(showLoading = true) {
   } finally {
     if (showLoading) actionLoading.value = false;
   }
+}
+
+// 归档清理：先 dry-run 看命中数，确认后再真删；在途记录后端一律保留。
+async function cleanupActions() {
+  if (!projectId.value) return;
+  let matched = 0;
+  try {
+    const dry = await commandApi.cleanupActions(projectId.value, { dry_run: true });
+    matched = dry.matched;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '统计可清理记录失败');
+    return;
+  }
+  if (!matched) {
+    MessagePlugin.info('没有可清理的终态记录（执行中与等待执行的记录不参与清理）');
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: '清理执行记录',
+    body: `将永久删除 ${matched} 条终态记录（已完成 / 执行失败 / 执行超时）。执行中与等待执行的记录会保留。`,
+    confirmBtn: '删除',
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide();
+      try {
+        const res = await commandApi.cleanupActions(projectId.value as number, { dry_run: false });
+        MessagePlugin.success(`已清理 ${res.deleted} 条执行记录`);
+        await loadActions();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '清理失败');
+      }
+    },
+  });
 }
 
 function reloadActions() {

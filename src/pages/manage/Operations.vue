@@ -11,6 +11,10 @@
           <template #icon><t-icon name="refresh" /></template>
           刷新
         </t-button>
+        <t-button variant="outline" theme="danger" @click="cleanupTasks">
+          <template #icon><t-icon name="delete" /></template>
+          清理历史
+        </t-button>
       </template>
     </ToolBox>
 
@@ -108,6 +112,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
@@ -210,6 +215,40 @@ async function load() {
 function reload() {
   page.value = 1;
   load();
+}
+
+// 归档清理：先 dry-run 看命中数，确认后再真删；在途任务后端一律保留。
+async function cleanupTasks() {
+  if (!projectId.value) return;
+  let matched = 0;
+  try {
+    const dry = await opsApi.cleanup(projectId.value, { dry_run: true });
+    matched = dry.matched;
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '统计可清理任务失败');
+    return;
+  }
+  if (!matched) {
+    MessagePlugin.info('没有可清理的终态任务（等待执行与执行中的任务不参与清理）');
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: '清理运维任务',
+    body: `将永久删除 ${matched} 条终态任务（已完成 / 部分成功 / 失败 / 已取消）及其执行明细。等待执行与执行中的任务会保留。`,
+    confirmBtn: '删除',
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide();
+      try {
+        const res = await opsApi.cleanup(projectId.value as number, { dry_run: false });
+        MessagePlugin.success(`已清理 ${res.deleted} 条运维任务`);
+        page.value = 1;
+        await load();
+      } catch (error: any) {
+        MessagePlugin.error(error?.message || '清理失败');
+      }
+    },
+  });
 }
 
 const createVisible = ref(false);
