@@ -153,15 +153,16 @@ const action = ref('');
 const loading = ref(false);
 
 const columns = [
-  { colKey: 'id', title: 'ID', width: 70 },
-  { colKey: 'action_display', title: '动作', width: 170 },
-  { colKey: 'status', title: '状态', width: 130 },
-  // 失败/超时任务直接给出原因，不必逐个进详情
-  { colKey: 'reason_display', title: '原因', width: 300, ellipsis: true },
-  { colKey: 'summary_display', title: '摘要', ellipsis: true },
-  { colKey: 'creator_name', title: '创建人', width: 110 },
-  { colKey: 'created_display', title: '创建时间', width: 170 },
-  { colKey: 'action_op', title: '操作', width: 150 },
+  { colKey: 'id', title: 'ID', width: 64 },
+  { colKey: 'action_display', title: '动作', width: 140 },
+  { colKey: 'status', title: '状态', width: 100 },
+  // 失败/超时任务直接给出原因；不设固定宽度，让它吃掉剩余空间，
+  // 否则固定列加总超过视口会把「摘要」和「操作」挤没。
+  { colKey: 'reason_display', title: '原因', ellipsis: true },
+  { colKey: 'summary_display', title: '摘要', width: 150, ellipsis: true },
+  { colKey: 'creator_name', title: '创建人', width: 90, ellipsis: true },
+  { colKey: 'created_display', title: '创建时间', width: 150 },
+  { colKey: 'action_op', title: '操作', width: 120, fixed: 'right' },
 ];
 const tableRows = computed(() =>
   rows.value.map((row) => ({
