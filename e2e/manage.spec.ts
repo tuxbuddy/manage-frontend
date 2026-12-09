@@ -120,6 +120,7 @@ async function loginAsSeededUser(page: import('@playwright/test').Page, seed: Se
 test('admin 登录后可以访问主机、插件与整机监控页面', async ({ page }) => {
   await page.goto('/#/manage/login');
   await expect(page.getByPlaceholder('请输入登录密码')).toBeVisible();
+  await page.getByPlaceholder('请输入账号').fill('admin');
   await page.getByPlaceholder('请输入登录密码').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: '登录' }).click();
   await expect(page).toHaveURL(/#\/manage\/dashboard/);
