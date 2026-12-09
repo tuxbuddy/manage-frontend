@@ -111,6 +111,7 @@
                     <span>{{ item.samples[item.samples.length - 1] ? formatTime(item.samples[item.samples.length - 1].ts, 'm') : '' }}</span>
                   </div>
                   <div class="chart-card__stats">
+                    <span v-if="item.insufficient" class="chart-card__warn">采样点不足，速率需至少 2 个采样点</span>
                     <span>当前 <b :class="item.level">{{ item.latest_display }}</b></span>
                     <span>最大 <b>{{ item.max_display }}</b></span>
                     <span>最小 <b>{{ item.min_display }}</b></span>
@@ -177,7 +178,14 @@ import {
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { CHART_COLORS } from '@/manage/terms';
-import { formatMetric, latestRowsFromSeries } from '@/pages/manage/utils/metric-format';
+import {
+  aggregateCounterRates,
+  formatMetric,
+  isCounterMetric,
+  latestRowsFromSeries,
+  metricUnit,
+  toRateSamples,
+} from '@/pages/manage/utils/metric-format';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
@@ -188,7 +196,10 @@ const agentId = ref<number>();
 const metrics = ref<string[]>([]);
 const metricNames = ref<string[]>([]);
 const range = ref('1h');
+// 展示用采样序列：瞬时指标为服务端聚合序列，累计计数器为按节点差分后的速率序列。
 const samplesByMetric = ref<Record<string, MetricSample[]>>({});
+// 各指标原始采样点数，用于判断采样点是否足以计算速率。
+const rawCounts = ref<Record<string, number>>({});
 // 「最新值」表格数据源：单节点模式为节点快照，聚合模式由各指标序列末点回填。
 const latestRaw = ref<MetricSample[]>([]);
 const metaByName = ref<Record<string, MetricMeta>>({});
@@ -298,6 +309,7 @@ const series = computed(() => {
   const items = metrics.value
     .map((metric, index) => {
       const samples = samplesByMetric.value[metric] || [];
+      const rawCount = rawCounts.value[metric] || 0;
       const values = samples.map((item) => item.value);
       const max = values.length ? Math.max(...values) : 0;
       const min = values.length ? Math.min(...values) : 0;
@@ -314,10 +326,11 @@ const series = computed(() => {
       return {
         metric,
         samples,
+        insufficient: rawCount > 0 && samples.length === 0,
         points,
         color: CHART_COLORS[index % CHART_COLORS.length],
         label: metricLabel(metric),
-        unit: meta?.unit || '',
+        unit: metricUnit(metric, meta?.unit),
         level: metricLevel(metric, max),
         latest_display: values.length ? formatMetric(metric, samples[samples.length - 1].value) : '-',
         max_display: values.length ? formatMetric(metric, max) : '-',
@@ -490,6 +503,7 @@ async function query() {
   if (!projectId.value) return;
   if (metrics.value.length === 0) {
     samplesByMetric.value = {};
+    rawCounts.value = {};
     latestRaw.value = [];
     return;
   }
@@ -498,21 +512,41 @@ async function query() {
     const to = Math.floor(Date.now() / 1000);
     const from = to - rangeSeconds();
     const step = Math.max(30, Math.floor(rangeSeconds() / 240));
-    const results = await Promise.all(
-      metrics.value.map((metric) =>
-        metricMetaApi.series(projectId.value, {
-          agent_id: agentId.value || undefined,
-          metric,
-          from,
-          to,
-          step,
-          agg: 'avg',
-        }),
+    // 瞬时指标走服务端聚合序列；累计计数器必须取原始采样点，
+    // 先按节点差分成速率再跨节点平均（跨节点累计量级差异大，直接平均会产生假尖峰）。
+    const gaugeMetrics = metrics.value.filter((metric) => !isCounterMetric(metric));
+    const counterMetrics = metrics.value.filter((metric) => isCounterMetric(metric));
+    const [seriesResults, rawResults] = await Promise.all([
+      Promise.all(
+        gaugeMetrics.map((metric) =>
+          metricMetaApi.series(projectId.value, {
+            agent_id: agentId.value || undefined,
+            metric,
+            from,
+            to,
+            step,
+            agg: 'avg',
+          }),
+        ),
       ),
-    );
+      Promise.all(
+        counterMetrics.map((metric) =>
+          metricApi.query(projectId.value, {
+            agent_id: agentId.value || undefined,
+            metric,
+            from,
+            to,
+            limit: 10000,
+          }),
+        ),
+      ),
+    ]);
     const next: Record<string, MetricSample[]> = {};
-    metrics.value.forEach((metric, index) => {
-      next[metric] = (results[index].list || [])
+    const counts: Record<string, number> = {};
+    gaugeMetrics.forEach((metric, index) => {
+      const points = seriesResults[index].list || [];
+      counts[metric] = points.length;
+      next[metric] = points
         .slice()
         .sort((a, b) => a.bucket - b.bucket)
         .map((point) => ({
@@ -524,9 +558,15 @@ async function query() {
           ts: point.bucket,
         }));
     });
+    counterMetrics.forEach((metric, index) => {
+      const raw = rawResults[index].list || [];
+      counts[metric] = raw.length;
+      next[metric] = aggregateCounterRates(raw, step, metric);
+    });
     samplesByMetric.value = next;
+    rawCounts.value = counts;
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
-    await refreshLatest(agentId.value);
+    await refreshLatest(agentId.value, to);
   } catch (error: any) {
     MessagePlugin.error(error?.message || '加载指标失败');
   } finally {
@@ -534,14 +574,58 @@ async function query() {
   }
 }
 
-async function refreshLatest(agentID: number | undefined) {
+// 单节点模式下图表未选中的累计计数器没有序列可差分，按指标补一次窄窗口原始采样换算速率。
+async function fetchCounterRates(agentID: number, counterMetrics: string[], to: number) {
+  const rates: Record<string, { value: number; ts: number }> = {};
+  if (!projectId.value || !counterMetrics.length) return rates;
+  const from = to - 900;
+  const results = await Promise.all(
+    counterMetrics.map((metric) =>
+      metricApi.query(projectId.value, {
+        agent_id: agentID,
+        metric,
+        from,
+        to,
+        limit: 200,
+      }),
+    ),
+  );
+  results.forEach((result, index) => {
+    const samples = toRateSamples(result.list || []);
+    const last = samples[samples.length - 1];
+    if (last) rates[counterMetrics[index]] = { value: last.value, ts: last.ts };
+  });
+  return rates;
+}
+
+async function refreshLatest(agentID: number | undefined, to: number) {
   if (!agentID) {
     // 聚合模式没有单节点快照，用各指标序列末点回填，避免「最新值」表格恒为空。
     latestRaw.value = latestRowsFromSeries(series.value);
     return;
   }
   const latestData = await metricApi.latest(agentID);
-  latestRaw.value = latestData.list || [];
+  const rows = (latestData.list || []).map((row) => ({ ...row }));
+  // 累计计数器展示速率：优先用已查询的序列，未选中指标的计数器再补一次窄窗口采样。
+  const counters = rows.filter((row) => isCounterMetric(row.metric));
+  if (counters.length) {
+    const missing = counters
+      .filter((row) => !samplesByMetric.value[row.metric]?.length)
+      .map((row) => row.metric);
+    const extra = await fetchCounterRates(agentID, missing, to);
+    counters.forEach((row) => {
+      const samples = samplesByMetric.value[row.metric] || [];
+      const last = samples[samples.length - 1];
+      if (last) {
+        row.value = last.value;
+        row.ts = last.ts;
+      } else if (extra[row.metric]) {
+        row.value = extra[row.metric].value;
+        row.ts = extra[row.metric].ts;
+      }
+    });
+  }
+  latestRaw.value = rows;
 }
 
 async function openMeta() {
@@ -832,6 +916,7 @@ onMounted(async () => {
   &__stats {
     display: flex;
     justify-content: space-between;
+    flex-wrap: wrap;
     padding-top: 8px;
     margin-top: 6px;
     border-top: 1px solid var(--td-component-border);
@@ -845,6 +930,11 @@ onMounted(async () => {
     b.warn {
       color: #ed7b2f;
     }
+  }
+
+  &__warn {
+    flex: 0 0 100%;
+    color: #ed7b2f;
   }
 }
 
