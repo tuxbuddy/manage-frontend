@@ -66,6 +66,7 @@
       <div class="portrait-filter__summary">
         <span v-if="currentAgentLabel" class="portrait-ip">{{ currentAgentLabel }}</span>
         <span>查询范围：最近 {{ rangeLabel }} · {{ metrics.length }} 项指标</span>
+        <span v-if="coverage">实际覆盖 {{ formatTime(coverage.from, 'm') }} ~ {{ formatTime(coverage.to, 'm') }}</span>
         <span v-if="lastRefreshAt">最近刷新 {{ lastRefreshAt }}</span>
       </div>
     </div>
@@ -341,6 +342,20 @@ const series = computed(() => {
   return items;
 });
 
+// 实际覆盖的时间范围：服务端采样点上限可能导致实际覆盖区间小于所选时间范围。
+// 序列点是时间桶起点，末桶还要算到桶结束，才是真正的覆盖范围。
+const coverage = computed(() => {
+  let from = 0;
+  let to = 0;
+  series.value.forEach((item) => {
+    item.samples.forEach((sample) => {
+      if (!from || sample.ts < from) from = sample.ts;
+      if (sample.ts > to) to = sample.ts;
+    });
+  });
+  return from && to ? { from, to: to + bucketStep() } : null;
+});
+
 // 按 group_ch_name 分组
 const groupedSeries = computed(() => {
   const map = new Map<string, typeof series.value>();
@@ -402,6 +417,11 @@ const latestRows = computed(() =>
     ts_display: formatTime(row.ts),
   })),
 );
+
+// 服务端降采样时间桶宽度（与查询参数一致）。
+function bucketStep() {
+  return Math.max(30, Math.floor(rangeSeconds() / 240));
+}
 
 function rangeSeconds() {
   switch (range.value) {
@@ -511,7 +531,7 @@ async function query() {
   try {
     const to = Math.floor(Date.now() / 1000);
     const from = to - rangeSeconds();
-    const step = Math.max(30, Math.floor(rangeSeconds() / 240));
+    const step = bucketStep();
     // 瞬时指标走服务端聚合序列；累计计数器必须取原始采样点，
     // 先按节点差分成速率再跨节点平均（跨节点累计量级差异大，直接平均会产生假尖峰）。
     const gaugeMetrics = metrics.value.filter((metric) => !isCounterMetric(metric));
