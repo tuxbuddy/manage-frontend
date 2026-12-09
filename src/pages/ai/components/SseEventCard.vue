@@ -269,6 +269,12 @@
           >
             提交选择中…
           </p>
+          <p
+            v-else-if="content.data?.expired"
+            class="sse-event__msg sse-event__msg--muted"
+          >
+            确认已过期，请重新发起
+          </p>
           <div class="sse-event__options">
             <template
               v-for="(opt, oi) in content.data?.options || []"
@@ -392,7 +398,9 @@ const emit = defineEmits<{
 const userConfirmLocked = computed(
   () =>
     !!props.content.data?.confirm_submitted ||
-    !!props.content.data?.confirm_submitting,
+    !!props.content.data?.confirm_submitting ||
+    // 过期确认：pending 已被 TTL 清掉，继续点只会拿到 410。
+    !!props.content.data?.expired,
 );
 
 function onUserConfirmOptionClick(opt: unknown) {

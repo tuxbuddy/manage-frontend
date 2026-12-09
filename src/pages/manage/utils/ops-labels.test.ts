@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_LABEL, actionLabel, summaryLabel } from './ops-labels';
+import { ACTION_LABEL, actionLabel, failureReason, statusLabel, summaryLabel } from './ops-labels';
 
 describe('actionLabel', () => {
   it('已知动作展示中文名与 code', () => {
@@ -48,5 +48,53 @@ describe('summaryLabel', () => {
     Object.keys(ACTION_LABEL).forEach((code) => {
       expect(summaryLabel(code + ' to 2 agents')).toContain('→ 2 台主机');
     });
+  });
+});
+
+describe('statusLabel', () => {
+  it('覆盖 target 的 sent / timeout / canceled', () => {
+    expect(statusLabel('sent')).toBe('已下发');
+    expect(statusLabel('timeout')).toBe('超时');
+    expect(statusLabel('canceled')).toBe('已取消');
+    expect(statusLabel('failed')).toBe('失败');
+  });
+
+  it('未知状态原样返回，空值占位', () => {
+    expect(statusLabel('weird')).toBe('weird');
+    expect(statusLabel('')).toBe('-');
+    expect(statusLabel(undefined)).toBe('-');
+  });
+});
+
+describe('failureReason', () => {
+  it('开关类原因翻成中文并指出开关名', () => {
+    expect(failureReason('restart is disabled by control_plane.allow_restart'))
+      .toBe('重启被节点开关禁用（control_plane.allow_restart=false）');
+    expect(failureReason('plugin_action is disabled by control_plane.allow_plugin_management'))
+      .toBe('插件操作被节点开关禁用（control_plane.allow_plugin_management=false）');
+  });
+
+  it('缺参数的已知原因给出可操作提示', () => {
+    expect(failureReason('config_fetch requires paths')).toContain('任务缺少 paths');
+    expect(failureReason('plugin_action requires plugin')).toContain('缺少插件名');
+  });
+
+  it('命令侧超时原因翻成中文', () => {
+    expect(failureReason('timed out waiting for an agent to pick up the command')).toContain('等待超时');
+    expect(failureReason('execution timed out (agent did not report a result)')).toContain('执行超时');
+  });
+
+  it('中文原因原样返回', () => {
+    const zh = 'agent 未在超时内领取任务（可能离线，或未开启 control_plane.enable_ops）';
+    expect(failureReason(zh)).toBe(zh);
+  });
+
+  it('未知英文原因原样返回，不隐藏信息', () => {
+    expect(failureReason('something odd happened')).toBe('something odd happened');
+  });
+
+  it('空值返回空串', () => {
+    expect(failureReason('')).toBe('');
+    expect(failureReason(undefined)).toBe('');
   });
 });

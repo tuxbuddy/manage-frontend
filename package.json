@@ -26,6 +26,7 @@
     "test:coverage": "echo \"no test:coverage specified,work in process\"",
     "lint:repository:quality": "ESLINT_USE_FLAT_CONFIG=false eslint src/pages/repository src/service/repository.ts --ext .ts,.vue --max-warnings 0 && node scripts/check-repository-comments.mjs && node --test scripts/repository-code-metrics.test.mjs",
     "test:e2e": "playwright test",
+    "smoke": "node scripts/e2e/smoke.mjs",
     "test:e2e:report": "playwright show-report",
     "typecheck:manage": "vue-tsc --noEmit -p tsconfig.manage.json"
   },

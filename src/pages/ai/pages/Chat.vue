@@ -760,8 +760,8 @@ function mergeToolMessagesIntoAssistant(apiMessages: any[]): any[] {
       tool_call_id: callId || call?.id || call?.tool_call_id || '',
       name: name || call?.name || 'tool',
       result: (item as Record<string, unknown>).content,
-      // 用户拒绝的执行：卡片标为未执行，避免显示成「调用成功」。
-      ...(extra.approved === false ? { success: false } : {}),
+      // 用户拒绝的执行：卡片标为未执行并给出明确文案（否则会显示成「调用失败」）。
+      ...(extra.approved === false ? { success: false, error: '用户拒绝执行' } : {}),
     });
   }
   return out;

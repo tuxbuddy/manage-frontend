@@ -40,3 +40,55 @@ export function summaryLabel(summary?: string | null): string {
   const label = ACTION_LABEL[matched[1]] || matched[1];
   return `${label} → ${matched[2]} 台主机`;
 }
+
+/** 目标/任务状态中文名（含 target 的 sent / timeout / canceled）。 */
+export const STATUS_LABEL: Record<string, string> = {
+  pending: '等待执行',
+  running: '执行中',
+  sent: '已下发',
+  success: '已完成',
+  partial_success: '部分成功',
+  failed: '失败',
+  timeout: '超时',
+  canceled: '已取消',
+};
+
+export function statusLabel(status?: string | null): string {
+  const code = (status || '').trim();
+  if (!code) return '-';
+  return STATUS_LABEL[code] || code;
+}
+
+/** 已知失败原因的中英文对照：节点侧文案是英文，这里翻成可操作的中文。 */
+const REASON_LABEL: Record<string, string> = {
+  'config_fetch requires paths': '任务缺少 paths：配置回取要指定要取的文件列表',
+  'config_push requires files': '任务缺少 files：配置下发要指定文件与内容',
+  'plugin_action requires action': '插件操作缺少 action',
+  'plugin_action requires plugin': '插件操作缺少插件名（plugin）',
+  'plugin manager is not available (no plugin config directory)': '节点上没有插件目录，插件管理不可用',
+  'invalid file_pull payload (local_path required)': '文件拉取缺少 local_path',
+  'timed out waiting for an agent to pick up the command':
+    '等待超时：节点未在有效期内领取命令（节点可能离线，或未开启 control_plane.execute_commands）',
+  'execution timed out (agent did not report a result)': '执行超时：节点已领取但未在超时内回传结果',
+};
+
+const DISABLED_PATTERN = /^(\S+) is disabled by control_plane\.([A-Za-z0-9_]+)$/;
+const UNSUPPORTED_PATTERN = /^unsupported action: (.+)$/;
+
+/**
+ * 失败原因展示：中文原样返回；已知英文原因翻成「原因 + 该怎么办」；
+ * 其余英文原样保留，宁可露出原文也不隐藏信息。
+ */
+export function failureReason(message?: string | null): string {
+  const text = (message || '').trim();
+  if (!text) return '';
+  if (REASON_LABEL[text]) return REASON_LABEL[text];
+  const disabled = text.match(DISABLED_PATTERN);
+  if (disabled) {
+    const name = ACTION_LABEL[disabled[1]] || disabled[1];
+    return `${name}被节点开关禁用（control_plane.${disabled[2]}=false）`;
+  }
+  const unsupported = text.match(UNSUPPORTED_PATTERN);
+  if (unsupported) return `节点不支持该动作：${unsupported[1]}`;
+  return text;
+}

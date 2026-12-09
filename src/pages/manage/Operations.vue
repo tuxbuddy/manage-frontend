@@ -99,10 +99,16 @@
         <p class="manage-tip">
           {{ actionLabel(detail.action) }} · {{ statusLabel(detail.status) }} · {{ summaryLabel(detail.summary) }}
         </p>
+        <!-- 失败原因置顶：详情此前只有一张 target 表，用户要自己在「消息」列里找 -->
+        <t-alert v-if="detail.reason" theme="error" :message="failureReason(detail.reason)" class="detail-reason" />
+        <h4 class="detail-title">任务载荷</h4>
         <pre class="manage-code">{{ JSON.stringify(detail.payload, null, 2) }}</pre>
         <t-table row-key="id" size="small" :data="detail.targets || []" :columns="targetColumns">
           <template #target_status="{ row }">
-            <t-tag :theme="statusTheme(row.status)" variant="light">{{ row.status }}</t-tag>
+            <t-tag :theme="statusTheme(row.status)" variant="light">{{ statusLabel(row.status) }}</t-tag>
+          </template>
+          <template #message="{ row }">
+            <span :title="row.message">{{ failureReason(row.message) || '-' }}</span>
           </template>
           <template #result="{ row }">
             <pre class="manage-code manage-result">{{ JSON.stringify(row.result || {}, null, 2) }}</pre>
@@ -120,7 +126,7 @@ import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { instanceApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
-import { actionLabel, summaryLabel } from '@/pages/manage/utils/ops-labels';
+import { actionLabel, failureReason, statusLabel, summaryLabel } from '@/pages/manage/utils/ops-labels';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
@@ -149,7 +155,9 @@ const loading = ref(false);
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },
   { colKey: 'action_display', title: '动作', width: 170 },
-  { colKey: 'status', title: '状态', width: 140 },
+  { colKey: 'status', title: '状态', width: 130 },
+  // 失败/超时任务直接给出原因，不必逐个进详情
+  { colKey: 'reason_display', title: '原因', width: 300, ellipsis: true },
   { colKey: 'summary_display', title: '摘要', ellipsis: true },
   { colKey: 'creator_name', title: '创建人', width: 110 },
   { colKey: 'created_display', title: '创建时间', width: 170 },
@@ -161,6 +169,7 @@ const tableRows = computed(() =>
     // 后端 action / summary 都是英文机器值，展示层统一本地化（历史任务同样生效）。
     action_display: actionLabel(row.action),
     summary_display: summaryLabel(row.summary),
+    reason_display: failureReason(row.reason),
     created_display: formatTime(row.created_at),
     action_op: '',
   })),
