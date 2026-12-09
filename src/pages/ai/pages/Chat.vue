@@ -896,7 +896,7 @@ function terminateIncompleteAssistantBlocksForCancel(content: Array<Record<strin
 
 const convertApiToTDesignFormat = (apiMessages: any[]) => {
   const merged = mergeToolMessagesIntoAssistant(mergeAdjacentAssistantCancelForHistory(apiMessages));
-  return merged.map((item) => {
+  const converted = merged.map((item) => {
     const roleLc = String(item.role || '').toLowerCase();
     if (roleLc === 'cancel') {
       return {
@@ -985,7 +985,31 @@ const convertApiToTDesignFormat = (apiMessages: any[]) => {
       ...pickCancelTailFromMerged(item),
     };
   });
+  // 过期确认：把对应工具卡的「执行中」收敛为未执行（pending 已被 TTL 清掉，不会再有结果）。
+  expireStaleConfirmCalls(converted);
+  return converted;
 };
+
+/** 过期确认：按工具名把对应的未完成 tool_call 标成「确认已过期，未执行」。 */
+function expireStaleConfirmCalls(list: any[]) {
+  for (let i = 0; i < list.length; i += 1) {
+    const blocks = Array.isArray(list[i]?.content) ? (list[i].content as Array<Record<string, any>>) : [];
+    for (const block of blocks) {
+      if (block?.type !== 'user_confirm' || !(block.data as Record<string, unknown>)?.expired) continue;
+      const toolName = (block.data as Record<string, unknown>)?.tool;
+      for (let j = i; j >= 0; j -= 1) {
+        const prevBlocks = Array.isArray(list[j]?.content) ? (list[j].content as Array<Record<string, any>>) : [];
+        const call = [...prevBlocks]
+          .reverse()
+          .find((b) => b?.type === 'tool_call' && b.data?.name === toolName && b.data?.result == null);
+        if (call) {
+          call.data = { ...call.data, result: { success: false, error: '确认已过期，未执行' } };
+          break;
+        }
+      }
+    }
+  }
+}
 
 const loadSession = (id: string, data: any) => {
   const cached = sessionLiveChatMap.value.get(id);
