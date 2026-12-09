@@ -12,9 +12,9 @@
       <template #right />
     </ToolBox>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item :label="`${TERMS.CLUSTER}名称`">
-        <t-input v-model="keyword" clearable placeholder="按名称过滤" @enter="reload" @clear="reload" />
+        <t-input v-model="keyword" clearable placeholder="按名称过滤" @enter="reload" />
       </t-form-item>
     </SearchBox>
 
@@ -176,6 +176,11 @@ const unassigned = computed(() => {
   const assigned = rows.value.reduce((sum, item) => sum + (item.agent_count || 0), 0);
   return Math.max(0, totalAgents.value - assigned);
 });
+
+function clearFilters() {
+  keyword.value = '';
+  reload();
+}
 
 async function reload() {
   if (!projectId.value) return;

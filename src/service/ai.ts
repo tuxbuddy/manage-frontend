@@ -39,16 +39,23 @@ async function call<T = unknown>(opts: {
   params?: Record<string, unknown>;
 }): Promise<T> {
   const token = manageSession.token();
-  const response = await fetch(`${opts.url}${buildQuery(opts.params ?? {})}`, {
+  // 读写分离：ai-service 的 GET 从 query 取参，POST（delete/cancel/confirm）
+  // 一律 json.Unmarshal 请求体。此前统一拼 query，导致三个写接口恒 400。
+  const isRead = opts.method === 'get';
+  const params = opts.params ?? {};
+  const response = await fetch(isRead ? `${opts.url}${buildQuery(params)}` : opts.url, {
     method: opts.method.toUpperCase(),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+    ...(isRead ? {} : { body: JSON.stringify(params) }),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = (body as { message?: string })?.message || `请求失败（${response.status}）`;
+    // ai-service envelope 用 msg，兼容历史 message 字段；否则真实原因会被吞成通用文案。
+    const envelope = body as { msg?: string; message?: string } | null;
+    const message = envelope?.msg || envelope?.message || `请求失败（${response.status}）`;
     throw new Error(message);
   }
   return normalizeApiBody<T>(body);
@@ -114,14 +121,8 @@ const aiApi = {
     return call({ url: `${AI_V2_PREFIX}/chat/cancel`, method: 'post', params: data });
   },
 
-  /** 确认对话 */
-  confirmChat(data: {
-    confirm_id: string;
-    session_id: string;
-    selected_values: string[];
-    input_text: string | null;
-    cancelled: boolean;
-  }) {
+  /** 确认对话：后端 contract 为 confirm_id + approved，批准后由服务端执行挂起的工具调用 */
+  confirmChat(data: { confirm_id: string; approved: boolean }) {
     return call({ url: `${AI_V2_PREFIX}/confirm`, method: 'post', params: data });
   },
 };

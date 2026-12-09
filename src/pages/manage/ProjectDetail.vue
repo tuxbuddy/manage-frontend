@@ -137,7 +137,7 @@ const repositoryColumns = [
 ];
 
 function back() {
-  router.push('/manage/projects');
+  router.push('/manage/projects/list');
 }
 function openInstances(row: Cluster) {
   router.push({ path: '/manage/instances', query: { cluster_id: String(row.id), project_id: String(projectId) } });

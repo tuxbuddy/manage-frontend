@@ -30,7 +30,7 @@
       :show-scroll-button="false"
       @scroll="handleChatScroll"
     >
-      <template #content="{ item, index }">
+      <template #content="{ item }">
         <div v-if="String(item.role || '').toLowerCase() === 'cancel'" class="chat-cancel-plain">
           {{ getCancelDisplayText(item) }}
         </div>
@@ -43,9 +43,9 @@
                 role="button"
                 tabindex="0"
                 :aria-expanded="chunk.expanded"
-                @click="toggleTurnExpanded(index, chunk.metaContentIndex)"
-                @keydown.enter.prevent="toggleTurnExpanded(index, chunk.metaContentIndex)"
-                @keydown.space.prevent="toggleTurnExpanded(index, chunk.metaContentIndex)"
+                @click="toggleTurnExpanded(realMessageIndex(item), chunk.metaContentIndex)"
+                @keydown.enter.prevent="toggleTurnExpanded(realMessageIndex(item), chunk.metaContentIndex)"
+                @keydown.space.prevent="toggleTurnExpanded(realMessageIndex(item), chunk.metaContentIndex)"
               >
                 <span class="ai-wordmark ai-wordmark--brand turn-timeline-block__logo">AI</span>
                 <span class="turn-timeline-block__title"
@@ -59,11 +59,11 @@
               <div v-show="chunk.expanded" class="turn-timeline-block__body">
                 <ChatAssistantChunkSegments
                   :chunks="chunk.innerChunks"
-                  :message-index="index"
+                  :message-index="realMessageIndex(item)"
                   :message-role="item.role"
                   :get-event-status="getEventStatus"
                   :format-file-size="formatFileSize"
-                  @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, index, ci)"
+                  @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, realMessageIndex(item), ci)"
                   @toggle-sse-expand="toggleSseExpanded"
                   @suggestion-click="handleSuggestionClick"
                   @user-confirm-select="handleUserConfirmSelect"
@@ -75,11 +75,11 @@
             <ChatAssistantChunkSegments
               v-else
               :chunks="[chunk]"
-              :message-index="index"
+              :message-index="realMessageIndex(item)"
               :message-role="item.role"
               :get-event-status="getEventStatus"
               :format-file-size="formatFileSize"
-              @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, index, ci)"
+              @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, realMessageIndex(item), ci)"
               @toggle-sse-expand="toggleSseExpanded"
               @suggestion-click="handleSuggestionClick"
               @user-confirm-select="handleUserConfirmSelect"
@@ -538,7 +538,8 @@ function appendAssistantMarkdown(blocks: Array<Record<string, unknown>>, text: s
 
 function normalizeHistoryToolCallData(part: SessionHistoryPart) {
   return {
-    tool_call_id: part.tool_call_id,
+    // 无 type 的旧片段用 id 作为调用标识，才能与 tool_result 配对。
+    tool_call_id: part.tool_call_id ?? (part as { id?: string }).id,
     name: part.name,
     arguments: part.arguments ?? part.args ?? part.input ?? {},
   };
@@ -586,7 +587,10 @@ function convertAssistantPartsToContent(
   const content: Array<Record<string, unknown>> = [];
 
   for (const part of parts) {
-    const pt = part?.type;
+    // 早期 tool_call 片段落库时没有 type 字段（只有 id/name/arguments），
+    // 不归一会整段被丢弃，最后回落成一张空白卡片。
+    const raw = part as Record<string, unknown> | undefined;
+    const pt = part?.type || (raw?.name && raw?.arguments !== undefined ? 'tool_call' : undefined);
     if (pt === 'token_usage' || pt === 'metrics') continue;
     if (pt === 'thinking') {
       const txt = typeof part.content === 'string' ? part.content : '';
@@ -621,6 +625,18 @@ function convertAssistantPartsToContent(
 
     if (pt === 'text') {
       appendAssistantMarkdown(content, typeof part.content === 'string' ? part.content : '');
+    } else if (pt === 'user_confirm') {
+      const data: Record<string, unknown> = { ...(part as Record<string, unknown>) };
+      delete data.type;
+      // 已批准/拒绝的确认：历史里直接显示结果并锁住按钮，避免重复点击落到 410。
+      if (data.approved === true) {
+        data.confirm_submitted = true;
+        data.selected_display = '允许执行';
+      } else if (data.approved === false) {
+        data.confirm_submitted = true;
+        data.selected_display = '取消';
+      }
+      content.push({ type: 'user_confirm', data });
     } else if (pt === 'tool_call') {
       content.push({
         type: 'tool_call',
@@ -633,7 +649,6 @@ function convertAssistantPartsToContent(
       pt === 'plan' ||
       pt === 'todo_update' ||
       pt === 'citation' ||
-      pt === 'user_confirm' ||
       pt === 'tool_confirm' ||
       pt === 'sse_error'
     ) {
@@ -694,6 +709,64 @@ function getCancelTailText(item: Record<string, unknown>): string {
  * 后端把 cancel 拆成独立 message，会与上一条 assistant 之间多出整行列表间距。
  * 将紧邻的 assistant + cancel 合并为一条 assistant，cancel 仅作尾部提示文案。
  */
+/**
+ * 把 role=tool 的结果消息并回上一条 assistant 的 tool_call 卡片。
+ * 后端把工具结果单独存成 role=tool 消息（extra 里带 tool_call_id/name），
+ * 不并回的话历史里工具卡一直「执行中」，结果还会以原始 JSON 文本单独出现。
+ */
+function mergeToolMessagesIntoAssistant(apiMessages: any[]): any[] {
+  const out: any[] = [];
+  for (const item of apiMessages) {
+    const role = String(item?.role || '').toLowerCase();
+    if (role !== 'tool') {
+      out.push(item);
+      continue;
+    }
+    let extra: Record<string, unknown> = {};
+    const rawExtra = (item as Record<string, unknown>).extra;
+    try {
+      extra = typeof rawExtra === 'string' ? JSON.parse(rawExtra) : ((rawExtra as Record<string, unknown>) || {});
+    } catch {
+      extra = {};
+    }
+    const name = extra.name;
+    const callId = extra.tool_call_id;
+    // 结果消息不一定紧跟在调用消息后面（确认流中间还夹着一条 user_confirm），
+    // 所以往前逐个 assistant 消息找真正持有该 tool_call 的那条。
+    let target: any = null;
+    let call: Record<string, unknown> | undefined;
+    for (let i = out.length - 1; i >= 0 && !target; i -= 1) {
+      const m = out[i];
+      if (String(m?.role || '').toLowerCase() !== 'assistant' || !Array.isArray(m.parts)) continue;
+      const calls = (m.parts as Array<Record<string, unknown>>).filter(
+        (p) => p?.type === 'tool_call' || (!p?.type && p?.name),
+      );
+      if (!calls.length) continue;
+      const byId = callId ? calls.find((p) => p.tool_call_id === callId || p.id === callId) : undefined;
+      const byName = name ? [...calls].reverse().find((p) => p?.name === name) : undefined;
+      const hit = byId || byName;
+      if (hit) {
+        target = m;
+        call = hit;
+      }
+    }
+    // 找不到对应调用就保持原样，不吞掉结果。
+    if (!target) {
+      out.push(item);
+      continue;
+    }
+    target.parts.push({
+      type: 'tool_result',
+      tool_call_id: callId || call?.id || call?.tool_call_id || '',
+      name: name || call?.name || 'tool',
+      result: (item as Record<string, unknown>).content,
+      // 用户拒绝的执行：卡片标为未执行，避免显示成「调用成功」。
+      ...(extra.approved === false ? { success: false } : {}),
+    });
+  }
+  return out;
+}
+
 function mergeAdjacentAssistantCancelForHistory(apiMessages: any[]): any[] {
   const out: any[] = [];
   for (let i = 0; i < apiMessages.length; i++) {
@@ -822,7 +895,7 @@ function terminateIncompleteAssistantBlocksForCancel(content: Array<Record<strin
 }
 
 const convertApiToTDesignFormat = (apiMessages: any[]) => {
-  const merged = mergeAdjacentAssistantCancelForHistory(apiMessages);
+  const merged = mergeToolMessagesIntoAssistant(mergeAdjacentAssistantCancelForHistory(apiMessages));
   return merged.map((item) => {
     const roleLc = String(item.role || '').toLowerCase();
     if (roleLc === 'cancel') {
@@ -1022,6 +1095,15 @@ const displayChatList = computed(() => {
       item.content.some((c: any) => c?.type === 'text' && c.data === WELCOME_ASSISTANT_TEXT)),
   );
 });
+
+/**
+ * t-chat-list 槽位给的是 displayChatList 的下标，而 displayChatList 会过滤掉欢迎语，
+ * 于是下标与 chatList 差一位：确认按钮、轮次折叠、重试都按错消息操作（静默无反应）。
+ * 这里回查 chatList 的真实下标。
+ */
+function realMessageIndex(item: unknown): number {
+  return chatList.value.indexOf(item as Record<string, any>);
+}
 
 function applyCachedSuggestionsToWelcomeFirstMessage() {
   const items = cachedSuggestions.value;
@@ -1435,6 +1517,8 @@ async function handleUserConfirmSelect(payload: {
     return;
   }
 
+  // 选项 value 由后端下发：allow=批准，deny=拒绝；旧事件没有 value 时按批准处理。
+  const denied = selectedValues.some((v) => ['deny', 'cancel', 'reject'].includes(String(v).toLowerCase()));
   block.data = { ...block.data, confirm_submitting: true };
   block.data = {
     ...block.data,
@@ -1444,13 +1528,8 @@ async function handleUserConfirmSelect(payload: {
   chatList.value = [...chatList.value];
 
   try {
-    await aiApi.confirmChat({
-      confirm_id: String(confirmId),
-      session_id: sid,
-      selected_values: selectedValues,
-      input_text: null,
-      cancelled: false,
-    });
+    // 后端 confirm contract：confirm_id + approved（true 立即执行，false 只清理待确认）。
+    await aiApi.confirmChat({ confirm_id: String(confirmId), approved: !denied });
   } catch (err: unknown) {
     block.data = { ...block.data, confirm_submitting: false };
     chatList.value = [...chatList.value];
@@ -1467,7 +1546,10 @@ async function handleUserConfirmSelect(payload: {
   };
   chatList.value = [...chatList.value];
 
-  const userMsg = `我选择了 ${displayText}`;
+  // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
+  const userMsg = denied
+    ? '我拒绝了这次操作，请停止执行，也不要重试。'
+    : `我选择了 ${displayText}`;
   await handleData(userMsg, {
     continueSameAssistant: true,
     assistantMessageIndex: messageIndex,

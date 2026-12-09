@@ -30,7 +30,8 @@ defineEmits<{ query: []; reset: [] }>();
 
 const boxRef = ref<HTMLElement>();
 const itemsRef = ref<HTMLElement>();
-const collapsed = ref(true);
+// 默认展开：与原版 search-box 一致，多行条件全部可见。
+const collapsed = ref(false);
 const rowCount = ref(1);
 
 // 统计子项换行行数：按 offsetTop 分组。
@@ -85,8 +86,8 @@ onBeforeUnmount(() => observer?.disconnect());
     gap: 0 12px;
 
     &.collapsed {
-      // 折叠时只保留第一行：超出第一行高度的子项隐藏。
-      max-height: 40px;
+      // 折叠时保留两行（表单标签 + 输入框不会被裁切）。
+      max-height: 76px;
       overflow: hidden;
     }
 

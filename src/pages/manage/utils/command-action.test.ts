@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import {
+  PENDING_TTL_MINUTES,
+  actionExitCodeText,
+  actionNotice,
+  actionOutputPlaceholder,
+  actionStatusLabel,
+  isNotPickedUp,
+} from './command-action';
+
+const NOT_PICKED_UP = 'timed out waiting for an agent to pick up the command';
+const CREATED_AT = 1_796_807_000;
+
+describe('command-action', () => {
+  it('识别「没人领取」与普通超时', () => {
+    expect(isNotPickedUp(NOT_PICKED_UP)).toBe(true);
+    expect(isNotPickedUp('context deadline exceeded')).toBe(false);
+    expect(isNotPickedUp(undefined)).toBe(false);
+  });
+
+  it('没人领取的 timeout 记录显示「未执行」', () => {
+    expect(actionStatusLabel('timeout', NOT_PICKED_UP)).toBe('未执行');
+    expect(actionStatusLabel('timeout', 'context deadline exceeded')).toBe('执行超时');
+    expect(actionStatusLabel('pending')).toBe('等待执行');
+    expect(actionStatusLabel('weird')).toBe('weird');
+  });
+
+  it('未开始执行时退出码显示 -', () => {
+    expect(actionExitCodeText(0, undefined)).toBe('-');
+    expect(actionExitCodeText(0, CREATED_AT)).toBe('0');
+    expect(actionExitCodeText(127, CREATED_AT)).toBe('127');
+  });
+
+  it('输出占位文案区分未领取与无输出', () => {
+    expect(actionOutputPlaceholder('pending')).toContain('尚未执行');
+    expect(actionOutputPlaceholder('timeout', NOT_PICKED_UP)).toContain('从未');
+    expect(actionOutputPlaceholder('success')).toContain('暂无输出');
+  });
+
+  it('pending 说明包含已等待时长和剩余时长', () => {
+    const now = (CREATED_AT + 15 * 60) * 1000;
+    const notice = actionNotice('pending', '', CREATED_AT, now);
+    expect(notice?.theme).toBe('info');
+    expect(notice?.text).toContain('已等待 15 分钟');
+    expect(notice?.text).toContain(`${PENDING_TTL_MINUTES - 15} 分钟`);
+  });
+
+  it('刚下发的 pending 记录不显示「已等待 0 分钟」', () => {
+    const notice = actionNotice('pending', '', CREATED_AT, CREATED_AT * 1000);
+    expect(notice?.text).toContain('刚刚下发');
+  });
+
+  it('没人领取的 timeout 说明指出不是命令跑慢了', () => {
+    const notice = actionNotice('timeout', NOT_PICKED_UP);
+    expect(notice?.theme).toBe('warning');
+    expect(notice?.title).toContain('命令未执行');
+    expect(notice?.text).toContain('execute_commands');
+  });
+
+  it('failed 说明直接给出服务端错误；成功记录不提示', () => {
+    expect(actionNotice('failed', 'command exited with code 1')?.text).toContain('exited with code 1');
+    expect(actionNotice('success', '')).toBeNull();
+  });
+});

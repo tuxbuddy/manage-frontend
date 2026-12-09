@@ -1,0 +1,100 @@
+// 命令执行记录的展示文案。
+//
+// pending 记录由节点 agent 主动拉取；控制面在 PendingTTL（默认 60 分钟）后把它收割成
+// timeout，并写入 error "timed out waiting for an agent to pick up the command"。
+// 这条 error 的含义是「没有节点领取」，与「命令跑满 timeout_sec 才被杀」不是一回事：
+// 前者从未在目标机上执行过，退出码和输出都是空的。页面必须把两者区分开，
+// 否则会误以为是命令执行慢，甚至去怀疑命令内容（例如审计 key 写错）。
+
+export type ActionNoticeTheme = 'info' | 'warning' | 'error';
+
+export interface ActionNotice {
+  theme: ActionNoticeTheme;
+  title: string;
+  text: string;
+}
+
+/** 控制面等待领取的上限（分钟），与 manage-service defaultPendingTTL 对齐。 */
+export const PENDING_TTL_MINUTES = 60;
+
+const NOT_PICKED_UP_RE = /timed out waiting for an agent to pick up the command/i;
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: '等待执行',
+  running: '执行中',
+  success: '已完成',
+  failed: '执行失败',
+  timeout: '执行超时',
+};
+
+/** 服务端 error 是否表示「没人领取」，而不是「执行超时」。 */
+export function isNotPickedUp(error?: string): boolean {
+  return NOT_PICKED_UP_RE.test(error || '');
+}
+
+/**
+ * 状态标签：没人领取的 timeout 记录显示「未执行」。
+ * 直接叫「执行超时」会让人以为命令跑过，这是排查时最容易走偏的地方。
+ */
+export function actionStatusLabel(status: string, error?: string): string {
+  if (status === 'timeout' && isNotPickedUp(error)) return '未执行';
+  return STATUS_LABELS[status] || status;
+}
+
+/** 未开始执行的记录没有退出码，显示 '-' 比 0 更诚实。 */
+export function actionExitCodeText(exitCode?: number, startedAt?: number): string {
+  if (!startedAt) return '-';
+  return String(exitCode ?? 0);
+}
+
+/** 输出区占位文案：区分「还没领」「没人领」和「跑了但没输出」。 */
+export function actionOutputPlaceholder(status: string, error?: string): string {
+  if (status === 'pending') return '（等待节点领取，命令尚未执行）';
+  if (status === 'running') return '（命令执行中，输出会在结束后回传）';
+  if (status === 'timeout' && isNotPickedUp(error)) {
+    return '（没有任何节点领取这条命令，它从未在目标机器上执行，因此没有输出）';
+  }
+  return '（暂无输出）';
+}
+
+/** 详情页顶部的状态说明；没有需要提醒的情况时返回 null。 */
+export function actionNotice(
+  status: string,
+  error?: string,
+  createdAtSec?: number,
+  nowMs: number = Date.now(),
+): ActionNotice | null {
+  if (status === 'pending') {
+    const waitedMinutes = createdAtSec ? Math.floor((nowMs - createdAtSec * 1000) / 60000) : 0;
+    const waited = waitedMinutes <= 0 ? '刚刚下发' : `已等待 ${waitedMinutes} 分钟`;
+    const leftMinutes = Math.max(0, PENDING_TTL_MINUTES - Math.max(waitedMinutes, 0));
+    return {
+      theme: 'info',
+      title: '等待节点领取',
+      text:
+        `${waited}，命令还没有在机器上执行。命令由节点 agent 主动拉取，` +
+        '节点需开启 execute_commands 且在线才会领取；' +
+        `${leftMinutes} 分钟后仍无人领取会自动置为「未执行」。`,
+    };
+  }
+  if (isNotPickedUp(error)) {
+    return {
+      theme: 'warning',
+      title: '没有节点领取，命令未执行',
+      text:
+        `${PENDING_TTL_MINUTES} 分钟内没有任何节点领取这条命令，它从未在目标机器上运行——` +
+        '「执行超时」不是命令跑慢了。常见原因：目标节点 agent 未开启 execute_commands，或节点离线。',
+    };
+  }
+  if (status === 'timeout') {
+    return {
+      theme: 'warning',
+      title: '执行超时',
+      text: '节点已领取命令，但在超时时间内没有回传结果，执行进程已被清理。可重跑或调大命令的超时时间。',
+    };
+  }
+  if (status === 'failed' && error) {
+    return { theme: 'error', title: '执行失败', text: error };
+  }
+  return null;
+}

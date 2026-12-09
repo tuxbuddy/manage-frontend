@@ -18,9 +18,9 @@
       </template>
     </ToolBox>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item label="状态">
-        <t-select v-model="status" style="width: 170px" @change="reload">
+        <t-select v-model="status" style="width: 170px">
           <t-option value="" label="全部状态" />
           <t-option value="pending" label="等待执行" />
           <t-option value="running" label="执行中" />
@@ -31,7 +31,7 @@
         </t-select>
       </t-form-item>
       <t-form-item label="动作">
-        <t-select v-model="action" style="width: 200px" @change="reload">
+        <t-select v-model="action" style="width: 200px">
           <t-option value="" label="全部动作" />
           <t-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label" />
         </t-select>
@@ -61,14 +61,14 @@
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="load"
+      @change="() => load()"
     />
   </div>
 
   <t-dialog v-model:visible="createVisible" header="新建运维任务" :footer="false" width="720px">
     <t-form :data="form" label-align="top" @submit="submitCreate">
       <t-form-item label="动作">
-        <t-select v-model="form.action">
+        <t-select v-model="form.action" @change="onActionChange">
           <t-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label" />
         </t-select>
       </t-form-item>
@@ -82,7 +82,10 @@
         <t-textarea v-model="form.payload" :autosize="{ minRows: 6, maxRows: 14 }"
           placeholder='例如 restart: {"reason":"maintenance"}；config_push: {"files":[{"path":"/etc/x.conf","content":"..."}]}；file_pull: {"local_path":"/var/log/messages"}；plugin_action: {"plugin":"sysinfo-collector","action":"status"}' />
       </t-form-item>
-      <p class="manage-tip">agent 需开启 control_plane.enable_ops；升级/重启/包安装还分别需要 allow_upgrade / allow_restart / allow_package_install。</p>
+      <p class="manage-tip">
+        agent 需开启 control_plane.enable_ops；升级/重启/包安装还分别需要 allow_upgrade / allow_restart /
+        allow_package_install。当前集群已开启 enable_ops 与 allow_plugin_management，未开启 allow_restart。
+      </p>
       <div class="manage-dialog-actions">
         <t-button variant="outline" @click="createVisible = false">取消</t-button>
         <t-button theme="primary" type="submit" :loading="creating">下发</t-button>
@@ -111,10 +114,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { manageApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
+import { instanceApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
 import { actionLabel, summaryLabel } from '@/pages/manage/utils/ops-labels';
@@ -192,13 +195,17 @@ function statusTheme(value: string) {
   return 'default';
 }
 
+// 目标节点只列「当前项目 + 在线」的主机：全局 agents 会混入其它项目与离线节点，
+// 选中它们只会得到「等待执行 → 超时」。
 async function loadAgents() {
-  const data = await manageApi.listAgents({ page: 1, page_size: 200 });
-  agents.value = data.list || [];
-}
-async function load() {
   if (!projectId.value) return;
-  loading.value = true;
+  const data = await instanceApi.listInstances(projectId.value, { page: 1, page_size: 200 });
+  agents.value = (data.list || []).filter((item) => item.online === 'online' && item.status !== 'blocked');
+}
+// silent=true 用于 15s 自动刷新：不闪 loading，页面切走时跳过。
+async function load(silent = false) {
+  if (!projectId.value) return;
+  if (!silent) loading.value = true;
   try {
     const data = await opsApi.list(projectId.value, {
       page: page.value, page_size: pageSize.value,
@@ -207,14 +214,20 @@ async function load() {
     rows.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载任务失败');
+    if (!silent) MessagePlugin.error(error?.message || '加载任务失败');
   } finally {
-    loading.value = false;
+    if (!silent) loading.value = false;
   }
 }
 function reload() {
   page.value = 1;
   load();
+}
+
+function clearFilters() {
+  status.value = '';
+  action.value = '';
+  reload();
 }
 
 // 归档清理：先 dry-run 看命中数，确认后再真删；在途任务后端一律保留。
@@ -253,20 +266,83 @@ async function cleanupTasks() {
 
 const createVisible = ref(false);
 const creating = ref(false);
-const form = reactive({ action: 'restart', agent_ids: [] as number[], payload: '{"reason":"manual"}' });
+// 每个动作的必填载荷模板（与 agent 侧校验一致，避免下发后才发现缺参数）。
+const ACTION_TEMPLATES: Record<string, string> = {
+  upgrade: '{"md5":"<制品 MD5>"}',
+  config_push: '{"files":[{"path":"/etc/example.conf","content":"..."}]}',
+  config_fetch: '{"paths":["/etc/os-release"]}',
+  restart: '{"reason":"manual"}',
+  run_artifact: '{"artifact_id":1}',
+  package_install: '{"packages":["vim"]}',
+  file_pull: '{"local_path":"/var/log/messages"}',
+  plugin_action: '{"plugin":"sysinfo-collector","action":"status"}',
+};
+
+// 默认选只读的配置回取：agent 默认未授权 restart/upgrade，避免一进页面就下发必然失败的动作。
+const form = reactive({ action: 'config_fetch', agent_ids: [] as number[], payload: ACTION_TEMPLATES.config_fetch });
 function openCreate() {
-  form.action = 'restart';
+  form.action = 'config_fetch';
   form.agent_ids = [];
-  form.payload = '{"reason":"manual"}';
+  form.payload = ACTION_TEMPLATES.config_fetch;
   createVisible.value = true;
 }
+
+// 切换动作时换成该动作的模板（用户已自定义载荷时不覆盖）。
+function onActionChange() {
+  const template = ACTION_TEMPLATES[form.action] || '{}';
+  const current = form.payload.trim();
+  if (!current || current === '{}' || Object.values(ACTION_TEMPLATES).includes(current)) {
+    form.payload = template;
+  }
+}
+
+// 下发前按动作校验载荷必填项，返回提示文案（空字符串表示通过）。
+function validatePayload(actionName: string, payload: Record<string, unknown>): string {
+  const data = payload as Record<string, any>;
+  const hasList = (value: unknown) => Array.isArray(value) && value.length > 0;
+  switch (actionName) {
+    case 'config_fetch':
+      return hasList(data.paths) ? '' : '配置回取需提供 paths 数组，例如 {"paths":["/etc/os-release"]}';
+    case 'config_push':
+      return hasList(data.files) || hasList(data.commands) ? '' : '配置下发需提供 files 或 commands';
+    case 'upgrade':
+      return String(data.md5 || '').trim() ? '' : '升级需提供制品 md5';
+    case 'plugin_action':
+      if (!String(data.plugin || '').trim()) return '插件操作需要提供 plugin 名称';
+      return String(data.action || '').trim() ? '' : '插件操作需要提供 action（如 status）';
+    case 'file_pull':
+      return String(data.local_path || '').trim() ? '' : '文件拉取需要提供 local_path';
+    case 'package_install':
+      return hasList(data.packages) ? '' : '包安装需要提供 packages 数组';
+    case 'run_artifact':
+      return data.artifact_id ? '' : '物料执行需要提供 artifact_id';
+    default:
+      return '';
+  }
+}
 async function submitCreate() {
+  if (!form.agent_ids.length) {
+    MessagePlugin.warning('请先选择目标节点');
+    return;
+  }
+  let payload: Record<string, unknown> = {};
+  if (form.payload.trim()) {
+    try {
+      payload = JSON.parse(form.payload);
+    } catch {
+      MessagePlugin.warning('载荷不是合法 JSON');
+      return;
+    }
+  }
+  const payloadError = validatePayload(form.action, payload);
+  if (payloadError) {
+    MessagePlugin.warning(payloadError);
+    return;
+  }
   creating.value = true;
   try {
-    let payload: Record<string, unknown> = {};
-    if (form.payload.trim()) payload = JSON.parse(form.payload);
     await opsApi.create(projectId.value, { action: form.action, agent_ids: form.agent_ids, payload });
-    MessagePlugin.success('任务已下发');
+    MessagePlugin.success('任务已下发，agent 将在约 10 秒内领取');
     createVisible.value = false;
     await load();
   } catch (error: any) {
@@ -310,13 +386,23 @@ async function retry(row: OpsTask) {
   }
 }
 
+// 任务领取/执行由 agent 异步完成，页面按 15s 静默刷新，避免停留在「等待执行」。
+let refreshTimer: ReturnType<typeof setInterval> | null = null;
+
 onMounted(async () => {
   try {
     await bindScope();
     await Promise.all([loadAgents(), load()]);
+    refreshTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, 15000);
   } catch (error: any) {
     MessagePlugin.error(error?.message || '初始化失败');
   }
+});
+
+onBeforeUnmount(() => {
+  if (refreshTimer) clearInterval(refreshTimer);
 });
 </script>
 

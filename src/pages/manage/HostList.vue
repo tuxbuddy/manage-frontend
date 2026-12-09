@@ -31,6 +31,10 @@
         <t-button variant="outline" :disabled="selected.length === 0" @click="openMapping">关联到环境（{{ selected.length }}）</t-button>
       </template>
       <template #right>
+        <t-button variant="outline" @click="columnVisible = true">
+          <template #icon><t-icon name="view-list" /></template>
+          列配置
+        </t-button>
         <t-button theme="success" variant="outline" @click="onExport">
           <template #icon><t-icon name="file-export" /></template>
           导出
@@ -53,6 +57,12 @@
       </t-form-item>
       <t-form-item label="IP / 关键字">
         <t-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @enter="reload" @clear="reload" />
+      </t-form-item>
+      <t-form-item label="发行版">
+        <t-select v-model="osFilter" clearable filterable :options="osOptions" placeholder="请选择发行版" style="width: 180px" @change="reload" />
+      </t-form-item>
+      <t-form-item label="内核版本">
+        <t-select v-model="kernelFilter" clearable filterable :options="kernelOptions" placeholder="请选择内核版本" style="width: 180px" @change="reload" />
       </t-form-item>
     </SearchBox>
 
@@ -97,6 +107,15 @@
       style="margin-top: 12px; justify-content: flex-end"
       @change="loadInstances"
     />
+
+    <!-- 列配置：复刻原版 tool-box 的列控制器（勾选显示列，本地记忆） -->
+    <t-dialog v-model:visible="columnVisible" header="列配置" :footer="false" width="560px" :close-on-overlay-click="false">
+      <t-checkbox-group v-model="visibleColumns" :options="columnOptions" @change="saveColumns" />
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
+        <t-button variant="outline" @click="resetColumns">恢复默认</t-button>
+        <t-button theme="primary" @click="columnVisible = false">完成</t-button>
+      </div>
+    </t-dialog>
 
     <!-- 关联主机到环境（复刻原版 addForm：目标环境 + 候选多选表） -->
     <t-dialog
@@ -240,6 +259,8 @@ const clusterFilter = ref(Number(route.query.cluster_id || 0));
 const assetFilter = ref('');
 const statusFilter = ref('');
 const keyword = ref('');
+const osFilter = ref('');
+const kernelFilter = ref('');
 const loading = ref(false);
 const selected = ref<number[]>([]);
 
@@ -250,21 +271,70 @@ const statusOptions = [
 ];
 const clusterOptions = computed(() => clusters.value.map((item) => ({ value: item.id, label: item.name })));
 
-const columns = [
+// 列定义：默认 7 个数据列合计 1126px（配合固定操作列不遮挡、表头不截断）；
+// 设备类型/是否安装 Agent/负责人/最后心跳作为可选列，由「列配置」开启。
+const ALL_COLUMNS = [
   { colKey: 'row-select', type: 'multiple', width: 46 },
-  { colKey: 'ip', title: 'IP', width: 130 },
-  { colKey: 'cluster_name', title: TERMS.CLUSTER, width: 120 },
-  { colKey: 'asset_id', title: '固资', width: 120 },
-  { colKey: 'os_name', title: '发行版', width: 210, ellipsis: true },
-  { colKey: 'os_kernel', title: '内核版本', width: 190, ellipsis: true },
-  { colKey: 'status', title: 'Agent 状态', width: 100 },
-  { colKey: 'agent_version', title: 'Agent 版本', width: 110 },
+  { colKey: 'ip', title: 'IP', width: 120, ellipsis: true },
+  { colKey: 'cluster_name', title: TERMS.CLUSTER, width: 110, ellipsis: true },
+  { colKey: 'asset_id', title: '固资', width: 110, ellipsis: true },
+  { colKey: 'os_name', title: '发行版', width: 190, ellipsis: true },
+  { colKey: 'os_kernel', title: '内核版本', width: 170, ellipsis: true },
+  { colKey: 'status', title: 'Agent状态', width: 110 },
+  { colKey: 'agent_version', title: 'Agent版本', width: 110, ellipsis: true },
   { colKey: 'server_sub_type', title: '设备类型', width: 100 },
   { colKey: 'agent_installed', title: '是否安装Agent', width: 120 },
   { colKey: 'maintainer', title: '负责人', width: 110 },
   { colKey: 'last_seen', title: '最后心跳', width: 150 },
-  { colKey: 'action', title: '操作', width: 150, fixed: 'right' },
+  { colKey: 'action', title: '操作', width: 160, fixed: 'right' },
 ];
+// 多选列与操作列固定展示，不参与列配置。
+const FIXED_COLUMN_KEYS = ['row-select', 'action'];
+const DEFAULT_VISIBLE_COLUMNS = ['ip', 'cluster_name', 'asset_id', 'os_name', 'os_kernel', 'status', 'agent_version'];
+const COLUMN_STORAGE_KEY = 'host-list-visible-columns';
+
+function loadVisibleColumns(): string[] {
+  try {
+    const raw = localStorage.getItem(COLUMN_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_VISIBLE_COLUMNS];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_VISIBLE_COLUMNS];
+    const valid = parsed.filter(
+      (key) => typeof key === 'string' && ALL_COLUMNS.some((column) => column.colKey === key),
+    );
+    return valid.length ? valid : [...DEFAULT_VISIBLE_COLUMNS];
+  } catch {
+    return [...DEFAULT_VISIBLE_COLUMNS];
+  }
+}
+
+const visibleColumns = ref<string[]>(loadVisibleColumns());
+const columnVisible = ref(false);
+const columnOptions = ALL_COLUMNS.filter((column) => !FIXED_COLUMN_KEYS.includes(column.colKey)).map(
+  (column) => ({ label: column.title, value: column.colKey }),
+);
+const columns = computed(() =>
+  ALL_COLUMNS.filter(
+    (column) => FIXED_COLUMN_KEYS.includes(column.colKey) || visibleColumns.value.includes(column.colKey),
+  ),
+);
+
+function saveColumns() {
+  localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns.value));
+}
+
+function resetColumns() {
+  visibleColumns.value = [...DEFAULT_VISIBLE_COLUMNS];
+  saveColumns();
+}
+
+// 发行版/内核版本筛选项：优先用当前已加载数据去重，避免额外接口。
+const osOptions = computed(() =>
+  Array.from(new Set(rows.value.map((item) => item.os_name || '').filter(Boolean))).map((v) => ({ value: v, label: v })),
+);
+const kernelOptions = computed(() =>
+  Array.from(new Set(rows.value.map((item) => item.os_kernel || '').filter(Boolean))).map((v) => ({ value: v, label: v })),
+);
 
 const tableRows = computed(() =>
   rows.value.map((item) => ({
@@ -317,6 +387,8 @@ function clearFilters(refresh = true) {
   assetFilter.value = '';
   statusFilter.value = '';
   keyword.value = '';
+  osFilter.value = '';
+  kernelFilter.value = '';
   if (refresh) reload();
 }
 
@@ -340,6 +412,8 @@ async function loadInstances() {
       status: statusFilter.value || undefined,
       keyword: [keyword.value, assetFilter.value].filter(Boolean).join(' ').trim() || undefined,
       cluster_id: clusterFilter.value || undefined,
+      os_name: osFilter.value || undefined,
+      os_kernel: kernelFilter.value || undefined,
     });
     rows.value = data.list || [];
     total.value = data.total || 0;

@@ -16,6 +16,14 @@
           <template #icon><t-icon name="server" /></template>
           仓库节点
         </t-button>
+        <t-button variant="outline" @click="openBatch">
+          <template #icon><t-icon name="file-paste" /></template>
+          批量配置
+        </t-button>
+        <t-button variant="outline" @click="columnVisible = true">
+          <template #icon><t-icon name="view-list" /></template>
+          列配置
+        </t-button>
         <t-button variant="outline" @click="reload">
           <template #icon><t-icon name="refresh" /></template>
           刷新
@@ -27,16 +35,28 @@
       </t-space>
     </div>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item label="包格式">
-        <t-select v-model="formatFilter" clearable :options="formatOptions" style="width: 140px" @change="reload" />
+        <t-select v-model="formatFilter" clearable :options="formatOptions" style="width: 140px" />
+      </t-form-item>
+      <t-form-item label="架构">
+        <t-select v-model="archFilter" clearable :options="ARCH_OPTIONS" style="width: 140px" @change="applyLocalFilters" />
+      </t-form-item>
+      <t-form-item label="状态">
+        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 140px" @change="applyLocalFilters" />
       </t-form-item>
       <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称或描述" @enter="reload" @clear="reload" />
+        <t-input v-model="keyword" clearable placeholder="名称或描述" @enter="reload" />
       </t-form-item>
     </SearchBox>
 
-    <t-table row-key="id" :data="repos" :columns="columns" :loading="loading" stripe hover :empty="'暂无仓库（可先创建）'">
+    <t-table row-key="id" :data="repos" :columns="columns" :loading="loading" stripe hover>
+      <template #empty>
+        <div class="repo-empty">
+          <t-icon name="server" size="48px" />
+          <p>暂无软件仓库</p>
+        </div>
+      </template>
       <template #name="{ row }">
         <t-link theme="primary" @click="goDetail(row)">{{ row.name }}</t-link>
       </template>
@@ -68,8 +88,35 @@
       :total="total"
       :page-size-options="[20, 50]"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="loadRepos"
+      @change="applyLocalFilters"
     />
+
+    <!-- 批量 Repo 配置：粘贴 JSON 定义，按 mirror_path 创建或更新 -->
+    <t-dialog v-model:visible="batchVisible" header="批量 Repo 配置" :footer="false" width="760px" :close-on-overlay-click="false">
+      <t-alert theme="info" class="create-tip">
+        粘贴仓库定义 JSON（数组或单条）。字段：name、package_format（rpm/deb）、arch、mirror_path、description，
+        可选 system_product、product_version、type、gpg_policy、sync_mode。按 mirror_path 匹配已有仓库并更新。
+      </t-alert>
+      <t-textarea v-model="batchText" :autosize="{ minRows: 10, maxRows: 18 }" placeholder="[{&quot;name&quot;:&quot;oc9-base-x86_64&quot;,…}]" />
+      <div v-if="batchPreview.length" class="batch-preview">
+        <div class="batch-preview__title">预览 · 共 {{ batchPreview.length }} 条（按 mirror_path 匹配创建或更新）</div>
+        <t-table size="small" :data="batchPreview" :columns="previewColumns" max-height="220" />
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px">
+        <t-button variant="outline" @click="fillBatchSample">填入示例</t-button>
+        <t-button variant="outline" @click="previewBatch">预览</t-button>
+        <t-button theme="primary" :loading="batching" :disabled="!batchPreview.length" @click="submitBatch">确认应用</t-button>
+      </div>
+    </t-dialog>
+
+    <!-- 列配置 -->
+    <t-dialog v-model:visible="columnVisible" header="列配置" :footer="false" width="560px" :close-on-overlay-click="false">
+      <t-checkbox-group v-model="visibleColumns" :options="columnOptions" @change="saveColumns" />
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
+        <t-button variant="outline" @click="resetColumns">恢复默认</t-button>
+        <t-button theme="primary" @click="columnVisible = false">完成</t-button>
+      </div>
+    </t-dialog>
 
     <!-- 创建仓库 -->
     <t-dialog v-model:visible="createVisible" header="创建仓库" :footer="false" width="640px" :close-on-overlay-click="false" destroy-on-close>
@@ -127,7 +174,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -150,6 +197,9 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
 const formatFilter = ref('');
+const archFilter = ref('');
+const statusFilter = ref('');
+const allRepos = ref<Repository[]>([]);
 const keyword = ref('');
 const loading = ref(false);
 const syncingId = ref(0);
@@ -160,7 +210,14 @@ const formatOptions = [
   { label: 'deb', value: 'deb' },
 ];
 
-const columns = [
+// 状态筛选：与原版“可用/停用”口径一致。
+const statusOptions = [
+  { label: '可用', value: 'enabled' },
+  { label: '已停用', value: 'disabled' },
+];
+
+// 列配置：与原版「设置」一致，允许控制展示列并本地记忆。
+const ALL_COLUMNS = [
   { colKey: 'name', title: '仓库名称', width: 220 },
   { colKey: 'package_format', title: '格式', width: 90 },
   { colKey: 'arch', title: '架构', width: 110 },
@@ -169,24 +226,168 @@ const columns = [
   { colKey: 'source_count', title: '上游源', width: 80 },
   { colKey: 'status', title: '状态', width: 100 },
   { colKey: 'updated', title: '更新时间', width: 160 },
-  { colKey: 'action', title: '操作', width: 240 },
+  { colKey: 'action', title: '操作', width: 200, fixed: 'right' },
 ];
+const FIXED_COLUMN_KEYS = ['action'];
+const DEFAULT_VISIBLE_COLUMNS = ['name', 'package_format', 'arch', 'system', 'mirror_path', 'source_count', 'status', 'updated'];
+const COLUMN_STORAGE_KEY = 'repo-list-visible-columns';
+
+function loadVisibleColumns(): string[] {
+  try {
+    const raw = localStorage.getItem(COLUMN_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_VISIBLE_COLUMNS];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_VISIBLE_COLUMNS];
+    const valid = parsed.filter(
+      (key) => typeof key === 'string' && ALL_COLUMNS.some((column) => column.colKey === key),
+    );
+    return valid.length ? valid : [...DEFAULT_VISIBLE_COLUMNS];
+  } catch {
+    return [...DEFAULT_VISIBLE_COLUMNS];
+  }
+}
+
+const visibleColumns = ref<string[]>(loadVisibleColumns());
+const columnVisible = ref(false);
+const columnOptions = ALL_COLUMNS.filter((column) => !FIXED_COLUMN_KEYS.includes(column.colKey)).map(
+  (column) => ({ label: column.title, value: column.colKey }),
+);
+const columns = computed(() =>
+  ALL_COLUMNS.filter(
+    (column) => FIXED_COLUMN_KEYS.includes(column.colKey) || visibleColumns.value.includes(column.colKey),
+  ),
+);
+
+function saveColumns() {
+  localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns.value));
+}
+
+function resetColumns() {
+  visibleColumns.value = [...DEFAULT_VISIBLE_COLUMNS];
+  saveColumns();
+}
+
+// ---------- 批量 Repo 配置（对应原版「批量 Repo 配置 / 导入仓库定义」） ----------
+const batchVisible = ref(false);
+const batching = ref(false);
+const batchText = ref('');
+const batchItems = ref<Array<Record<string, unknown>>>([]);
+const batchPreview = ref<Array<{ name: string; package_format: string; arch: string; mirror_path: string }>>([]);
+const previewColumns = [
+  { colKey: 'name', title: '名称', width: 180 },
+  { colKey: 'package_format', title: '格式', width: 90 },
+  { colKey: 'arch', title: '架构', width: 100 },
+  { colKey: 'mirror_path', title: '镜像路径', ellipsis: true },
+];
+const BATCH_SAMPLE = JSON.stringify(
+  [
+    {
+      name: 'oc9-base-x86_64',
+      package_format: 'rpm',
+      arch: 'x86_64',
+      mirror_path: '/repo/oc9/x86_64',
+      description: 'OpenCloudOS 9 基础源',
+    },
+  ],
+  null,
+  2,
+);
+
+function openBatch() {
+  if (!batchText.value) batchText.value = BATCH_SAMPLE;
+  batchVisible.value = true;
+}
+
+function fillBatchSample() {
+  batchText.value = BATCH_SAMPLE;
+}
+
+// 定义变更后必须重新预览，避免「预览的是旧的、提交的是新的」。
+watch(batchText, () => {
+  batchItems.value = [];
+  batchPreview.value = [];
+});
+
+// 第一步：解析并校验定义，展示预览（对应原版「预览导入」）。
+function previewBatch() {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(batchText.value || '[]');
+  } catch {
+    MessagePlugin.warning('仓库定义不是合法 JSON');
+    return;
+  }
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  const items = list as Array<Record<string, any>>;
+  if (!items.length) {
+    MessagePlugin.warning('请先填写至少一条仓库定义');
+    return;
+  }
+  const incomplete = items.filter(
+    (item) =>
+      !String(item.name || '').trim() ||
+      !String(item.package_format || '').trim() ||
+      !String(item.arch || '').trim() ||
+      !String(item.mirror_path || '').trim(),
+  );
+  if (incomplete.length) {
+    MessagePlugin.warning(`${incomplete.length} 条缺少 name / package_format / arch / mirror_path`);
+    return;
+  }
+  batchItems.value = items;
+  batchPreview.value = items.map((item) => ({
+    name: String(item.name),
+    package_format: String(item.package_format),
+    arch: String(item.arch),
+    mirror_path: String(item.mirror_path),
+  }));
+}
+
+// 第二步：用预览通过的完整定义提交（对应原版「确认导入」）。
+async function submitBatch() {
+  if (!projectId.value) return;
+  if (!batchPreview.value.length) {
+    MessagePlugin.warning('请先点击「预览」确认仓库定义');
+    return;
+  }
+  const items = batchItems.value;
+  batching.value = true;
+  try {
+    const res = await repositoryExtraApi.batchApply(projectId.value, items);
+    const ok = res.list?.length || 0;
+    const failures = res.failures || [];
+    if (failures.length) {
+      MessagePlugin.warning(
+        `已应用 ${ok} 个，失败 ${failures.length} 条：${failures.slice(0, 2).map((item) => item.error).join('；')}`,
+      );
+    } else {
+      MessagePlugin.success(`已应用 ${ok} 个仓库`);
+    }
+    batchVisible.value = false;
+    await loadRepos();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '批量配置失败');
+  } finally {
+    batching.value = false;
+  }
+}
 
 async function loadRepos() {
   if (!projectId.value) return;
   loading.value = true;
   try {
+    // 架构/状态后端暂未支持，按新模型在客户端过滤（仓库数量少，一次拉取即可）。
     const data = await repositoryApi.list(projectId.value, {
-      page: page.value,
-      page_size: pageSize.value,
+      page: 1,
+      page_size: 200,
       package_format: formatFilter.value || undefined,
       keyword: keyword.value || undefined,
     });
-    repos.value = (data.list || []).map((item) => ({
+    allRepos.value = (data.list || []).map((item) => ({
       ...item,
       system: [item.system_product, item.product_version].filter(Boolean).join(' ') || '-',
     }));
-    total.value = data.total || 0;
+    applyLocalFilters();
   } catch (error: any) {
     MessagePlugin.error(error?.message || '加载仓库失败');
   } finally {
@@ -194,7 +395,28 @@ async function loadRepos() {
   }
 }
 
+function applyLocalFilters() {
+  const filtered = allRepos.value.filter((item) => {
+    if (archFilter.value && item.arch !== archFilter.value) return false;
+    if (statusFilter.value === 'enabled' && item.status === 'disabled') return false;
+    if (statusFilter.value === 'disabled' && item.status !== 'disabled') return false;
+    return true;
+  });
+  total.value = filtered.length;
+  const start = (page.value - 1) * pageSize.value;
+  repos.value = filtered.slice(start, start + pageSize.value);
+}
+
 function reload() {
+  page.value = 1;
+  loadRepos();
+}
+
+function clearFilters() {
+  formatFilter.value = '';
+  archFilter.value = '';
+  statusFilter.value = '';
+  keyword.value = '';
   page.value = 1;
   loadRepos();
 }
@@ -376,5 +598,26 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 0 16px;
+}
+
+.batch-preview {
+  margin-top: 12px;
+
+  &__title {
+    margin-bottom: 8px;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+}
+
+.repo-empty {
+  padding: 32px 0;
+  color: var(--td-text-color-placeholder);
+  text-align: center;
+
+  p {
+    margin: 8px 0 0;
+    font-size: 14px;
+  }
 }
 </style>

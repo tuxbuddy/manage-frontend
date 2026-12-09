@@ -19,6 +19,7 @@ export default defineConfig({
       'src/pages/osportrait/utils/disk-*.test.ts',
       'src/pages/manage/utils/metric-format.test.ts',
       'src/pages/manage/utils/ops-labels.test.ts',
+      'src/pages/manage/utils/command-action.test.ts',
     ],
   },
 });

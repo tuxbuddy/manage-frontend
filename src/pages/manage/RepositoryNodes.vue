@@ -11,6 +11,10 @@
           <template #icon><t-icon name="refresh" /></template>
           刷新
         </t-button>
+        <t-button variant="outline" @click="openRegister">
+          <template #icon><t-icon name="user-add" /></template>
+          手动注册
+        </t-button>
         <t-button theme="primary" @click="openCreate">
           <template #icon><t-icon name="add" /></template>
           新建节点
@@ -37,12 +41,12 @@
       </div>
     </div>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item label="状态">
-        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px" @change="reload" />
+        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px" />
       </t-form-item>
       <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称、地址或根路径" @enter="reload" @clear="reload" />
+        <t-input v-model="keyword" clearable placeholder="名称、地址或根路径" @enter="reload" />
       </t-form-item>
     </SearchBox>
 
@@ -62,6 +66,7 @@
           <t-link theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
             {{ probingId === row.id ? '探测中…' : '立即探测' }}
           </t-link>
+          <t-link v-if="row.kind === 'remote'" theme="primary" @click="openAccess(row, 'install')">接入</t-link>
           <t-link theme="danger" @click="onDelete(row)">删除</t-link>
         </t-space>
       </template>
@@ -105,6 +110,54 @@
         </div>
       </t-form>
     </t-dialog>
+
+    <!-- 手动注册：选择远程节点后轮换令牌 -->
+    <t-dialog v-model:visible="registerVisible" header="手动注册仓库节点" :footer="false" width="520px" :close-on-overlay-click="false">
+      <t-alert theme="warning">注册会轮换该节点的接入令牌，旧令牌立即失效。</t-alert>
+      <t-form label-align="top" style="margin-top: 12px">
+        <t-form-item label="远程节点">
+          <t-select v-model="registerNodeId" :options="remoteOptions" placeholder="选择 kind=remote 的节点" />
+        </t-form-item>
+      </t-form>
+      <div class="console-dialog-actions">
+        <t-space size="10px">
+          <t-button variant="outline" @click="registerVisible = false">取消</t-button>
+          <t-button theme="primary" @click="submitRegister">生成接入指令</t-button>
+        </t-space>
+      </div>
+    </t-dialog>
+
+    <!-- 接入指令：安装 / 升级 / 轮换令牌 -->
+    <t-dialog v-model:visible="accessVisible" :header="`节点接入 · ${access?.node_name || ''}`" :footer="false" width="760px" :close-on-overlay-click="false">
+      <t-loading :loading="accessLoading">
+        <t-alert theme="info">在目标主机执行以下指令；令牌只在本次注册后可见，请立即保存。</t-alert>
+        <div v-if="access?.token" class="access-row">
+          <span>接入令牌</span>
+          <code>{{ access.token }}</code>
+          <t-link theme="primary" @click="copyAccess(access.token)">复制</t-link>
+        </div>
+        <div class="access-block">
+          <div class="access-block__head">
+            <span>安装</span>
+            <t-link theme="primary" @click="copyAccess(access?.install_command)">复制</t-link>
+          </div>
+          <pre>{{ access?.install_command }}</pre>
+        </div>
+        <div class="access-block">
+          <div class="access-block__head">
+            <span>升级</span>
+            <t-link theme="primary" @click="copyAccess(access?.upgrade_command)">复制</t-link>
+          </div>
+          <pre>{{ access?.upgrade_command }}</pre>
+        </div>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="accessVisible = false">关闭</t-button>
+            <t-button theme="primary" :loading="accessLoading" @click="rotateAccess">轮换令牌</t-button>
+          </t-space>
+        </div>
+      </t-loading>
+    </t-dialog>
   </div>
 </template>
 
@@ -112,7 +165,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { storageNodeApi, type StorageNode } from '@/manage/api';
+import { storageNodeApi, type StorageNode, type StorageNodeAccess } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { formatTime } from '@/manage/format';
 import SearchBox from '@/manage/components/SearchBox.vue';
@@ -165,6 +218,12 @@ function statusTheme(status: string): 'success' | 'danger' | 'warning' {
   return 'warning';
 }
 
+function clearFilters() {
+  statusFilter.value = '';
+  keyword.value = '';
+  reload();
+}
+
 async function reload() {
   if (!projectId.value) return;
   loading.value = true;
@@ -207,6 +266,77 @@ async function onProbe(row: StorageNode) {
     MessagePlugin.error(error?.message || '探测失败');
   } finally {
     probingId.value = null;
+  }
+}
+
+// ---------- 手动注册 / 安装 / 升级 ----------
+const accessVisible = ref(false);
+const accessLoading = ref(false);
+const access = ref<StorageNodeAccess | null>(null);
+const registerVisible = ref(false);
+const registerNodeId = ref<number>();
+
+const remoteOptions = computed(() =>
+  rows.value
+    .filter((row) => row.kind === 'remote')
+    .map((row) => ({ label: `${row.name}（${row.base_url || '未填地址'}）`, value: row.id })),
+);
+
+async function openAccess(row: StorageNode, mode: 'install' | 'upgrade' | 'register') {
+  accessLoading.value = true;
+  accessVisible.value = true;
+  try {
+    const res =
+      mode === 'register'
+        ? await storageNodeApi.register(row.id, true)
+        : mode === 'install'
+          ? await storageNodeApi.install(row.id)
+          : await storageNodeApi.upgrade(row.id);
+    access.value = res.access;
+    if (mode === 'register') {
+      MessagePlugin.success('接入令牌已轮换');
+      await reload();
+    }
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '获取接入指令失败');
+    accessVisible.value = false;
+  } finally {
+    accessLoading.value = false;
+  }
+}
+
+function openRegister() {
+  if (!remoteOptions.value.length) {
+    MessagePlugin.warning('先新建一个 kind=remote 的仓库节点');
+    return;
+  }
+  registerNodeId.value = remoteOptions.value[0].value;
+  registerVisible.value = true;
+}
+
+async function submitRegister() {
+  const row = rows.value.find((item) => item.id === registerNodeId.value);
+  if (!row) {
+    MessagePlugin.warning('请选择远程节点');
+    return;
+  }
+  registerVisible.value = false;
+  await openAccess(row, 'register');
+}
+
+async function rotateAccess() {
+  if (!access.value) return;
+  const row = rows.value.find((item) => item.id === access.value?.node_id);
+  if (row) await openAccess(row, 'register');
+}
+
+async function copyAccess(text?: string) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    MessagePlugin.success('已复制');
+  } catch {
+    MessagePlugin.warning('浏览器拒绝剪贴板访问，请手动选择复制');
   }
 }
 
@@ -277,6 +407,46 @@ onMounted(async () => {
 
 <style lang="less" scoped>
 @import '@/manage/style/page';
+
+.access-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 13px;
+
+  code {
+    padding: 2px 6px;
+    background: #f5f7fa;
+    border-radius: 4px;
+    word-break: break-all;
+  }
+}
+
+.access-block {
+  margin-top: 12px;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
+  }
+
+  pre {
+    margin: 0;
+    padding: 12px;
+    overflow: auto;
+    color: #e2e8f0;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    background: #0f172a;
+    border-radius: 6px;
+  }
+}
 
 .repo-page-header {
   display: flex;

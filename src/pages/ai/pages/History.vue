@@ -48,6 +48,7 @@
 import { ref, watch, onMounted } from 'vue';
 
 import { DeleteIcon } from 'tdesign-icons-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next';
 import HistorySessionTitle from '@/pages/ai/components/HistorySessionTitle.vue';
 import aiApi from '@/service/ai';
 
@@ -280,6 +281,8 @@ const deleteSession = async (id: string) => {
     emit('new-chat');
   } catch (e) {
     console.error(e);
+    // 删除失败必须给反馈：此前静默吞掉，用户点确定后列表毫无变化。
+    MessagePlugin.error(e instanceof Error ? e.message : '删除对话失败');
   }
 };
 </script>

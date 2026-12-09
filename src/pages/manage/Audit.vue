@@ -12,9 +12,9 @@
       </template>
     </ToolBox>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item label="动作类型">
-        <t-select v-model="action" style="width: 140px" @change="reload">
+        <t-select v-model="action" style="width: 140px">
           <t-option value="" label="全部动作" />
           <t-option value="write" label="写操作" />
           <t-option value="browse" label="浏览" />
@@ -23,10 +23,10 @@
         </t-select>
       </t-form-item>
       <t-form-item label="路径前缀">
-        <t-input v-model="path" placeholder="如 /api/v1/repositories" clearable style="width: 260px" @enter="reload" @clear="reload" />
+        <t-input v-model="path" placeholder="如 /api/v1/repositories" clearable style="width: 260px" @enter="reload" />
       </t-form-item>
       <t-form-item label="关键字">
-        <t-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload" @clear="reload" />
+        <t-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload" />
       </t-form-item>
     </SearchBox>
 
@@ -102,6 +102,13 @@ async function load() {
 function reload() {
   page.value = 1;
   load();
+}
+
+function clearFilters() {
+  action.value = '';
+  path.value = '';
+  keyword.value = '';
+  reload();
 }
 
 onMounted(load);

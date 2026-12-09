@@ -51,7 +51,6 @@
 
     <div class="console-body">
       <aside v-if="showSidebar" class="console-sidebar">
-        <ProjectSelector class="console-sidebar__selector" :class="{ compact: collapsed }" />
         <t-menu
           class="console-menu"
           width="232px"
@@ -143,7 +142,6 @@
 
       <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
         <div class="console-content__inner">
-          <TabStrip @refresh="reloadKey += 1" />
           <ConsoleBreadcrumb />
           <router-view :key="`${route.path}-${reloadKey}`" />
         </div>
@@ -179,9 +177,7 @@ import { manageApi, manageSession } from '@/manage/api';
 import { TERMS } from '@/manage/terms';
 import { resetProjectScope } from '@/manage/projectScope';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
-import ProjectSelector from '@/manage/components/ProjectSelector.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
-import TabStrip from '@/manage/components/TabStrip.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -195,7 +191,6 @@ const collapsed = ref(false);
 
 // 403 页不带侧栏；AI 助手保留侧栏但隐藏页签（聊天窗自带标题栏、自带会话列表）。
 const showSidebar = computed(() => route.path !== '/manage/403');
-const showTabStrip = computed(() => route.path !== '/manage/403' && !route.matched.some((r) => r.meta?.noBreadcrumb));
 
 function getScrollParent() {
   return document.querySelector('.console-content');
@@ -292,7 +287,7 @@ function logout() {
       width: 180px;
       height: 36px;
       margin-left: 24px;
-      background: url('/tuxmanage-logo-white.svg') no-repeat;
+      background: url('/tuxbuddy-logo-white.svg') no-repeat;
       background-size: contain;
 
       &:hover {
@@ -302,7 +297,9 @@ function logout() {
 
     .menu-container {
       display: flex;
+      flex: 1;
       align-items: center;
+      justify-content: center;
       min-width: 30%;
     }
 
@@ -402,32 +399,19 @@ function logout() {
   background: #fff;
   border-right: 1px solid var(--td-component-border);
 
-  &__selector {
-    border-bottom: 1px solid var(--td-component-border);
-
-    &.compact {
-      :deep(.project-selector__trigger) {
-        justify-content: center;
-
-        .project-selector__current {
-          display: none;
-        }
-      }
-    }
-  }
-
   .console-menu {
-    // 项目选择器下方菜单铺满剩余高度，折叠按钮沉底
-    min-height: calc(100vh - @nav-height - 56px);
+    // 与原版一致：无项目选择器，菜单直接铺满侧栏
+    min-height: calc(100vh - @nav-height);
   }
 }
 
 .console-content {
   flex: 1;
   min-width: 0;
+  background: #fff;
 
   &__inner {
-    padding: 12px 16px 40px;
+    padding: 24px 16px 40px;
   }
 
   &.no-sidebar {
@@ -460,9 +444,7 @@ function logout() {
 }
 
 .manage-console {
-  /* 内容区极淡的顶部冷色渐变，与深色顶栏衔接 */
-  background:
-    linear-gradient(180deg, rgba(99, 102, 241, 0.05) 0%, rgba(245, 247, 255, 0) 120px),
-    var(--td-bg-color-page, #f5f7fa);
+  /* 与原版一致：内容区纯白底 */
+  background: #fff;
 }
 </style>

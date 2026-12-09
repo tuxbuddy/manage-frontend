@@ -23,9 +23,9 @@
       </t-space>
     </div>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称、通道或描述" @enter="reload" @clear="reload" />
+        <t-input v-model="keyword" clearable placeholder="名称、通道或描述" @enter="reload" />
       </t-form-item>
     </SearchBox>
 
@@ -129,6 +129,11 @@ const columns = [
 ];
 
 const enabledCount = computed(() => rows.value.filter((row) => row.enabled).length);
+
+function clearFilters() {
+  keyword.value = '';
+  reload();
+}
 
 async function reload() {
   if (!projectId.value) return;

@@ -111,8 +111,14 @@ const defaultRouterList = [
       },
       {
         path: 'projects',
-        name: 'ManageProjects',
+        name: 'ManageProjectInfo',
         meta: { title: '部门信息' },
+        component: () => import('@/pages/manage/ProjectInfo.vue'),
+      },
+      {
+        path: 'projects/list',
+        name: 'ManageProjects',
+        meta: { title: '全部部门' },
         component: () => import('@/pages/manage/Projects.vue'),
       },
       {

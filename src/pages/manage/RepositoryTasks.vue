@@ -6,10 +6,16 @@
         <span class="repo-page-header__title">任务总览</span>
         <span class="repo-page-header__count">{{ filteredRows.length }} 个任务</span>
       </div>
-      <t-button variant="outline" @click="reload">
-        <template #icon><t-icon name="refresh" /></template>
-        刷新
-      </t-button>
+      <t-space size="10px">
+        <t-button variant="outline" @click="taskColumnVisible = true">
+          <template #icon><t-icon name="view-list" /></template>
+          列配置
+        </t-button>
+        <t-button variant="outline" @click="reload">
+          <template #icon><t-icon name="refresh" /></template>
+          刷新
+        </t-button>
+      </t-space>
     </div>
 
     <div class="task-stats">
@@ -25,7 +31,7 @@
       </div>
     </div>
 
-    <SearchBox :show-query="false">
+    <SearchBox show-reset @query="applyFilters" @reset="resetFilters">
       <t-form-item label="仓库">
         <t-select
           v-model="repoFilter"
@@ -33,19 +39,26 @@
           filterable
           :options="repoOptions"
           style="width: 220px"
-          @change="applyFilters"
         />
       </t-form-item>
       <t-form-item label="类型">
-        <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px" @change="applyFilters" />
+        <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px" />
       </t-form-item>
       <t-form-item label="状态">
-        <t-select v-model="statusSelect" clearable :options="statusOptions" style="width: 160px" @change="applyFilters" />
+        <t-select v-model="statusSelect" clearable :options="statusOptions" style="width: 160px" />
       </t-form-item>
       <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="摘要关键字" @enter="applyFilters" @clear="applyFilters" />
+        <t-input v-model="keyword" clearable placeholder="摘要关键字" @enter="applyFilters" />
       </t-form-item>
     </SearchBox>
+
+    <t-dialog v-model:visible="taskColumnVisible" header="列配置" :footer="false" width="560px" :close-on-overlay-click="false">
+      <t-checkbox-group v-model="taskVisibleColumns" :options="taskColumnOptions" @change="saveTaskColumns" />
+      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
+        <t-button variant="outline" @click="resetTaskColumns">恢复默认</t-button>
+        <t-button theme="primary" @click="taskColumnVisible = false">完成</t-button>
+      </div>
+    </t-dialog>
 
     <t-table row-key="key" :data="pagedRows" :columns="columns" :loading="loading" stripe hover>
       <template #repository="{ row }">
@@ -218,7 +231,8 @@ const statCards = computed(() => {
   ];
 });
 
-const columns = [
+// 列配置：复刻原版任务总览的「全部字段 / 恢复默认 / 应用」。
+const ALL_TASK_COLUMNS = [
   { colKey: 'repository', title: '仓库', width: 180 },
   { colKey: 'type', title: '任务类型', width: 130 },
   { colKey: 'status', title: '状态', width: 100 },
@@ -227,6 +241,45 @@ const columns = [
   { colKey: 'created', title: '创建时间', width: 170 },
   { colKey: 'action', title: '操作', width: 100 },
 ];
+const TASK_FIXED_COLUMNS = ['action'];
+const DEFAULT_TASK_COLUMNS = ['repository', 'type', 'status', 'progress', 'summary', 'created'];
+const TASK_COLUMN_STORAGE_KEY = 'repo-task-visible-columns';
+
+function loadTaskColumns(): string[] {
+  try {
+    const raw = localStorage.getItem(TASK_COLUMN_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_TASK_COLUMNS];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_TASK_COLUMNS];
+    const valid = parsed.filter(
+      (key) => typeof key === 'string' && ALL_TASK_COLUMNS.some((column) => column.colKey === key),
+    );
+    return valid.length ? valid : [...DEFAULT_TASK_COLUMNS];
+  } catch {
+    return [...DEFAULT_TASK_COLUMNS];
+  }
+}
+
+const taskVisibleColumns = ref<string[]>(loadTaskColumns());
+const taskColumnVisible = ref(false);
+const taskColumnOptions = ALL_TASK_COLUMNS.filter(
+  (column) => !TASK_FIXED_COLUMNS.includes(column.colKey),
+).map((column) => ({ label: column.title, value: column.colKey }));
+const columns = computed(() =>
+  ALL_TASK_COLUMNS.filter(
+    (column) =>
+      TASK_FIXED_COLUMNS.includes(column.colKey) || taskVisibleColumns.value.includes(column.colKey),
+  ),
+);
+
+function saveTaskColumns() {
+  localStorage.setItem(TASK_COLUMN_STORAGE_KEY, JSON.stringify(taskVisibleColumns.value));
+}
+
+function resetTaskColumns() {
+  taskVisibleColumns.value = [...DEFAULT_TASK_COLUMNS];
+  saveTaskColumns();
+}
 
 function schedulePolling() {
   const active = rows.value.some((row) => row.status === 'running' || row.status === 'pending');
@@ -243,6 +296,15 @@ function schedulePolling() {
 function applyFilters() {
   page.value = 1;
   schedulePolling();
+}
+
+function resetFilters() {
+  repoFilter.value = undefined;
+  typeFilter.value = '';
+  statusSelect.value = '';
+  keyword.value = '';
+  statusFilter.value = '';
+  applyFilters();
 }
 
 function toggleStatusFilter(key: string) {

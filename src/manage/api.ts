@@ -577,7 +577,7 @@ export const instanceApi = {
   deleteCluster: (clusterId: number) => del<{ ok: boolean }>(`/api/v1/clusters/${clusterId}`),
   overview: (projectId: number) => get<ProjectOverview>(`/api/v1/projects/${projectId}/overview`),
   listInstances: (projectId: number,
-    params: { page?: number; page_size?: number; status?: string; keyword?: string; cluster_id?: number }) =>
+    params: { page?: number; page_size?: number; status?: string; keyword?: string; cluster_id?: number; os_name?: string; os_kernel?: string }) =>
     get<PageData<Agent>>(`/api/v1/projects/${projectId}/instances`, params as Record<string, unknown>),
   quickSearch: (keyword: string) =>
     get<{ list: Agent[] }>('/api/v1/instances/quick-search', { keyword }),
@@ -790,6 +790,10 @@ export interface RepositoryTaskLog {
 }
 
 export const repositoryExtraApi = {
+  // 批量创建/更新：按 mirror_path 匹配已有仓库（对应原版「批量 Repo 配置」）。
+  batchApply: (projectId: number, items: Array<Record<string, unknown>>) =>
+    post<{ list: Repository[]; failures: Array<{ index: number; error: string }> }>(
+      `/api/v1/projects/${projectId}/repositories/batch-apply`, { items }),
   remove: (id: number) => del<{ ok: boolean }>(`/api/v1/repositories/${id}`),
   syncAsync: (id: number) => post<{ queued: boolean }>(`/api/v1/repositories/${id}/sync-async`),
   publishAsync: (id: number) => post<{ queued: boolean }>(`/api/v1/repositories/${id}/publish-async`),
@@ -966,8 +970,27 @@ export interface StorageNode {
   created_at: number;
 }
 
+export interface StorageNodeAccess {
+  node_id: number;
+  node_name: string;
+  kind: string;
+  server_url: string;
+  token?: string;
+  root_path: string;
+  enroll_url: string;
+  install_command: string;
+  upgrade_command: string;
+}
+
 export const storageNodeApi = {
   list: (projectId: number) => get<{ list: StorageNode[] }>(`/api/v1/projects/${projectId}/storage-nodes`),
+  // 手动注册：轮换接入令牌并返回安装/升级指令。
+  register: (nodeId: number, rotate = true) =>
+    post<{ access: StorageNodeAccess; rotated: boolean }>(`/api/v1/storage-nodes/${nodeId}/register`, { rotate }),
+  install: (nodeId: number) =>
+    post<{ access: StorageNodeAccess }>(`/api/v1/storage-nodes/${nodeId}/install`),
+  upgrade: (nodeId: number) =>
+    post<{ access: StorageNodeAccess }>(`/api/v1/storage-nodes/${nodeId}/upgrade`),
   create: (projectId: number, data: { name: string; kind: string; base_url?: string; root_path?: string }) =>
     post<{ node: StorageNode; token?: string }>(`/api/v1/projects/${projectId}/storage-nodes`, data),
   probe: (nodeId: number) => post<{ node: StorageNode }>(`/api/v1/storage-nodes/${nodeId}/probe`),

@@ -117,7 +117,7 @@ function handlePick(item: SearchRow) {
 
 <style lang="less" scoped>
 .global-search-input-wrap {
-  width: 260px;
+  width: 460px;
 
   :deep(.t-input) {
     --td-input-border-color: rgba(255, 255, 255, 0.26);

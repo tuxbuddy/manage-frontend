@@ -4,8 +4,9 @@
   <div class="page-container cmd-page">
     <h3 class="cmd-intro">命令助手为用户提供各种常用且实用操作命令，可按类型筛选命令，选中命令后按表单填写参数并选择主机执行；执行记录支持实时刷新与重跑。</h3>
     <t-alert theme="info" class="cmd-hint">
-      命令由节点 agent 主动拉取执行，节点需开启 <code>execute_commands</code>。未开启或节点离线时，
-      记录会停在「等待执行」，超时后（默认 60 分钟）自动置为「执行超时」，不会真正执行。
+      命令由节点 agent 主动拉取执行，节点需开启 <code>execute_commands</code> 且在线。
+      未开启或节点离线时，记录会停在「等待执行」，60 分钟内无人领取会自动置为「未执行」——
+      命令从未在机器上运行，不是执行超时。
     </t-alert>
 
     <t-tabs v-model="activeTab">
@@ -70,10 +71,13 @@
         <div v-else class="cmd-grid">
           <t-card v-for="row in commandRows" :key="row.id" size="small" hover-shadow class="cmd-card">
             <template #header>
-              <span class="cmd-card__title" :title="row.title">{{ row.title }}</span>
-            </template>
-            <template #header-subtitle>
-              <span class="cmd-card__sub">命令类型: {{ typeText(row.type) }} ｜ 作用范围: {{ row.domain || '-' }}</span>
+              <div class="cmd-card__head">
+                <div class="cmd-card__title-row">
+                  <span class="cmd-card__title" :title="row.title">{{ row.title }}</span>
+                  <span v-if="isHot(row)" class="cmd-card__hot" title="热门命令" />
+                </div>
+                <span class="cmd-card__sub">命令类型: {{ typeText(row.type) }} ｜ 作用范围: {{ row.domain || '-' }}</span>
+              </div>
             </template>
             <div class="cmd-card__content" :title="row.detail">{{ row.detail || '暂无说明' }}</div>
             <template #footer>
@@ -112,7 +116,10 @@
             <t-tag v-if="row.status === 'running'" theme="primary" light>
               <t-icon name="loading" spin style="margin-right: 4px" />执行中
             </t-tag>
-            <t-tag v-else :theme="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
+            <t-tooltip v-else-if="statusHint(row)" :content="statusHint(row)" placement="top-left">
+              <t-tag :theme="statusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</t-tag>
+            </t-tooltip>
+            <t-tag v-else :theme="statusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</t-tag>
           </template>
           <template #agent_ip="{ row }">{{ row.agent_ip || '-' }}</template>
           <template #created_display="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
@@ -231,6 +238,10 @@
                 <t-tag :theme="row.online === 'online' ? 'success' : 'default'" light>{{ row.online === 'online' ? '在线' : '离线' }}</t-tag>
               </template>
             </t-table>
+            <p class="cmd-tip">
+              节点需开启 <code>execute_commands</code> 才会领取命令；未开启或离线时记录会停在「等待执行」，
+              60 分钟后置为「未执行」，不会真正执行。
+            </p>
           </t-collapse-panel>
         </t-collapse>
         <div v-if="previewLine" class="cmd-preview">
@@ -252,8 +263,8 @@
       <t-loading :loading="detailLoading">
         <template v-if="detail">
           <div class="detail-grid">
-            <div class="detail-item"><span>状态</span><t-tag :theme="statusTheme(detail.status)" light>{{ statusLabel(detail.status) }}</t-tag></div>
-            <div class="detail-item"><span>退出码</span><b>{{ detail.exit_code ?? 0 }}</b></div>
+            <div class="detail-item"><span>状态</span><t-tag :theme="statusTheme(detail.status)" light>{{ actionStatusLabel(detail.status, detail.error) }}</t-tag></div>
+            <div class="detail-item"><span>退出码</span><b>{{ actionExitCodeText(detail.exit_code, detail.started_at) }}</b></div>
             <div class="detail-item"><span>命令</span><b>{{ detail.command_title }}</b></div>
             <div class="detail-item"><span>节点</span><b>{{ detail.agent_hostname }} · {{ detail.agent_ip }}</b></div>
             <div class="detail-item"><span>操作人</span><b>{{ detail.operator_name || '-' }}</b></div>
@@ -262,6 +273,14 @@
             <div class="detail-item"><span>结束时间</span><b>{{ formatTime(detail.finished_at) }}</b></div>
           </div>
 
+          <t-alert
+            v-if="detailNotice"
+            :theme="detailNotice.theme"
+            :message="detailNotice.title"
+            :description="detailNotice.text"
+            class="cmd-alert"
+          />
+
           <h4 class="detail-title">命令内容</h4>
           <pre class="cmd-code">{{ detail.command_line }}</pre>
           <p v-if="Object.keys(detail.params || {}).length" class="cmd-tip">
@@ -269,9 +288,9 @@
           </p>
 
           <h4 class="detail-title">输出内容</h4>
-          <pre class="cmd-code cmd-output">{{ detail.output || '（暂无输出）' }}</pre>
+          <pre class="cmd-code cmd-output">{{ detail.output || actionOutputPlaceholder(detail.status, detail.error) }}</pre>
           <t-tag v-if="detail.output_truncated" theme="warning" light>输出已截断</t-tag>
-          <p v-if="detail.error" class="cmd-error">{{ detail.error }}</p>
+          <p v-if="detail.error" class="cmd-error">服务端信息：{{ detail.error }}</p>
         </template>
       </t-loading>
     </t-drawer>
@@ -292,6 +311,12 @@ import {
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
+import {
+  actionExitCodeText,
+  actionNotice,
+  actionOutputPlaceholder,
+  actionStatusLabel,
+} from '@/pages/manage/utils/command-action';
 
 interface ParamEditor extends CommandParam {
   optionsText?: string;
@@ -311,12 +336,27 @@ const commandPageSize = ref(20);
 const commandTotal = ref(0);
 
 const typeOptions = [
+  { value: 'audit', label: '审计' },
   { value: 'network', label: '网络' },
   { value: 'system', label: '系统' },
   { value: 'file', label: '文件' },
   { value: 'process', label: '进程' },
   { value: 'custom', label: '自定义' },
 ];
+
+// 原版 HOT 标来自后端 is_hot；manage-service 暂未返回该字段，这里按常用内置命令兜底。
+const HOT_TITLES = new Set([
+  '查看审计事件',
+  '监听端口',
+  'CPU 占用 TOP',
+  '主机信息',
+  '磁盘使用率',
+  'Ping 连通性',
+]);
+
+function isHot(row: { title: string; builtin: boolean }): boolean {
+  return row.builtin && HOT_TITLES.has(row.title);
+}
 
 const commandRows = computed(() => {
   // 公共命令 tab 只看内置；自定义 tab 只看非内置（与原版口径一致）。
@@ -629,7 +669,7 @@ const statusOptions = [
   { value: 'running', label: '执行中' },
   { value: 'success', label: '已完成' },
   { value: 'failed', label: '执行失败' },
-  { value: 'timeout', label: '执行超时' },
+  { value: 'timeout', label: '超时 / 未执行' },
 ];
 const actionColumns = [
   { colKey: 'index', title: '序号', width: 70 },
@@ -642,8 +682,9 @@ const actionColumns = [
 ];
 const actionRows = computed(() => actions.value);
 
-function statusLabel(status: string): string {
-  return statusOptions.find((item) => item.value === status)?.label || status;
+function statusHint(row: CommandAction): string {
+  const notice = actionNotice(row.status, row.error, row.created_at);
+  return notice ? `${notice.title}：${notice.text}` : '';
 }
 
 function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primary' | 'default' {
@@ -707,7 +748,7 @@ async function cleanupActions() {
   }
   const dialog = DialogPlugin.confirm({
     header: '清理执行记录',
-    body: `将永久删除 ${matched} 条终态记录（已完成 / 执行失败 / 执行超时）。执行中与等待执行的记录会保留。`,
+    body: `将永久删除 ${matched} 条终态记录（已完成 / 执行失败 / 执行超时 / 未执行）。执行中与等待执行的记录会保留。`,
     confirmBtn: '删除',
     theme: 'danger',
     onConfirm: async () => {
@@ -732,6 +773,9 @@ function reloadActions() {
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detail = ref<CommandAction | null>(null);
+const detailNotice = computed(() =>
+  detail.value ? actionNotice(detail.value.status, detail.value.error, detail.value.created_at) : null,
+);
 let detailPollTimer: number | undefined;
 
 function paramSummary(params: Record<string, string>): string {
@@ -814,8 +858,35 @@ onUnmounted(() => {
 
 .cmd-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 与原版一致：3 列卡片 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+.cmd-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.cmd-card__title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+/* 复刻原版 hot-icon.svg：卡片右上角 32×32 */
+.cmd-card__hot {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  background: url('@/assets/hot-icon.svg') no-repeat;
+  background-position: top;
+  background-size: 100% auto;
 }
 
 .cmd-card {
@@ -877,6 +948,10 @@ onUnmounted(() => {
 
 .cmd-output {
   max-height: 440px;
+}
+
+.cmd-alert {
+  margin-bottom: 12px;
 }
 
 .cmd-error {

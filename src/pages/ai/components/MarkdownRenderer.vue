@@ -41,6 +41,9 @@ import markdown from 'highlight.js/lib/languages/markdown';
 import css from 'highlight.js/lib/languages/css';
 import scss from 'highlight.js/lib/languages/scss';
 import less from 'highlight.js/lib/languages/less';
+// plaintext 是兜底语言：未注册的语言（含无语言标注的代码块）都会回落到它，
+// 不注册会让 hljs.highlight 抛 Unknown language 并每次渲染刷两条 console 错误。
+import plaintext from 'highlight.js/lib/languages/plaintext';
 
 // 注册语言
 hljs.registerLanguage('javascript', javascript);
@@ -65,6 +68,7 @@ hljs.registerLanguage('markdown', markdown);
 hljs.registerLanguage('css', css);
 hljs.registerLanguage('scss', scss);
 hljs.registerLanguage('less', less);
+hljs.registerLanguage('plaintext', plaintext);
 
 const props = defineProps({
   content: {
@@ -175,6 +179,24 @@ md.renderer.rules.fence = (tokens: Token[], idx: number, options: Options, env: 
 </div>`;
   }
 };
+
+// 表格横向滚动：宽表在气泡里不再被固定布局压成一字一行，
+// 由 .markdown-table-wrap 承载 overflow-x。
+const defaultTableOpen = md.renderer.rules.table_open;
+md.renderer.rules.table_open = (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) =>
+  `<div class="markdown-table-wrap">${
+    defaultTableOpen
+      ? defaultTableOpen(tokens, idx, options, env, self)
+      : self.renderToken(tokens, idx, options)
+  }`;
+
+const defaultTableClose = md.renderer.rules.table_close;
+md.renderer.rules.table_close = (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) =>
+  `${
+    defaultTableClose
+      ? defaultTableClose(tokens, idx, options, env, self)
+      : self.renderToken(tokens, idx, options)
+  }</div>`;
 
 // 自定义链接渲染规则（让所有链接在新窗口中打开）
 const defaultLinkOpenRenderer =

@@ -250,9 +250,24 @@ const latestColumns = [
   { colKey: 'ts_display', title: '时间', width: 190 },
 ];
 
+// 指标中文名兜底：后端指标元数据缺失时，仍按原版话术展示中文名。
+const METRIC_NAME_FALLBACK: Record<string, string> = {
+  cpu_usage: 'CPU 使用率',
+  mem_usage: '内存使用率',
+  mem_used: '内存使用量',
+  disk_usage: '磁盘使用率',
+  load1: '1 分钟负载',
+  load5: '5 分钟负载',
+  load15: '15 分钟负载',
+  rx_bytes: '网络接收字节数',
+  tx_bytes: '网络发送字节数',
+  net_rx_bytes: '网络接收速率',
+  net_tx_bytes: '网络发送速率',
+};
+
 function metricLabel(metric: string): string {
   const meta = metaByName.value[metric];
-  return meta?.metrics_ch_name || metric;
+  return meta?.metrics_ch_name || METRIC_NAME_FALLBACK[metric] || metric;
 }
 
 // 指标分组（按元数据 group_ch_name）
