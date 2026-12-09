@@ -40,7 +40,9 @@
         <template #status="{ row }">
           <t-tag :theme="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
         </template>
-        <template #action="{ row }">
+        <!-- 插槽名必须与「操作」列的 colKey 一致：此前写成 #action，把同名的
+             「动作」列整个顶掉，导致动作名不显示、操作列空白。 -->
+        <template #action_op="{ row }">
           <t-space size="8px" separator="|">
             <t-link theme="primary" @click="openDetail(row)">详情</t-link>
             <t-link v-if="['pending', 'running'].includes(row.status)" theme="danger" @click="cancel(row)">取消</t-link>
@@ -87,7 +89,9 @@
   <t-drawer v-model:visible="detailVisible" :header="`任务详情 · #${detail?.id || ''}`" size="760px" :footer="false">
     <t-loading :loading="detailLoading">
       <template v-if="detail">
-        <p class="manage-tip">{{ detail.action }} · {{ detail.status }} · {{ detail.summary }}</p>
+        <p class="manage-tip">
+          {{ actionLabel(detail.action) }} · {{ statusLabel(detail.status) }} · {{ summaryLabel(detail.summary) }}
+        </p>
         <pre class="manage-code">{{ JSON.stringify(detail.payload, null, 2) }}</pre>
         <t-table row-key="id" size="small" :data="detail.targets || []" :columns="targetColumns">
           <template #target_status="{ row }">
@@ -108,6 +112,7 @@ import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
+import { actionLabel, summaryLabel } from '@/pages/manage/utils/ops-labels';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
@@ -132,15 +137,22 @@ const loading = ref(false);
 
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },
-  { colKey: 'action', title: '动作', width: 150 },
+  { colKey: 'action_display', title: '动作', width: 170 },
   { colKey: 'status', title: '状态', width: 140 },
-  { colKey: 'summary', title: '摘要', ellipsis: true },
+  { colKey: 'summary_display', title: '摘要', ellipsis: true },
   { colKey: 'creator_name', title: '创建人', width: 110 },
   { colKey: 'created_display', title: '创建时间', width: 170 },
   { colKey: 'action_op', title: '操作', width: 150 },
 ];
 const tableRows = computed(() =>
-  rows.value.map((row) => ({ ...row, created_display: formatTime(row.created_at), action_op: '' })),
+  rows.value.map((row) => ({
+    ...row,
+    // 后端 action / summary 都是英文机器值，展示层统一本地化（历史任务同样生效）。
+    action_display: actionLabel(row.action),
+    summary_display: summaryLabel(row.summary),
+    created_display: formatTime(row.created_at),
+    action_op: '',
+  })),
 );
 const targetColumns = [
   { colKey: 'agent_id', title: '节点 ID', width: 90 },

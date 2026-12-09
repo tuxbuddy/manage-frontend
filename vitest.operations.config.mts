@@ -18,6 +18,7 @@ export default defineConfig({
       'src/pages/monitor/commandHelper/rerun*.test.ts',
       'src/pages/osportrait/utils/disk-*.test.ts',
       'src/pages/manage/utils/metric-format.test.ts',
+      'src/pages/manage/utils/ops-labels.test.ts',
     ],
   },
 });
