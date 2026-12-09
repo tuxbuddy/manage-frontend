@@ -79,9 +79,17 @@ const columns = [
   { colKey: 'path', title: '路径', ellipsis: true },
   { colKey: 'status_tag', title: '状态', width: 90 },
   { colKey: 'ip', title: 'IP', width: 130 },
+  { colKey: 'detail_display', title: '详情', ellipsis: true },
   { colKey: 'created_display', title: '时间', width: 170 },
 ];
-const tableRows = computed(() => rows.value.map((row) => ({ ...row, created_display: formatTime(row.created_at) })));
+const tableRows = computed(() =>
+  rows.value.map((row) => ({
+    ...row,
+    // 原版「请求 BODY / 详情」列：展示审计 detail（请求体摘要）。
+    detail_display: row.detail || '-',
+    created_display: formatTime(row.created_at),
+  })),
+);
 
 async function load() {
   loading.value = true;

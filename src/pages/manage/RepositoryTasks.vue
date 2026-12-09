@@ -239,10 +239,11 @@ const ALL_TASK_COLUMNS = [
   { colKey: 'progress', title: '进度', width: 150 },
   { colKey: 'summary', title: '摘要', ellipsis: true },
   { colKey: 'created', title: '创建时间', width: 170 },
-  { colKey: 'action', title: '操作', width: 100 },
+  { colKey: 'duration', title: '耗时', width: 100 },
+  { colKey: 'action', title: '操作', width: 100, fixed: 'right' },
 ];
 const TASK_FIXED_COLUMNS = ['action'];
-const DEFAULT_TASK_COLUMNS = ['repository', 'type', 'status', 'progress', 'summary', 'created'];
+const DEFAULT_TASK_COLUMNS = ['repository', 'type', 'status', 'progress', 'summary', 'created', 'duration'];
 const TASK_COLUMN_STORAGE_KEY = 'repo-task-visible-columns';
 
 function loadTaskColumns(): string[] {
@@ -332,9 +333,37 @@ const filteredRows = computed(() => {
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 });
 
+// 原版「耗时」列：优先用 finished_at - created_at；进行中的任务按当前时间算。
+function toSeconds(value: unknown): number {
+  if (!value) return 0;
+  const num = Number(value);
+  if (Number.isFinite(num) && num > 0) return num > 1e12 ? num / 1000 : num;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed / 1000 : 0;
+}
+
+function formatDuration(row: { created_at?: unknown; finished_at?: unknown; status?: string }): string {
+  const start = toSeconds(row.created_at);
+  if (!start) return '-';
+  const finished = toSeconds(row.finished_at);
+  const active = row.status === 'pending' || row.status === 'running';
+  const end = finished || (active ? Date.now() / 1000 : 0);
+  if (!end) return '-';
+  const sec = Math.max(0, Math.round(end - start));
+  if (sec < 60) return `${sec}s`;
+  const minutes = Math.floor(sec / 60);
+  const rest = sec % 60;
+  if (minutes < 60) return rest ? `${minutes}m${rest}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h${minutes % 60}m`;
+}
+
 const pagedRows = computed(() => {
   const start = (page.value - 1) * pageSize.value;
-  return filteredRows.value.slice(start, start + pageSize.value);
+  return filteredRows.value.slice(start, start + pageSize.value).map((row) => ({
+    ...row,
+    duration: formatDuration(row as { created_at?: unknown; finished_at?: unknown; status?: string }),
+  }));
 });
 
 async function reload() {

@@ -254,6 +254,11 @@ export interface Repository {
   metadata_signing_key_ref?: string;
   allow_upload?: boolean;
   primary_storage_node_id?: string;
+  // 列表聚合（后端 repository_stats 提供）。
+  package_count?: number;
+  content_bytes?: number;
+  last_sync_at?: string;
+  published_revision?: string;
   created_at: number;
   updated_at: number;
 }

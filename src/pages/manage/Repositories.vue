@@ -181,6 +181,7 @@ import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   repositoryApi,
   repositoryExtraApi,
+  storageNodeApi,
   type Repository,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
@@ -200,6 +201,20 @@ const formatFilter = ref('');
 const archFilter = ref('');
 const statusFilter = ref('');
 const allRepos = ref<Repository[]>([]);
+const storageNodeNames = ref<Record<number, string>>({});
+
+// 原版「当前内容大小」列：按 1024 进制展示。
+function formatBytes(value: number): string {
+  if (!value) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let size = value;
+  let index = 0;
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024;
+    index += 1;
+  }
+  return `${size >= 100 || index === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[index]}`;
+}
 const keyword = ref('');
 const loading = ref(false);
 const syncingId = ref(0);
@@ -218,18 +233,27 @@ const statusOptions = [
 
 // 列配置：与原版「设置」一致，允许控制展示列并本地记忆。
 const ALL_COLUMNS = [
-  { colKey: 'name', title: '仓库名称', width: 220 },
-  { colKey: 'package_format', title: '格式', width: 90 },
-  { colKey: 'arch', title: '架构', width: 110 },
-  { colKey: 'system', title: '系统/版本', width: 170, ellipsis: true },
-  { colKey: 'mirror_path', title: '镜像路径', width: 200, ellipsis: true },
+  { colKey: 'name', title: '仓库名称', width: 190 },
+  { colKey: 'package_format', title: '格式', width: 80 },
+  { colKey: 'arch', title: '架构', width: 90 },
+  { colKey: 'system', title: '系统/版本', width: 150, ellipsis: true },
+  { colKey: 'storage_node', title: '存储节点', width: 120, ellipsis: true },
+  { colKey: 'package_count', title: '软件包数量', width: 100 },
+  { colKey: 'content_bytes_display', title: '内容大小', width: 100 },
+  { colKey: 'last_sync_display', title: '最近同步', width: 150 },
+  { colKey: 'published_display', title: '发布版本', width: 110, ellipsis: true },
+  { colKey: 'mirror_path', title: '镜像路径', width: 180, ellipsis: true },
   { colKey: 'source_count', title: '上游源', width: 80 },
-  { colKey: 'status', title: '状态', width: 100 },
-  { colKey: 'updated', title: '更新时间', width: 160 },
+  { colKey: 'status', title: '状态', width: 80 },
+  { colKey: 'updated', title: '更新时间', width: 150 },
   { colKey: 'action', title: '操作', width: 200, fixed: 'right' },
 ];
 const FIXED_COLUMN_KEYS = ['action'];
-const DEFAULT_VISIBLE_COLUMNS = ['name', 'package_format', 'arch', 'system', 'mirror_path', 'source_count', 'status', 'updated'];
+// 默认展示与原版仓库列表一致的核心列；镜像路径/上游源/更新时间可在列配置里开启。
+const DEFAULT_VISIBLE_COLUMNS = [
+  'name', 'package_format', 'arch', 'system', 'storage_node',
+  'package_count', 'content_bytes_display', 'last_sync_display', 'published_display', 'status',
+];
 const COLUMN_STORAGE_KEY = 'repo-list-visible-columns';
 
 function loadVisibleColumns(): string[] {
@@ -383,9 +407,27 @@ async function loadRepos() {
       package_format: formatFilter.value || undefined,
       keyword: keyword.value || undefined,
     });
+    // 存储节点名称映射（原版「存储节点」列）；节点接口失败不影响仓库列表。
+    if (!Object.keys(storageNodeNames.value).length) {
+      try {
+        const nodes = await storageNodeApi.list(projectId.value);
+        storageNodeNames.value = Object.fromEntries(
+          (nodes.list || []).map((node) => [node.id, node.name]),
+        );
+      } catch {
+        storageNodeNames.value = {};
+      }
+    }
     allRepos.value = (data.list || []).map((item) => ({
       ...item,
       system: [item.system_product, item.product_version].filter(Boolean).join(' ') || '-',
+      storage_node:
+        storageNodeNames.value[Number(item.primary_storage_node_id || 0)] ||
+        (item.primary_storage_node_id ? `#${item.primary_storage_node_id}` : '本地'),
+      package_count: item.package_count ?? 0,
+      content_bytes_display: formatBytes(item.content_bytes || 0),
+      last_sync_display: item.last_sync_at ? formatTime(item.last_sync_at, 'm') : '-',
+      published_display: item.published_revision || '-',
     }));
     applyLocalFilters();
   } catch (error: any) {
