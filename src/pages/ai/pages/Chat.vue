@@ -373,6 +373,8 @@ interface SuggestionItem {
 interface ApiSuggestedQuestion {
   question?: string;
   category?: string;
+  /** 另一条渲染路径用的字段名（suggestion chunk）。 */
+  prompt?: string;
 }
 
 const WELCOME_ASSISTANT_TEXT =
@@ -1058,10 +1060,21 @@ async function fetchSuggestedQuestions() {
       return;
     }
     const items: SuggestionItem[] = [];
-    for (const q of raw) {
-      const question = typeof q?.question === 'string' ? q.question.trim() : '';
+    for (const q of raw as Array<ApiSuggestedQuestion | string>) {
+      // 接口可能返回三种形态：纯字符串（后端 AGENT_SUGGESTED_QUESTIONS 是 CSV 字符串列表）、
+      // {question, category} 或 {prompt, category}。任一形态都归一为 SuggestionItem，
+      // 否则推荐问题会被整条丢弃（欢迎区一条都渲染不出来）。
+      const obj = (typeof q === 'string' ? null : (q as ApiSuggestedQuestion)) ?? {};
+      const question =
+        typeof q === 'string'
+          ? q.trim()
+          : typeof obj.question === 'string'
+            ? obj.question.trim()
+            : typeof obj.prompt === 'string'
+              ? obj.prompt.trim()
+              : '';
       if (!question) continue;
-      const cat = typeof q?.category === 'string' ? q.category.trim() : '';
+      const cat = typeof obj.category === 'string' ? obj.category.trim() : '';
       items.push({
         category: cat,
         prompt: question,

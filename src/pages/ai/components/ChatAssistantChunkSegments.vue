@@ -215,9 +215,13 @@ function fallbackContent(value: unknown): string {
   }
 }
 
-function suggestionPrompt(sug: Record<string, unknown>): string {
+function suggestionPrompt(sug: Record<string, unknown> | string): string {
+  // 三种形态都认：纯字符串、{prompt}、{question}（接口实际返回哪种由后端配置决定）。
+  if (typeof sug === 'string') return sug.trim();
   const p = sug?.prompt;
   if (typeof p === 'string' && p.trim()) return p.trim();
+  const q = (sug as { question?: unknown } | undefined)?.question;
+  if (typeof q === 'string' && q.trim()) return q.trim();
   const t = sug?.title;
   return typeof t === 'string' ? t.trim() : '';
 }
