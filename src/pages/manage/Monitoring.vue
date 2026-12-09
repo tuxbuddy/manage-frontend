@@ -121,6 +121,9 @@
             </div>
 
             <CardInfo card-title="最新值" class="latest-block">
+              <template #title-extra>
+                <span class="portrait-filter__hint">{{ agentId ? '当前节点快照' : '项目聚合（各指标序列末点）' }}</span>
+              </template>
               <t-table row-key="row_key" size="small" :data="latestRows" :columns="latestColumns" />
             </CardInfo>
           </template>
@@ -174,6 +177,7 @@ import {
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { CHART_COLORS } from '@/manage/terms';
+import { formatMetric, latestRowsFromSeries } from '@/pages/manage/utils/metric-format';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
@@ -185,7 +189,8 @@ const metrics = ref<string[]>([]);
 const metricNames = ref<string[]>([]);
 const range = ref('1h');
 const samplesByMetric = ref<Record<string, MetricSample[]>>({});
-const latest = ref<MetricSample[]>([]);
+// 「最新值」表格数据源：单节点模式为节点快照，聚合模式由各指标序列末点回填。
+const latestRaw = ref<MetricSample[]>([]);
 const metaByName = ref<Record<string, MetricMeta>>({});
 const isSuperAdmin = manageSession.user()?.is_super_admin === true;
 const metaVisible = ref(false);
@@ -234,21 +239,6 @@ const latestColumns = [
 function metricLabel(metric: string): string {
   const meta = metaByName.value[metric];
   return meta?.metrics_ch_name || metric;
-}
-
-function formatMetric(metric: string, value: number): string {
-  if (!Number.isFinite(value)) return '-';
-  if (metric.endsWith('_usage') || metric === 'cpu_usage') return `${value.toFixed(2)}%`;
-  if (metric.endsWith('_kb')) {
-    const gb = value / 1024 / 1024;
-    return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(value / 1024).toFixed(1)} MB`;
-  }
-  if (metric.endsWith('_bytes')) {
-    const gb = value / 1024 / 1024 / 1024;
-    return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(value / 1024 / 1024).toFixed(1)} MB`;
-  }
-  if (metric === 'cpu_count') return value.toFixed(0);
-  return value.toFixed(2);
 }
 
 // 指标分组（按元数据 group_ch_name）
@@ -391,7 +381,7 @@ const kpiCards = computed(() => {
 });
 
 const latestRows = computed(() =>
-  latest.value.map((row) => ({
+  latestRaw.value.map((row) => ({
     ...row,
     row_key: row.metric,
     label_display: metricLabel(row.metric),
@@ -500,7 +490,7 @@ async function query() {
   if (!projectId.value) return;
   if (metrics.value.length === 0) {
     samplesByMetric.value = {};
-    latest.value = [];
+    latestRaw.value = [];
     return;
   }
   loading.value = true;
@@ -536,17 +526,22 @@ async function query() {
     });
     samplesByMetric.value = next;
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
-    if (agentId.value) {
-      const latestData = await metricApi.latest(agentId.value);
-      latest.value = latestData.list || [];
-    } else {
-      latest.value = [];
-    }
+    await refreshLatest(agentId.value);
   } catch (error: any) {
     MessagePlugin.error(error?.message || '加载指标失败');
   } finally {
     loading.value = false;
   }
+}
+
+async function refreshLatest(agentID: number | undefined) {
+  if (!agentID) {
+    // 聚合模式没有单节点快照，用各指标序列末点回填，避免「最新值」表格恒为空。
+    latestRaw.value = latestRowsFromSeries(series.value);
+    return;
+  }
+  const latestData = await metricApi.latest(agentID);
+  latestRaw.value = latestData.list || [];
 }
 
 async function openMeta() {

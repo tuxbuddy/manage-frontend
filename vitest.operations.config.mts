@@ -17,6 +17,7 @@ export default defineConfig({
     include: [
       'src/pages/monitor/commandHelper/rerun*.test.ts',
       'src/pages/osportrait/utils/disk-*.test.ts',
+      'src/pages/manage/utils/metric-format.test.ts',
     ],
   },
 });
