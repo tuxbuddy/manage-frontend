@@ -223,6 +223,8 @@ const chartWidth = 900;
 const chartHeight = 180;
 const autoRefresh = ref(false);
 const lastRefreshAt = ref('');
+// 本次查询的结束时间（秒），用于把「实际覆盖」终点收敛到当前时间。
+const queryEnd = ref(0);
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 const metricKeyword = ref('');
 const activeGroup = ref('');
@@ -353,7 +355,10 @@ const coverage = computed(() => {
       if (sample.ts > to) to = sample.ts;
     });
   });
-  return from && to ? { from, to: to + bucketStep() } : null;
+  // 末桶追加一个桶宽才是覆盖终点，但不能越过本次查询的结束时间
+  // （7d 的桶宽 42 分钟，直接相加会显示到未来时间）。
+  const end = Math.min(to + bucketStep(), queryEnd.value || to + bucketStep());
+  return from && to ? { from, to: end } : null;
 });
 
 // 按 group_ch_name 分组
@@ -530,6 +535,7 @@ async function query() {
   loading.value = true;
   try {
     const to = Math.floor(Date.now() / 1000);
+    queryEnd.value = to;
     const from = to - rangeSeconds();
     const step = bucketStep();
     // 瞬时指标走服务端聚合序列；累计计数器必须取原始采样点，
