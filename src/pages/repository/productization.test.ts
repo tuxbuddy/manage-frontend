@@ -324,7 +324,7 @@ function registerRepositoryContractGroup6() {
     expect(window).toContain('loadPreparedAnalysis');
     expect(window).toContain("route.query.repository_analysis_start === '1'");
     expect(window).toContain('delete query.repository_analysis_start');
-    expect(window).toContain('由 旧系统 重试');
+    expect(window).toContain('由服务端重试');
     expect(window).toContain('retryRepositoryTask');
     expect(window).toContain('appendRepositoryAIFeedback');
     expect(chat).toContain('startPreparedAnalysis');

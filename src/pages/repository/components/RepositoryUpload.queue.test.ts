@@ -384,9 +384,35 @@ function registerRepositoryContractGroup4() {
   });
 }
 
+/** 在原 describe 上下文中登记一组契约，保留测试名称、顺序和全部断言。 */
+function registerRepositoryContractGroup5() {
+  it('keeps uploading when browser storage is unavailable', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get: () => {
+        throw new Error('storage blocked');
+      },
+    });
+    try {
+      const wrapper = setup();
+      await flushPromises();
+      await select(wrapper, [file('no-storage.rpm', 8)]);
+      await vi.waitFor(() => expect(wrapper.findAll('section')).toHaveLength(1));
+      await click(wrapper, '上传队列');
+      await vi.waitFor(() => expect(wrapper.emitted('completed')).toHaveLength(1));
+      expect(api.completeRepositoryUpload).toHaveBeenCalledTimes(1);
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'localStorage', descriptor);
+      else Reflect.deleteProperty(window, 'localStorage');
+    }
+  });
+}
+
 describe('RepositoryUpload mounted queue (API contract simulation, not live HTTP)', () => {
   registerRepositoryContractGroup1();
   registerRepositoryContractGroup2();
   registerRepositoryContractGroup3();
   registerRepositoryContractGroup4();
+  registerRepositoryContractGroup5();
 });

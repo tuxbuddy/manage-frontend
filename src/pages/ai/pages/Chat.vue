@@ -370,6 +370,7 @@ interface SuggestionItem {
   prompt: string;
 }
 
+/** ApiSuggestedQuestion：推荐问题接口的兼容字段形态。 */
 interface ApiSuggestedQuestion {
   question?: string;
   category?: string;

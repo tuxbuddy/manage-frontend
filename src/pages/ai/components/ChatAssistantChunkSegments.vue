@@ -215,6 +215,7 @@ function fallbackContent(value: unknown): string {
   }
 }
 
+/** suggestionPrompt：把推荐问题的多种响应形态归一为可填入的提示词。 */
 function suggestionPrompt(sug: Record<string, unknown> | string): string {
   // 三种形态都认：纯字符串、{prompt}、{question}（接口实际返回哪种由后端配置决定）。
   if (typeof sug === 'string') return sug.trim();

@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    setupFiles: ['./scripts/vitest.setup.storage.ts'],
     include: [
       'src/pages/monitor/commandHelper/rerun*.test.ts',
       'src/pages/osportrait/utils/disk-*.test.ts',

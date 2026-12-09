@@ -17,6 +17,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    setupFiles: ['./scripts/vitest.setup.storage.ts'],
     include: [
       'src/service/repository.test.ts',
       'src/router/modules/base.repository.test.ts',

@@ -366,10 +366,29 @@ async function putMissingChunk(item: RepositoryUploadQueueItem, chunkIndex: numb
   item.uploadedBytes = Math.min(item.totalBytes, item.uploadedBytes + chunk.size);
 }
 
+/** readUploadStorage：读取本地持久化的上传队列，浏览器存储不可用时返回 null。 */
+function readUploadStorage(): string | null {
+  try {
+    return window.localStorage.getItem(storageKey.value);
+  } catch {
+    // 浏览器存储不可用时按无历史记录处理。
+    return null;
+  }
+}
+
+/** writeUploadStorage：写入本地持久化的上传队列，浏览器存储不可用时放弃持久化。 */
+function writeUploadStorage(payload: string) {
+  try {
+    window.localStorage.setItem(storageKey.value, payload);
+  } catch {
+    // 浏览器存储不可用时仅放弃本地持久化，不影响当前上传流程。
+  }
+}
+
 /** persistSessions：保存可恢复元数据，不持久化浏览器 File 对象。 */
 function persistSessions() {
   if (restoring.value) return;
-  window.localStorage.setItem(storageKey.value, JSON.stringify(serializeUploadQueue(queue.value)));
+  writeUploadStorage(JSON.stringify(serializeUploadQueue(queue.value)));
 }
 
 /** uploadItem：封装本页面复用的数据转换或交互步骤。 */
@@ -496,7 +515,7 @@ async function refreshRestoredItem(item: RepositoryUploadQueueItem) {
 async function restoreSessions() {
   restoring.value = true;
   try {
-    const persisted = parsePersistedUploadQueue(window.localStorage.getItem(storageKey.value));
+    const persisted = parsePersistedUploadQueue(readUploadStorage());
     queue.value = persisted.map((item) => ({
       ...item,
       status: item.status === 'UPLOADING' || item.status === 'QUEUED' ? 'PAUSED' : item.status,
