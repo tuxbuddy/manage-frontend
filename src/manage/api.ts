@@ -284,6 +284,8 @@ export interface RepositoryPackage {
   checksum: string;
   size: number;
   summary: string;
+  // 包来源：sync（同步自上游）/ upload（手动上传）。原版仓库详情的「来源」列。
+  origin?: string;
 }
 
 export interface RepositoryTask {

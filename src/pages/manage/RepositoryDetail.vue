@@ -112,6 +112,7 @@
               <code class="mono">{{ row.checksum?.slice(0, 8) }}</code>
             </template>
             <template #size="{ row }">{{ formatBytes(row.size) }}</template>
+            <template #origin="{ row }">{{ originLabel(row.origin) }}</template>
           </t-table>
           <t-pagination
             v-model="packagePage"
@@ -473,6 +474,7 @@ const packageColumns = [
   { colKey: 'name', title: '软件包', width: 260, ellipsis: true },
   { colKey: 'version', title: '版本', width: 180 },
   { colKey: 'arch', title: '架构', width: 110 },
+  { colKey: 'origin', title: '来源', width: 90 },
   { colKey: 'checksum', title: 'SHA-256', width: 110 },
   { colKey: 'summary', title: '摘要', ellipsis: true },
   { colKey: 'size', title: '大小', width: 110 },
@@ -1003,6 +1005,13 @@ watch(activeTab, (tab) => {
 onBeforeUnmount(() => {
   if (taskTimer) clearInterval(taskTimer);
 });
+
+// 包来源：库里存的是 sync / upload，界面上按中文显示；缺失时显示 '-' 而不是空白。
+const ORIGIN_LABEL: Record<string, string> = { sync: '同步', upload: '上传' };
+function originLabel(origin?: string): string {
+  return ORIGIN_LABEL[origin || ''] || origin || '-';
+}
+
 </script>
 
 <style lang="less" scoped>
