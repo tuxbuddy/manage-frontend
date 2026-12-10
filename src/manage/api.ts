@@ -5,6 +5,7 @@
 //   - 令牌放在 localStorage，键名 manage_token（与旧控制面 token 完全隔离）；
 //   - 401 / code 1002 时清理令牌并跳转 /manage/login。
 import axios from 'axios';
+import { MessagePlugin } from 'tdesign-vue-next';
 
 const TOKEN_KEY = 'manage_token';
 const USER_KEY = 'manage_user';
@@ -119,6 +120,15 @@ function redirectToLogin(): void {
 
 const http = axios.create({ baseURL: BASE_URL, timeout: 20000 });
 
+/** 同一错误在 2 秒内只弹一次：一个页面常并发拉多个列表，5xx 会同时失败。 */
+let lastToast = { text: '', at: 0 };
+function toastOnce(text: string): void {
+  const now = Date.now();
+  if (lastToast.text === text && now - lastToast.at < 2000) return;
+  lastToast = { text, at: now };
+  MessagePlugin.error(text);
+}
+
 http.interceptors.request.use((config) => {
   const token = manageSession.token();
   if (token) {
@@ -146,9 +156,21 @@ http.interceptors.response.use(
   (error) => {
     const status = error?.response?.status;
     const message = error?.response?.data?.message || error?.message || '网络错误';
+    const url = String(error?.config?.url || '');
+    const isLogin = url.includes('/api/v1/auth/login');
     if (status === 401) {
-      manageSession.clear();
-      redirectToLogin();
+      if (!isLogin) {
+        manageSession.clear();
+        redirectToLogin();
+      }
+    } else if (!isLogin) {
+      // 列表页原来把 5xx 吞成"暂无数据"，用户分不清"没有"和"加载失败"。
+      // 这里统一提示一次；页面自己的业务提示不受影响。
+      if (status >= 500) {
+        toastOnce(`服务暂时不可用（HTTP ${status}），请稍后重试`);
+      } else if (!error?.response) {
+        toastOnce('网络异常，请检查网络后重试');
+      }
     }
     return Promise.reject(new Error(message));
   },
