@@ -22,7 +22,9 @@
       </t-space>
     </div>
 
-    <div class="node-stats">
+    <t-tabs v-model="activeTab" class="node-tabs">
+      <t-tab-panel value="nodes" label="节点列表">
+        <div class="node-stats">
       <div class="node-stat">
         <div class="node-stat__label">节点总数</div>
         <div class="node-stat__num">{{ rows.length }}</div>
@@ -39,9 +41,9 @@
         <div class="node-stat__label">未探测</div>
         <div class="node-stat__num">{{ countByStatus.unknown }}</div>
       </div>
-    </div>
+        </div>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters">
+        <SearchBox show-reset @query="reload" @reset="clearFilters">
       <t-form-item label="状态">
         <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px" />
       </t-form-item>
@@ -71,6 +73,41 @@
         </t-space>
       </template>
     </t-table>
+      </t-tab-panel>
+
+      <t-tab-panel value="sources" label="Node RPM 安装源">
+        <SearchBox :show-query="false">
+          <t-form-item label="仓库">
+            <t-select v-model="sourceRepoId" filterable :options="repoOptions" placeholder="选择仓库" style="width: 320px" @change="loadInstallSources" />
+          </t-form-item>
+        </SearchBox>
+        <div class="node-panel-actions">
+          <t-button theme="primary" size="small" :disabled="!sourceRepoId" @click="openSourceDialog">
+            <template #icon><t-icon name="add" /></template>
+            添加安装源
+          </t-button>
+        </div>
+        <t-table row-key="id" :data="installSources" :columns="sourceColumns" :loading="sourceLoading" stripe hover>
+          <template #source_action="{ row }">
+            <t-link theme="danger" @click="removeInstallSource(row)">删除</t-link>
+          </template>
+        </t-table>
+      </t-tab-panel>
+
+      <t-tab-panel value="allowlist" label="注册白名单">
+        <div class="node-panel-actions">
+          <t-button theme="primary" size="small" @click="openAllowDialog">
+            <template #icon><t-icon name="add" /></template>
+            添加白名单
+          </t-button>
+        </div>
+        <t-table row-key="id" :data="allowlists" :columns="allowColumns" :loading="allowLoading" stripe hover>
+          <template #allow_action="{ row }">
+            <t-link theme="danger" @click="removeAllowlist(row)">删除</t-link>
+          </template>
+        </t-table>
+      </t-tab-panel>
+    </t-tabs>
 
     <t-dialog
       v-model:visible="createVisible"
@@ -158,14 +195,56 @@
         </div>
       </t-loading>
     </t-dialog>
+
+    <!-- 添加安装源 -->
+    <t-dialog v-model:visible="sourceDialogVisible" header="添加 Node RPM 安装源" :footer="false" width="560px" :close-on-overlay-click="false">
+      <t-form :data="sourceForm" label-align="top" @submit="submitSource">
+        <t-form-item label="名称">
+          <t-input v-model="sourceForm.name" placeholder="例如 Node RPM 源" />
+        </t-form-item>
+        <t-form-item label="地址" help="节点安装时读取的仓库地址">
+          <t-input v-model="sourceForm.url" placeholder="https://mirrors.example.com/node/rpm" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="sourceDialogVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="sourceSaving">保存</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <!-- 添加注册白名单 -->
+    <t-dialog v-model:visible="allowDialogVisible" header="添加注册白名单" :footer="false" width="560px" :close-on-overlay-click="false">
+      <t-form :data="allowForm" label-align="top" @submit="submitAllow">
+        <t-form-item label="匹配模式" help="支持 * 通配，例如 10.60.226.* 或 node-*.example.com">
+          <t-input v-model="allowForm.pattern" placeholder="10.60.226.*" />
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="allowForm.note" placeholder="可选" />
+        </t-form-item>
+        <div class="console-dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="allowDialogVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="allowSaving">保存</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { storageNodeApi, type StorageNode, type StorageNodeAccess } from '@/manage/api';
+import {
+  repositoryApi,
+  repositoryProfileApi,
+  storageNodeApi,
+  type StorageNode,
+  type StorageNodeAccess,
+} from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { formatTime } from '@/manage/format';
 import SearchBox from '@/manage/components/SearchBox.vue';
@@ -268,6 +347,167 @@ async function onProbe(row: StorageNode) {
     probingId.value = null;
   }
 }
+
+// ---------- Node RPM 安装源 / 注册白名单（原版节点页两个页签） ----------
+const activeTab = ref('nodes');
+const repos = ref<Array<{ id: number; name: string }>>([]);
+const repoOptions = computed(() => repos.value.map((item) => ({ label: item.name, value: item.id })));
+const sourceRepoId = ref<number>();
+const sourceLoading = ref(false);
+const installSources = ref<Array<Record<string, any>>>([]);
+const sourceDialogVisible = ref(false);
+const sourceSaving = ref(false);
+const sourceForm = reactive({ name: '', url: '' });
+const sourceColumns = [
+  { colKey: 'name', title: '名称', width: 200 },
+  { colKey: 'url', title: '地址', ellipsis: true },
+  { colKey: 'enabled', title: '状态', width: 90 },
+  { colKey: 'created_at', title: '创建时间', width: 170 },
+  { colKey: 'source_action', title: '操作', width: 90 },
+];
+
+const allowLoading = ref(false);
+const allowlists = ref<Array<Record<string, any>>>([]);
+const allowDialogVisible = ref(false);
+const allowSaving = ref(false);
+const allowForm = reactive({ pattern: '', note: '' });
+const allowColumns = [
+  { colKey: 'pattern', title: '匹配模式', width: 240 },
+  { colKey: 'note', title: '备注', ellipsis: true },
+  { colKey: 'created_at', title: '创建时间', width: 170 },
+  { colKey: 'allow_action', title: '操作', width: 90 },
+];
+
+async function loadReposForSources() {
+  if (!projectId.value || repos.value.length) return;
+  try {
+    const data = await repositoryApi.list(projectId.value, { page: 1, page_size: 200 });
+    repos.value = (data.list || []).map((item) => ({ id: item.id, name: item.name }));
+    if (!sourceRepoId.value && repos.value.length) sourceRepoId.value = repos.value[0].id;
+  } catch {
+    repos.value = [];
+  }
+}
+
+async function loadInstallSources() {
+  if (!sourceRepoId.value) {
+    installSources.value = [];
+    return;
+  }
+  sourceLoading.value = true;
+  try {
+    const data = await repositoryProfileApi.installSources(sourceRepoId.value);
+    installSources.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载安装源失败');
+  } finally {
+    sourceLoading.value = false;
+  }
+}
+
+async function loadAllowlists() {
+  if (!projectId.value) return;
+  allowLoading.value = true;
+  try {
+    const data = await repositoryProfileApi.allowlists(projectId.value);
+    allowlists.value = data.list || [];
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '加载白名单失败');
+  } finally {
+    allowLoading.value = false;
+  }
+}
+
+function openSourceDialog() {
+  if (!sourceRepoId.value) {
+    MessagePlugin.warning('请先选择仓库');
+    return;
+  }
+  sourceForm.name = '';
+  sourceForm.url = '';
+  sourceDialogVisible.value = true;
+}
+
+async function submitSource() {
+  if (!sourceRepoId.value) return;
+  if (!sourceForm.name.trim() || !sourceForm.url.trim()) {
+    MessagePlugin.warning('名称与地址不能为空');
+    return;
+  }
+  sourceSaving.value = true;
+  try {
+    await repositoryProfileApi.createInstallSource(sourceRepoId.value, {
+      name: sourceForm.name.trim(),
+      url: sourceForm.url.trim(),
+    });
+    MessagePlugin.success('安装源已添加');
+    sourceDialogVisible.value = false;
+    await loadInstallSources();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '添加失败');
+  } finally {
+    sourceSaving.value = false;
+  }
+}
+
+async function removeInstallSource(row: Record<string, any>) {
+  if (!sourceRepoId.value) return;
+  try {
+    await repositoryProfileApi.deleteInstallSource(sourceRepoId.value, Number(row.id));
+    MessagePlugin.success('已删除');
+    await loadInstallSources();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  }
+}
+
+function openAllowDialog() {
+  allowForm.pattern = '';
+  allowForm.note = '';
+  allowDialogVisible.value = true;
+}
+
+async function submitAllow() {
+  if (!projectId.value) return;
+  if (!allowForm.pattern.trim()) {
+    MessagePlugin.warning('匹配模式不能为空');
+    return;
+  }
+  allowSaving.value = true;
+  try {
+    await repositoryProfileApi.createAllowlist(projectId.value, {
+      pattern: allowForm.pattern.trim(),
+      note: allowForm.note.trim(),
+    });
+    MessagePlugin.success('白名单已添加');
+    allowDialogVisible.value = false;
+    await loadAllowlists();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '添加失败');
+  } finally {
+    allowSaving.value = false;
+  }
+}
+
+async function removeAllowlist(row: Record<string, any>) {
+  if (!projectId.value) return;
+  try {
+    await repositoryProfileApi.deleteAllowlist(projectId.value, Number(row.id));
+    MessagePlugin.success('已删除');
+    await loadAllowlists();
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || '删除失败');
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'sources') {
+    loadReposForSources().then(loadInstallSources);
+  }
+  if (tab === 'allowlist') {
+    loadAllowlists();
+  }
+});
 
 // ---------- 手动注册 / 安装 / 升级 ----------
 const accessVisible = ref(false);
@@ -407,6 +647,16 @@ onMounted(async () => {
 
 <style lang="less" scoped>
 @import '@/manage/style/page';
+
+.node-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.node-tabs {
+  margin-bottom: 12px;
+}
 
 .access-row {
   display: flex;

@@ -85,6 +85,12 @@
         <t-form-item label="地址模板" help="{product_version} / {arch} 会被替换为实际值">
           <t-input v-model="form.url_template" placeholder="https://mirrors.example.com/{product_version}/BaseOS/{arch}/os/" />
         </t-form-item>
+        <t-form-item label="默认包含规则" help="每行一条，支持通配（如 kernel*）；留空表示全部包含">
+          <t-textarea v-model="form.include_packages" :autosize="{ minRows: 2 }" placeholder="kernel*&#10;glibc*" />
+        </t-form-item>
+        <t-form-item label="默认排除规则" help="每行一条，优先级高于包含规则">
+          <t-textarea v-model="form.exclude_packages" :autosize="{ minRows: 2 }" placeholder="debuginfo*&#10;*.src" />
+        </t-form-item>
         <t-form-item label="描述">
           <t-textarea v-model="form.description" :autosize="{ minRows: 2 }" />
         </t-form-item>
@@ -168,9 +174,29 @@ const form = reactive({
   url_template: '',
   package_format: 'rpm',
   arch: 'x86_64',
+  include_packages: '',
+  exclude_packages: '',
   description: '',
   enabled: true,
 });
+
+// 原版「默认包含/排除规则」：每行一条，提交时转数组（后端 ProfileInput 为 []string）。
+function parsePatternLines(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw || '[]');
+    if (Array.isArray(parsed)) return parsed.join('\n');
+  } catch {
+    /* 非 JSON 时按原文展示 */
+  }
+  return raw || '';
+}
+
+function toPatternArray(text: string): string[] {
+  return text
+    .split('\n')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
 
 function openCreate() {
   editing.value = null;
@@ -182,6 +208,8 @@ function openCreate() {
     url_template: '',
     package_format: 'rpm',
     arch: 'x86_64',
+    include_packages: '',
+    exclude_packages: '',
     description: '',
     enabled: true,
   });
@@ -198,6 +226,8 @@ function openEdit(row: UpstreamProfile) {
     url_template: row.url_template || '',
     package_format: row.package_format || 'rpm',
     arch: row.arch || 'x86_64',
+    include_packages: parsePatternLines(row.include_packages),
+    exclude_packages: parsePatternLines(row.exclude_packages),
     description: row.description || '',
     enabled: row.enabled,
   });
@@ -210,12 +240,17 @@ async function submitForm() {
     return;
   }
   saving.value = true;
+  const payload = {
+    ...form,
+    include_packages: toPatternArray(form.include_packages),
+    exclude_packages: toPatternArray(form.exclude_packages),
+  };
   try {
     if (editing.value) {
-      await repositoryProfileApi.update(editing.value.id, { ...form });
+      await repositoryProfileApi.update(editing.value.id, payload);
       MessagePlugin.success('上游源已更新');
     } else {
-      await repositoryProfileApi.create(projectId.value, { ...form });
+      await repositoryProfileApi.create(projectId.value, payload);
       MessagePlugin.success('上游源已添加');
     }
     formVisible.value = false;
