@@ -17,6 +17,19 @@
         >
           <t-option v-for="item in projects" :key="item.id" :value="item.id" :label="item.name" />
         </t-select>
+        <!-- 页面上下文：让用户看见"AI 正在参考哪个页面/哪个对象"，并可一键取消 -->
+        <span v-if="pageContextTip" class="header-context-tip" :title="pageContextTip">
+          <span class="header-context-tip__label">参考</span>
+          <span class="header-context-tip__text">{{ pageContextTip }}</span>
+          <button
+            type="button"
+            class="header-context-tip__close"
+            aria-label="取消参考当前页面"
+            @click="dismissPageContext"
+          >
+            ✕
+          </button>
+        </span>
       </div>
     </div>
 
@@ -113,12 +126,21 @@ import aiApi, { normalizeApiBody } from '@/service/ai';
 import { repositoryApi } from '@/service';
 import { RepositoryTaskStatus } from '@/pages/repository/types';
 import { useProjectScope } from '@/manage/projectScope';
+import { clearPageSelection, pageContextLabel } from '@/manage/pageContext';
 
 const route = useRoute();
 const router = useRouter();
 
 // 与其余项目域页面共用作用域：进入 AI 页先把 project_id 回填进 query。
 const { projects, projectId, bindScope } = useProjectScope();
+
+/** 页面上下文提示：进入 AI 页时读取上一条业务页面，用户可主动取消参考。 */
+const pageContextTip = ref(pageContextLabel());
+
+function dismissPageContext() {
+  clearPageSelection();
+  pageContextTip.value = '';
+}
 
 function onProjectChange(value: number) {
   localStorage.setItem('LAST_PROJECT_ID', String(value));
@@ -402,6 +424,47 @@ provide(SSE_EVENT_DETAIL_OPENER_KEY, openProgressWithDetail);
 /* 部门切换：与主机/仓库页共用 project_id，切换后对话请求即带新部门。
    t-select 默认 width:100%，在 flex 行里会把头部撑出横向滚动（1280 下实测溢出 32px），
    这里按内容宽度收窄并给上限，长部门名走省略。 */
+.header-context-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 300px;
+  height: 22px;
+  margin-left: 10px;
+  padding: 0 6px;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  background: #f5f6f7;
+  color: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.header-context-tip__label {
+  flex: none;
+  color: #0052d9;
+}
+
+.header-context-tip__text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.header-context-tip__close {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: rgba(0, 0, 0, 0.4);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.header-context-tip__close:hover {
+  color: #0052d9;
+}
+
 .header-project-select {
   margin-left: 8px;
   flex-shrink: 0;

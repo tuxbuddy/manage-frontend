@@ -5,6 +5,7 @@
  * 页面可以通过 publishPageSelection 登记选中对象（主机/仓库/监控目标）。
  * 对话请求把它们作为 page_name/page_data 发给后端（后端会包成防注入数据区）。
  */
+import { onUnmounted, watchEffect } from 'vue';
 import type { RouteLocationNormalized } from 'vue-router';
 
 export interface PageContext {
@@ -14,16 +15,60 @@ export interface PageContext {
   projectId?: number;
   query: Record<string, string>;
   selection?: Record<string, unknown>;
+  /** 用户手动关掉"参考当前页面"后为 true：本轮不再发送页面上下文。 */
+  dismissed?: boolean;
   updatedAt: number;
 }
 
 const AI_PATH = '/manage/ai';
 const LOGIN_PATH = '/manage/login';
 /** 只保留对 AI 有用的查询参数，避免把分页/排序等噪音塞进提示词。 */
-const CONTEXT_QUERY_KEYS = ['project_id', 'repository_id', 'instance_id', 'cluster_id', 'ip'];
+const CONTEXT_QUERY_KEYS = [
+  'project_id',
+  'repository_id',
+  'instance_id',
+  'cluster_id',
+  'task_id',
+  'agent_id',
+  'user_id',
+  'plugin_id',
+  'artifact_id',
+  'ip',
+  'keyword',
+  'status',
+];
 const MAX_PAYLOAD = 2000;
 
-let current: PageContext | null = null;
+const STORAGE_KEY = 'AI_PAGE_CONTEXT';
+/** 上下文只在本标签页有效：跨标签串味比丢失更糟。30 分钟后自动失效。 */
+const MAX_AGE_MS = 30 * 60 * 1000;
+
+function persist(ctx: PageContext | null): void {
+  try {
+    if (!ctx) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(ctx));
+  } catch {
+    // 无 storage（隐私模式/单测）：退化为内存态，不影响对话。
+  }
+}
+
+function restore(): PageContext | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PageContext;
+    if (!parsed?.path || Date.now() - (parsed.updatedAt || 0) > MAX_AGE_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** 刷新 AI 页后仍要知道"刚才在哪个页面"：所以初值从 sessionStorage 恢复。 */
+let current: PageContext | null = restore();
 
 function pickQuery(query: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -46,6 +91,41 @@ export function recordPageContext(route: RouteLocationNormalized): void {
     query,
     updatedAt: Date.now(),
   };
+  persist(current);
+}
+
+/** usePublishSelection 页面把"当前选中对象"自动登记到上下文总线。
+ *
+ * 传函数而不是值：页面可以随时替换选中项（点列表另一行、切换 tab），
+ * watchEffect 负责同步；页面卸载时清空，避免 AI 看到已离开页面的选择。
+ */
+export function usePublishSelection(
+  getSelection: () => Record<string, unknown> | null,
+): void {
+  watchEffect(() => {
+    const selection = getSelection();
+    publishPageSelection(selection ?? null);
+  });
+  onUnmounted(() => publishPageSelection(null));
+}
+
+/** clearPageSelection 用户点掉"参考当前页面"：本轮对话不再带页面上下文。 */
+export function clearPageSelection(): void {
+  if (!current) return;
+  current = { ...current, selection: undefined, dismissed: true, updatedAt: Date.now() };
+  persist(current);
+}
+
+/** pageContextLabel 页头展示用的一行摘要；空串 = 没有可参考的页面。 */
+export function pageContextLabel(): string {
+  const ctx = current;
+  if (!ctx || ctx.dismissed) return '';
+  const sel = ctx.selection || {};
+  const parts = [sel.name, sel.ip, sel.status, sel.kind, ctx.query.keyword]
+    .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+    .map(String);
+  if (parts.length > 0) return ctx.title + '：' + parts.slice(0, 3).join(' / ');
+  return ctx.title;
 }
 
 /** publishPageSelection 页面主动登记选中对象；path 用于防止已离开的页面覆盖上下文。 */
@@ -60,6 +140,7 @@ export function publishPageSelection(
     selection: selection ? { ...selection } : undefined,
     updatedAt: Date.now(),
   };
+  persist(current);
 }
 
 export function getPageContext(): PageContext | null {
@@ -69,7 +150,7 @@ export function getPageContext(): PageContext | null {
 /** chatPageContext 组装对话请求字段；无上下文返回 null。 */
 export function chatPageContext(): { pageName: string; pageData: string } | null {
   const ctx = current;
-  if (!ctx) return null;
+  if (!ctx || ctx.dismissed) return null;
   const data: Record<string, unknown> = { path: ctx.path };
   if (Object.keys(ctx.query).length > 0) data.query = ctx.query;
   if (ctx.selection) data.selection = ctx.selection;

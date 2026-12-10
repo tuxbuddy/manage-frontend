@@ -92,6 +92,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
@@ -107,6 +108,20 @@ const tab = ref('info');
 const loading = ref(false);
 const saving = ref(false);
 const project = ref<Project | null>(null);
+usePublishSelection(() => {
+  const p = project.value;
+  if (!p) return null;
+  const o = overview.value;
+  return {
+    kind: '部门详情',
+    id: p.id,
+    name: p.name,
+    members: p.member_count,
+    machines: o?.machine_count,
+    online: o?.online_count,
+    repositories: repositories.value.length,
+  };
+});
 const overview = ref<ProjectOverview | null>(null);
 const members = ref<ProjectMember[]>([]);
 const clusters = ref<Cluster[]>([]);

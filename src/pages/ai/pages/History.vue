@@ -33,9 +33,9 @@
           <HistorySessionTitle v-else :text="sessionDisplayTitle(session)" />
         </div>
         <div class="session-actions">
-          <t-tooltip :content="isPinned(session.session_id) ? '取消置顶' : '置顶'">
+          <t-tooltip :content="isPinned(session.session_id, session) ? '取消置顶' : '置顶'">
             <t-button variant="text" size="small" @click.stop="togglePin(session.session_id)">
-              <star-filled-icon v-if="isPinned(session.session_id)" />
+              <star-filled-icon v-if="isPinned(session.session_id, session)" />
               <star-icon v-else />
             </t-button>
           </t-tooltip>
@@ -81,6 +81,7 @@ interface Session {
   session_id: string;
   title?: string;
   summary?: string;
+  pinned?: boolean;
 }
 
 const props = withDefaults(defineProps<{ keyword?: string }>(), {
@@ -141,6 +142,7 @@ const getSessionList = async () => {
       list = parseSessionsPayload(data);
       if (seq !== fetchSeq) return;
       sessions.value = list;
+      syncPinnedFromServer(list);
       hasMore.value = false;
     } else {
       const data = await aiApi.getSessionsList({
@@ -150,6 +152,7 @@ const getSessionList = async () => {
       list = parseSessionsPayload(data);
       if (seq !== fetchSeq) return;
       sessions.value = list;
+      syncPinnedFromServer(list);
       hasMore.value = list.length >= PAGE_LIMIT;
     }
   } catch (e) {
@@ -186,6 +189,7 @@ const loadMoreSessions = async () => {
         hasMore.value = false;
       } else {
         sessions.value = [...sessions.value, ...merged];
+        syncPinnedFromServer(sessions.value);
         page.value = nextPage;
         if (list.length < PAGE_LIMIT) {
           hasMore.value = false;
@@ -310,12 +314,7 @@ function readPinned(): string[] {
   }
 }
 
-function isPinned(id: string): boolean {
-  return pinnedIds.value.includes(id);
-}
-
-function togglePin(id: string) {
-  const next = isPinned(id) ? pinnedIds.value.filter((x) => x !== id) : [id, ...pinnedIds.value];
+function writePinned(next: string[]) {
   pinnedIds.value = next;
   try {
     localStorage.setItem(PINNED_KEY, JSON.stringify(next));
@@ -324,9 +323,43 @@ function togglePin(id: string) {
   }
 }
 
+/** 已置顶 = 本地标记或服务端 pinned（服务端为准，本地只是老后端/离线降级）。 */
+function isPinned(id: string, session?: Session): boolean {
+  if (session?.pinned) return true;
+  return pinnedIds.value.includes(id);
+}
+
+/** 用服务端返回的 pinned 覆盖本地缓存：换设备/换浏览器也能看到同样的置顶。 */
+function syncPinnedFromServer(list: Session[]) {
+  if (!list.some((s) => Object.prototype.hasOwnProperty.call(s, 'pinned'))) return;
+  writePinned(list.filter((s) => s.pinned).map((s) => s.session_id));
+}
+
+/**
+ * 切换置顶：本地先变（按钮立刻响应），服务端失败再回滚并提示。
+ * 老后端没有 /sessions/pin 时静默保留本地状态，不打断操作。
+ */
+async function togglePin(id: string) {
+  const nextPinned = !isPinned(id);
+  const before = [...pinnedIds.value];
+  writePinned(nextPinned ? [id, ...before.filter((x) => x !== id)] : before.filter((x) => x !== id));
+  const target = sessions.value.find((s) => s.session_id === id);
+  if (target) target.pinned = nextPinned;
+  try {
+    await aiApi.pinSession({ session_id: id, pinned: nextPinned });
+  } catch {
+    writePinned(before);
+    if (target) target.pinned = !nextPinned;
+    MessagePlugin.warning('置顶状态未能保存，请稍后重试');
+  }
+}
+
 /** 置顶在前，其余保持接口顺序（updated_at DESC）。 */
 const orderedSessions = computed(() => {
   const pinned = new Set(pinnedIds.value);
+  sessions.value.forEach((s) => {
+    if (s.pinned) pinned.add(s.session_id);
+  });
   return [...sessions.value].sort(
     (a, b) => Number(pinned.has(b.session_id)) - Number(pinned.has(a.session_id)),
   );

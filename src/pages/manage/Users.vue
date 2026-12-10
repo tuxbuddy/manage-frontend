@@ -113,6 +113,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession, userPermissionApi, type ManageUser, type UserPermission } from '@/manage/api';
@@ -126,6 +127,15 @@ const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const list = ref<ManageUser[]>([]);
+
+// 页面上下文：正打开的用户（权限/编辑）优先，否则给列表筛选。
+usePublishSelection(() => {
+  const u = editing.value || permissionUser.value;
+  if (u) return { kind: '用户', id: u.id, name: u.username, display: u.display_name };
+  const filter: Record<string, unknown> = { kind: '用户列表', total: total.value };
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 const permissionVisible = ref(false);
 const permissionUser = ref<ManageUser | null>(null);
 const permissionList = ref<UserPermission[]>([]);

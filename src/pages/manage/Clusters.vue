@@ -126,6 +126,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
@@ -146,6 +147,14 @@ const router = useRouter();
 const { projectId, bindScope } = useProjectScope();
 
 const rows = ref<Cluster[]>([]);
+
+usePublishSelection(() => {
+  const row = renameRow.value;
+  if (row) return { kind: '环境', id: row.id, name: row.name };
+  const filter: Record<string, unknown> = { kind: '环境列表', count: rows.value.length };
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 const overview = ref<ProjectOverview | null>(null);
 const kernels = ref<KernelStat[]>([]);
 const keyword = ref('');

@@ -131,6 +131,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
@@ -154,6 +155,14 @@ const agentId = ref<number>();
 const statusFilter = ref('');
 const keyword = ref('');
 const rows = ref<ProjectPlugin[]>([]);
+
+usePublishSelection(() => {
+  const filter: Record<string, unknown> = { kind: '插件列表', count: rows.value.length };
+  if (agentId.value) filter.agent_id = agentId.value;
+  if (statusFilter.value) filter.status = statusFilter.value;
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 const loading = ref(false);
 const refreshing = ref(false);
 const installVisible = ref(false);

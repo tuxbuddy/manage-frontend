@@ -141,6 +141,21 @@ const aiApi = {
     return call({ url: `${AI_V2_PREFIX}/tools`, method: 'get' });
   },
 
+  /** 会话置顶（服务端持久化，跨设备一致；localStorage 只作降级） */
+  pinSession(data: { session_id: string; pinned: boolean }) {
+    return call({ url: `${AI_V2_PREFIX}/sessions/pin`, method: 'post', params: data });
+  },
+
+  /** 知识库语料清单（引用溯源面板用） */
+  getRagDocuments() {
+    return call({ url: `${AI_V2_PREFIX}/rag/documents`, method: 'get' });
+  },
+
+  /** 某文档某块全文：引用卡「查看原文」 */
+  getRagChunk(params: { doc: string; index: number }) {
+    return call({ url: `${AI_V2_PREFIX}/rag/chunk`, method: 'get', params });
+  },
+
   /** 会话重命名（标题 ≤64 字，空标题后端拒绝） */
   renameSession(data: { session_id: string; title: string }) {
     return call({ url: `${AI_V2_PREFIX}/sessions/rename`, method: 'post', params: data });

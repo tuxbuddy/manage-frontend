@@ -176,6 +176,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
@@ -216,6 +217,14 @@ function formatBytes(value: number): string {
   return `${size >= 100 || index === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[index]}`;
 }
 const keyword = ref('');
+usePublishSelection(() => {
+  const filter: Record<string, unknown> = { kind: '仓库列表', total: total.value };
+  if (formatFilter.value) filter.format = formatFilter.value;
+  if (archFilter.value) filter.arch = archFilter.value;
+  if (statusFilter.value) filter.status = statusFilter.value;
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 const loading = ref(false);
 const syncingId = ref(0);
 const publishingId = ref(0);

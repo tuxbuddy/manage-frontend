@@ -68,6 +68,7 @@
                   @suggestion-click="handleSuggestionClick"
                   @user-confirm-select="handleUserConfirmSelect"
                   @retry="handleRetry"
+                  @open-source="openCitationSource"
                 />
               </div>
             </div>
@@ -84,6 +85,7 @@
               @suggestion-click="handleSuggestionClick"
               @user-confirm-select="handleUserConfirmSelect"
               @retry="handleRetry"
+              @open-source="openCitationSource"
             />
           </template>
           <div
@@ -241,6 +243,7 @@
                 @close="removeAttachment(file.id)"
               >
                 {{ file.name }}
+                <span class="chat-attachment-kind">{{ attachmentKindLabel(file.kind) }}</span>
               </t-tag>
               <span v-if="uploading" class="chat-attachment-uploading">上传中…</span>
             </div>
@@ -248,6 +251,27 @@
         </t-chat-sender>
       </template>
     </t-chat-list>
+
+    <!-- 引用溯源浮层：不离开对话就能核对知识库原文 -->
+    <div v-if="citationSource" class="cite-source-mask" @click.self="closeCitationSource">
+      <aside class="cite-source" role="dialog" aria-label="知识库原文">
+        <header class="cite-source__head">
+          <div class="cite-source__heading">
+            <p class="cite-source__title">{{ citationSource.title }}</p>
+            <p class="cite-source__meta">
+              {{ citationSource.doc }} · 第 {{ citationSource.index + 1 }} 段
+            </p>
+          </div>
+          <button type="button" class="cite-source__close" @click="closeCitationSource">
+            关闭
+          </button>
+        </header>
+        <p v-if="citationSource.note" class="cite-source__note">{{ citationSource.note }}</p>
+        <pre class="cite-source__body">{{
+          citationSource.loading ? '加载中…' : citationSource.text
+        }}</pre>
+      </aside>
+    </div>
     <t-button
       v-show="showScrollToBottomBtn"
       variant="text"
@@ -511,6 +535,62 @@ function writeLocalFlag(key: string, on: boolean) {
   }
 }
 
+/** 引用溯源浮层：只展示被点击的那一块，不整篇塞进来。 */
+interface CitationSource {
+  loading: boolean;
+  doc: string;
+  index: number;
+  title: string;
+  text: string;
+  note: string;
+}
+const citationSource = ref<CitationSource | null>(null);
+
+async function openCitationSource(payload: {
+  doc: string;
+  index: number;
+  title?: string;
+  content?: string;
+}) {
+  const doc = String(payload?.doc || '');
+  if (!doc) return;
+  const index = Number(payload?.index ?? 0);
+  citationSource.value = {
+    loading: true,
+    doc,
+    index,
+    title: payload?.title || doc,
+    text: '',
+    note: '',
+  };
+  try {
+    const res = await aiApi.getRagChunk({ doc, index });
+    const chunk = (res as { chunk?: { text?: string; title?: string } })?.chunk || {};
+    citationSource.value = {
+      loading: false,
+      doc,
+      index,
+      title: chunk.title || payload?.title || doc,
+      text: chunk.text || '',
+      note: chunk.text ? '' : '该片段没有可展示的正文',
+    };
+  } catch {
+    // 老后端没有 /rag/chunk：退回引用卡已带的摘要，并说明是降级显示。
+    citationSource.value = {
+      loading: false,
+      doc,
+      index,
+      title: payload?.title || doc,
+      text: String(payload?.content || ''),
+      note: '知识库原文接口不可用，当前显示检索片段',
+    };
+  }
+}
+
+function closeCitationSource() {
+  citationSource.value = null;
+}
+
 /** 知识库检索开关（默认开）；关掉后请求不再带 enable_retrieval。 */
 const retrievalEnabled = ref(readLocalFlag('AI_RETRIEVAL'));
 watch(retrievalEnabled, (on) => {
@@ -575,6 +655,28 @@ async function onFilesPicked(event: Event) {
     } finally {
       uploading.value = false;
     }
+  }
+}
+
+/** 附件解析结果要看得见：否则用户不知道 DOCX/PDF 是否已进模型。 */
+function attachmentKindLabel(kind: string): string {
+  switch (kind) {
+    case 'text':
+      return '已读取';
+    case 'pdf':
+      return 'PDF 已解析';
+    case 'docx':
+      return 'Word 已解析';
+    case 'xlsx':
+      return 'Excel 已解析';
+    case 'pptx':
+      return 'PPT 已解析';
+    case 'archive':
+      return '压缩包清单';
+    case 'image':
+      return '仅文件名';
+    default:
+      return '无法解析';
   }
 }
 
@@ -1831,6 +1933,9 @@ const inputEnter = function (inputValue: string) {
     variant: 'base',
     content: userContent,
   });
+  // 先取出本轮附件 ID 再清空：请求体里的 attachment_ids 要用它，
+  // 否则服务端拿不到任何 attachment（线上实测：附件正文从未进模型）。
+  const pendingAttachmentIds = pending.map((item) => item.id);
   attachments.value = [];
   /** 不预置 thinking：严格按 SSE 顺序渲染（常见为 data → turn_start → thinking…），避免首屏多一块空思考 */
   chatList.value.push({
@@ -1847,7 +1952,7 @@ const inputEnter = function (inputValue: string) {
   // 新消息发出后回到"跟随最新"状态，即使此前在翻历史。
   resumeFollowBottom();
   scrollChatListToBottom();
-  handleData(text);
+  handleData(text, { attachmentIds: pendingAttachmentIds });
   query.value = '';
 };
 
@@ -1937,6 +2042,8 @@ const handleData = async (
   options?: {
     continueSameAssistant?: boolean;
     assistantMessageIndex?: number;
+    /** 本轮附件 ID：必须在 attachments 清空之前捕获后传进来。 */
+    attachmentIds?: string[];
   },
 ) => {
   const startTime = performance.now();
@@ -2026,8 +2133,9 @@ const handleData = async (
     }
     // 本地知识库检索：命中会回传 retrieval/citation，回答带来源。
     requestParams.enable_retrieval = retrievalEnabled.value;
-    if (attachments.value.length > 0) {
-      requestParams.attachment_ids = attachments.value.map((item) => item.id);
+    const attachmentIds = options?.attachmentIds ?? [];
+    if (attachmentIds.length > 0) {
+      requestParams.attachment_ids = attachmentIds;
     }
     if (mcpToolsTouched.value) {
       requestParams.enabled_mcp_tools = enabledMcpTools.value;
@@ -2549,9 +2657,106 @@ const handleData = async (
   display: none;
 }
 
+.cite-source-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.cite-source {
+  display: flex;
+  flex-direction: column;
+  width: 480px;
+  max-width: 92vw;
+  height: 100%;
+  background: #fff;
+  box-shadow: -2px 0 12px rgba(0, 0, 0, 0.12);
+}
+
+.cite-source__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #ddd;
+  background: #f5f6f7;
+}
+
+.cite-source__heading {
+  min-width: 0;
+}
+
+.cite-source__title {
+  margin: 0;
+  color: rgba(0, 0, 0, 0.9);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.cite-source__meta {
+  margin: 2px 0 0;
+  color: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+.cite-source__close {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  background: #fff;
+  color: rgba(0, 0, 0, 0.9);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cite-source__close:hover {
+  border-color: #0052d9;
+  color: #0052d9;
+}
+
+.cite-source__note {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid #eee;
+  background: #fff8e6;
+  color: #b28600;
+  font-size: 12px;
+}
+
+.cite-source__body {
+  flex: 1;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  color: rgba(0, 0, 0, 0.9);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .chat-attachment-chip {
   flex-shrink: 0;
   max-width: 160px;
+}
+
+.chat-attachment-kind {
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(0, 82, 217, 0.08);
+  color: #0052d9;
+  font-size: 11px;
 }
 
 .chat-attachment-uploading {

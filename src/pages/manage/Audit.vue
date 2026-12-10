@@ -56,6 +56,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { auditApi, type AuditLog } from '@/manage/api';
 import { formatTime } from '@/manage/format';
@@ -70,6 +71,14 @@ const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const rows = ref<AuditLog[]>([]);
+
+usePublishSelection(() => {
+  const filter: Record<string, unknown> = { kind: '操作记录', total: total.value };
+  if (action.value) filter.action = action.value;
+  if (path.value) filter.path = path.value;
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 
 const columns = [
   { colKey: 'id', title: 'ID', width: 80 },

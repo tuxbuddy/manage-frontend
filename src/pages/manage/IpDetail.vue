@@ -26,6 +26,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { instanceApi, type Agent } from '@/manage/api';
 
@@ -33,6 +34,11 @@ const route = useRoute();
 const router = useRouter();
 const ip = String(route.params.ip || '');
 const rows = ref<Agent[]>([]);
+usePublishSelection(() => {
+  const a = rows.value[0];
+  if (!a) return null;
+  return { kind: '按 IP 查主机', name: a.hostname, ip: a.ip, status: a.status, os: a.os_name };
+});
 const loading = ref(false);
 const columns = [
   { colKey: 'id', title: 'ID', width: 80 },

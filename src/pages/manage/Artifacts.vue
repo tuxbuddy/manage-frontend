@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
@@ -67,6 +68,12 @@ const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const rows = ref<Artifact[]>([]);
+
+usePublishSelection(() => {
+  const filter: Record<string, unknown> = { kind: '物料列表', total: total.value };
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 
 const columns = [
   { colKey: 'id', title: 'ID', width: 70 },

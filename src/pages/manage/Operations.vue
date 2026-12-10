@@ -121,6 +121,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { instanceApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
@@ -352,6 +353,15 @@ async function submitCreate() {
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detail = ref<OpsTask | null>(null);
+
+usePublishSelection(() => {
+  const t = detail.value;
+  if (t) return { kind: '运维任务', id: t.id, status: t.status, action: t.action };
+  const filter: Record<string, unknown> = { kind: '运维任务列表', total: total.value };
+  if (status.value) filter.status = status.value;
+  if (action.value) filter.action = action.value;
+  return filter;
+});
 async function openDetail(row: OpsTask) {
   detailVisible.value = true;
   detailLoading.value = true;

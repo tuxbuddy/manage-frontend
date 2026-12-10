@@ -149,6 +149,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   downloadFile,
@@ -415,6 +416,26 @@ onBeforeUnmount(() => {
 
 const drawerVisible = ref(false);
 const current = ref<TaskRow | null>(null);
+usePublishSelection(() => {
+  const t = current.value;
+  if (t) {
+    return {
+      kind: '仓库任务',
+      id: t.id,
+      repository: t.repository_name,
+      type: t.type,
+      status: t.status,
+      summary: t.summary,
+      failure: t.failure_summary,
+    };
+  }
+  const filter: Record<string, unknown> = { kind: '任务列表' };
+  const st = statusFilter.value || statusSelect.value;
+  if (st) filter.status = st;
+  if (repoFilter.value) filter.repository_id = repoFilter.value;
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 const detailLoading = ref(false);
 const detailLogs = ref('');
 

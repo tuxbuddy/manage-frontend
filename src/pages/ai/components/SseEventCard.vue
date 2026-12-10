@@ -247,7 +247,7 @@
           </ul>
         </template>
 
-        <!-- citation：链接展示在内容部分 -->
+        <!-- citation：链接展示在内容部分；知识库命中额外给"查看原文"溯源入口 -->
         <template v-else-if="type === 'citation'">
           <div v-if="content.data?.url" class="sse-event__cite-link-wrap">
             <a
@@ -264,6 +264,22 @@
           <div v-if="content.data?.content" class="sse-event__cite-content">
             {{ content.data.content }}
           </div>
+          <!-- 溯源：知识库命中带 doc+index，可拉出该块全文核对 -->
+          <button
+            v-if="content.data?.doc"
+            type="button"
+            class="sse-event__cite-open"
+            @click.stop="
+              emit('open-source', {
+                doc: String(content.data.doc),
+                index: Number(content.data.index ?? 0),
+                title: content.data.title,
+                content: content.data.content,
+              })
+            "
+          >
+            查看原文
+          </button>
         </template>
 
         <!-- user_confirm -->
@@ -445,6 +461,11 @@ const emit = defineEmits<{
     },
   ): void;
   (e: 'retry', messageIndex: number): void;
+  /** 引用溯源：打开语料原文（data 里带 doc + index） */
+  (
+    e: 'open-source',
+    payload: { doc: string; index: number; title?: string; content?: string },
+  ): void;
 }>();
 
 /** 多选确认（后端 multi_select=true 时启用）与可选补充说明。 */
@@ -738,6 +759,25 @@ function onHeadKeyActivate() {
 </script>
 
 <style lang="less" scoped>
+.sse-event__cite-open {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px solid #0052d9;
+  border-radius: 3px;
+  background: #fff;
+  color: #0052d9;
+  font-size: 12px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.sse-event__cite-open:hover {
+  background: #ecf2fe;
+}
+
 .sse-event__detail-entry {
   display: inline-flex;
   align-items: center;

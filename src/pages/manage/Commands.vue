@@ -299,6 +299,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
@@ -333,6 +334,15 @@ const loading = ref(false);
 const commandKeyword = ref('');
 const typeFilter = ref('');
 const commands = ref<Command[]>([]);
+
+usePublishSelection(() => {
+  const cmd = runCommand.value;
+  if (cmd) return { kind: '命令执行', name: (cmd as { name?: string }).name, tab: activeTab.value };
+  const filter: Record<string, unknown> = { kind: '命令助手', count: commands.value.length };
+  if (commandKeyword.value) filter.keyword = commandKeyword.value;
+  if (typeFilter.value) filter.type = typeFilter.value;
+  return filter;
+});
 const commandPage = ref(1);
 const commandPageSize = ref(20);
 const commandTotal = ref(0);

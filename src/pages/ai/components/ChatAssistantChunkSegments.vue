@@ -59,6 +59,7 @@
             @toggle-expand="onSseToggleExpand"
             @user-confirm-select="emit('userConfirmSelect', $event)"
             @retry="(mi) => emit('retry', mi)"
+            @open-source="(payload) => emit('openSource', payload)"
           />
         </div>
       </div>
@@ -188,6 +189,7 @@ const emit = defineEmits<{
   toggleSseExpand: [messageIndex: number, contentIndex: number];
   suggestionClick: [sug: { category: string; prompt: string }];
   retry: [messageIndex: number];
+  openSource: [payload: { doc: string; index: number; title?: string; content?: string }];
   userConfirmSelect: [
     payload: {
       messageIndex: number;

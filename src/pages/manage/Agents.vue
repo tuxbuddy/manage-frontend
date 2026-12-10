@@ -73,6 +73,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, type Agent } from '@/manage/api';
 import { formatTime } from '@/manage/format';
@@ -88,6 +89,13 @@ const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const list = ref<Agent[]>([]);
+
+usePublishSelection(() => {
+  const filter: Record<string, unknown> = { kind: '节点准入', total: total.value };
+  if (status.value) filter.status = status.value;
+  if (keyword.value) filter.keyword = keyword.value;
+  return filter;
+});
 
 const blockedCount = computed(() => list.value.filter((item) => item.status === 'blocked').length);
 

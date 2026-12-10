@@ -244,6 +244,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   commandApi,
@@ -270,6 +271,21 @@ const route = useRoute();
 const router = useRouter();
 const agentId = Number(route.params.id || 0);
 const agent = ref<Agent | null>(null);
+
+// 页面上下文：AI 要知道"用户正看着哪台机器"，而不只是路由路径。
+usePublishSelection(() => {
+  const a = agent.value;
+  if (!a) return null;
+  return {
+    kind: '主机详情',
+    name: a.hostname,
+    ip: a.ip,
+    status: a.status,
+    os: a.os_name,
+    arch: a.arch,
+    project_id: a.project_id,
+  };
+});
 const clusters = ref<Cluster[]>([]);
 // tab 与原 /ipDetail?tab= 口径一致：0=主机信息 1=整机监控 5=命令助手
 const tabValue = ref(['1', '4'].includes(String(route.query.tab)) ? '1' : String(route.query.tab) === '5' ? '5' : '0');
