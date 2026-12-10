@@ -76,7 +76,7 @@
 
             <CardInfo card-title="用户" id="users">
               <div class="detail-toolbar">
-                <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号</span>
+                <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号（最近登录取自宿主 lastlog，agent 镜像内无该命令时显示「未知」）</span>
               </div>
               <t-empty v-if="!inventory?.users?.length" title="暂无用户数据（agent 需为上报资产的新版本）" />
               <t-table v-else row-key="id" size="small" :data="inventory.users" :columns="userColumns" max-height="400">
@@ -100,9 +100,9 @@
 
             <CardInfo card-title="PCI" id="pci">
               <div class="detail-toolbar">
-                <span class="detail-muted">共 {{ inventory?.pci?.length || 0 }} 个设备（需节点安装 pciutils）</span>
+                <span class="detail-muted">共 {{ inventory?.pci?.length || 0 }} 个设备（无 lspci 时读 /sys/bus/pci，只显示类别与厂商:设备 ID）</span>
               </div>
-              <t-empty v-if="!inventory?.pci?.length" title="暂无 PCI 数据（节点缺少 lspci，或 agent 未上报）" />
+              <t-empty v-if="!inventory?.pci?.length" title="暂无 PCI 数据（lspci 与 /sys/bus/pci 都取不到，或 agent 未上报）" />
               <t-table v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400" />
             </CardInfo>
 
