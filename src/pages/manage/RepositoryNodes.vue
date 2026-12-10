@@ -273,6 +273,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
@@ -375,7 +376,7 @@ async function reload() {
     }
     rows.value = list;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载仓库节点失败');
+    notifyError(error, '加载仓库节点失败');
   } finally {
     loading.value = false;
   }
@@ -388,7 +389,7 @@ async function onProbe(row: StorageNode) {
     MessagePlugin.success(isOkStatus(data.node?.status) ? '节点预检通过' : '节点预检未通过');
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '探测失败');
+    notifyError(error, '探测失败');
   } finally {
     probingId.value = null;
   }
@@ -449,7 +450,7 @@ async function loadInstallSources() {
       created_display: formatTime(item.created_at as string | number | undefined, 'm'),
     }));
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载安装源失败');
+    notifyError(error, '加载安装源失败');
   } finally {
     sourceLoading.value = false;
   }
@@ -465,7 +466,7 @@ async function loadAllowlists() {
       created_display: formatTime(item.created_at as string | number | undefined, 'm'),
     }));
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载白名单失败');
+    notifyError(error, '加载白名单失败');
   } finally {
     allowLoading.value = false;
   }
@@ -497,7 +498,7 @@ async function submitSource() {
     sourceDialogVisible.value = false;
     await loadInstallSources();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加失败');
+    notifyError(error, '添加失败');
   } finally {
     sourceSaving.value = false;
   }
@@ -510,7 +511,7 @@ async function removeInstallSource(row: Record<string, any>) {
     MessagePlugin.success('已删除');
     await loadInstallSources();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   }
 }
 
@@ -536,7 +537,7 @@ async function submitAllow() {
     allowDialogVisible.value = false;
     await loadAllowlists();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加失败');
+    notifyError(error, '添加失败');
   } finally {
     allowSaving.value = false;
   }
@@ -549,7 +550,7 @@ async function removeAllowlist(row: Record<string, any>) {
     MessagePlugin.success('已删除');
     await loadAllowlists();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   }
 }
 
@@ -591,7 +592,7 @@ async function openAccess(row: StorageNode, mode: 'install' | 'upgrade' | 'regis
       await reload();
     }
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '获取接入指令失败');
+    notifyError(error, '获取接入指令失败');
     accessVisible.value = false;
   } finally {
     accessLoading.value = false;
@@ -666,7 +667,7 @@ async function submitCreate() {
     reload();
     if (!createdToken.value) createVisible.value = false;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     saving.value = false;
   }
@@ -685,7 +686,7 @@ function onDelete(row: StorageNode) {
         dialog.destroy();
         reload();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
     },
     onClose: () => dialog.destroy(),
@@ -734,7 +735,7 @@ async function openOverview(row: StorageNode) {
   try {
     overview.value = await storageNodeApi.overview(projectId.value, row.id);
   } catch (error) {
-    MessagePlugin.error((error as Error)?.message || '加载节点详情失败');
+    notifyError(error, '加载节点详情失败');
   } finally {
     overviewLoading.value = false;
   }

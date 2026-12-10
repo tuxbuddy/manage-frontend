@@ -166,6 +166,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { publishPageSelection } from '@/manage/pageContext';
 import {
@@ -520,7 +521,7 @@ async function restoreFavorite(quiet = false) {
     }
   } catch (error: any) {
     if (metrics.value.length === 0) metrics.value = pickDefaultMetrics();
-    if (!quiet) MessagePlugin.error(error?.message || '恢复收藏失败');
+    if (!quiet) notifyError(error, '恢复收藏失败');
   }
 }
 async function saveFavorite() {
@@ -528,7 +529,7 @@ async function saveFavorite() {
     await favoriteApi.upsert(favoriteKey.value, metrics.value);
     MessagePlugin.success('指标收藏已保存');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存收藏失败');
+    notifyError(error, '保存收藏失败');
   }
 }
 
@@ -624,7 +625,7 @@ async function query() {
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
     await refreshLatest(agentId.value, to);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载指标失败');
+    notifyError(error, '加载指标失败');
   } finally {
     loading.value = false;
   }
@@ -691,7 +692,7 @@ async function openMeta() {
     metaRows.value = data.list || [];
     metaVisible.value = true;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载指标元数据失败');
+    notifyError(error, '加载指标元数据失败');
   }
 }
 function editMeta(row: MetricMeta) {
@@ -718,7 +719,7 @@ async function saveMeta() {
     metaByName.value = map;
     MessagePlugin.success('已保存');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     metaSaving.value = false;
   }
@@ -737,7 +738,7 @@ onMounted(async () => {
     await bindScope();
     await loadAgents();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '初始化失败');
+    notifyError(error, '初始化失败');
   }
 });
 </script>

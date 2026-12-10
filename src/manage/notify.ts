@@ -1,0 +1,30 @@
+// 统一的操作失败提示：全局拦截器已经提示过的（5xx/断网/超时）不再重复弹。
+//
+// 改造前每个页面都在 catch 里 MessagePlugin.error(error?.message || 'xxx')，
+// 与拦截器新增的全局提示叠成两条（同一故障两个气泡）。这里用 error.notified
+// 标记让页面提示"让位"，但页面仍然决定失败后的兜底文案。
+import { MessagePlugin } from 'tdesign-vue-next';
+
+interface NotifiedError {
+  notified?: boolean;
+  message?: unknown;
+}
+
+/**
+ * notifyError 提示一次可行动的错误。
+ *
+ * @param error  catch 到的异常；若拦截器已提示过（error.notified）则静默
+ * @param fallback 没有 message 时的兜底文案
+ * @param textMap 可选的错误码→中文映射（部分页面有 ERROR_TEXT 表）
+ */
+export function notifyError(
+  error: unknown,
+  fallback = '操作失败',
+  textMap?: Record<string, string>,
+): void {
+  const e = (error ?? {}) as NotifiedError;
+  if (e.notified) return;
+  const raw = String(e.message ?? '').trim();
+  const text = (textMap && textMap[raw]) || raw || fallback;
+  MessagePlugin.error(text);
+}

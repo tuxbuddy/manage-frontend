@@ -129,6 +129,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -175,7 +176,7 @@ async function load() {
     list.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载项目失败');
+    notifyError(error, '加载项目失败');
   } finally {
     loading.value = false;
   }
@@ -203,7 +204,7 @@ function removeProject(row: Project) {
         MessagePlugin.success('项目已删除');
         await load();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
       dialog.hide();
     },
@@ -226,7 +227,7 @@ async function submitCreate() {
     createVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     creating.value = false;
   }
@@ -254,7 +255,7 @@ async function submitEdit() {
     editVisible.value = false;
     load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     editing.value = false;
   }
@@ -323,7 +324,7 @@ async function loadMembers() {
     const data = await manageApi.listMembers(current.value.id);
     members.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载成员失败');
+    notifyError(error, '加载成员失败');
   } finally {
     membersLoading.value = false;
   }
@@ -345,7 +346,7 @@ function removeMember(row: ProjectMember) {
         pruneJoinedUsers();
         await load();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '移除成员失败');
+        notifyError(error, '移除成员失败');
       }
       dialog.hide();
     },
@@ -366,7 +367,7 @@ async function submitMember() {
     await loadMembers();
     pruneJoinedUsers();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加成员失败');
+    notifyError(error, '添加成员失败');
   } finally {
     memberAdding.value = false;
   }

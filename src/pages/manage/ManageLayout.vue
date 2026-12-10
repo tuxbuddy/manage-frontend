@@ -172,6 +172,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
@@ -248,7 +249,7 @@ async function submitPassword() {
     manageSession.clear();
     router.replace('/manage/login');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '修改失败');
+    notifyError(error, '修改失败');
   } finally {
     passwordSaving.value = false;
   }

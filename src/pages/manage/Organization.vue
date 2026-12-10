@@ -113,6 +113,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { orgApi, type BusinessNode, type DepartmentNode } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
@@ -179,7 +180,7 @@ async function loadBusiness() {
     const data = await orgApi.listBusiness(projectId.value);
     business.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '加载业务层级失败'));
+    notifyError(error, '加载业务层级失败', ERROR_TEXT);
   }
 }
 async function addBusiness() {
@@ -204,7 +205,7 @@ async function addBusiness() {
     await loadBusiness();
     MessagePlugin.success('新增成功');
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '新增失败'));
+    notifyError(error, '新增失败', ERROR_TEXT);
   }
 }
 async function removeBusiness(row: BusinessNode) {
@@ -213,7 +214,7 @@ async function removeBusiness(row: BusinessNode) {
     await loadBusiness();
     MessagePlugin.success('删除成功');
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '删除失败'));
+    notifyError(error, '删除失败', ERROR_TEXT);
   }
 }
 async function loadDepartments() {
@@ -221,7 +222,7 @@ async function loadDepartments() {
     const data = await orgApi.listDepartments();
     departments.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '加载部门失败'));
+    notifyError(error, '加载部门失败', ERROR_TEXT);
   }
 }
 async function addDepartment() {
@@ -240,7 +241,7 @@ async function addDepartment() {
     await loadDepartments();
     MessagePlugin.success('新增成功');
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '新增失败'));
+    notifyError(error, '新增失败', ERROR_TEXT);
   }
 }
 async function removeDepartment(row: DepartmentNode) {
@@ -249,7 +250,7 @@ async function removeDepartment(row: DepartmentNode) {
     await loadDepartments();
     MessagePlugin.success('删除成功');
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '删除失败'));
+    notifyError(error, '删除失败', ERROR_TEXT);
   }
 }
 
@@ -259,7 +260,7 @@ onMounted(async () => {
     await loadBusiness();
     await loadDepartments();
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '初始化失败'));
+    notifyError(error, '初始化失败', ERROR_TEXT);
   }
 });
 </script>

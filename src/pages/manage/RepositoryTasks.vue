@@ -148,6 +148,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -404,7 +405,7 @@ async function reload() {
     rows.value = results.flatMap((item) => (item.status === 'fulfilled' ? item.value : []));
     schedulePolling();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载任务失败');
+    notifyError(error, '加载任务失败');
   } finally {
     loading.value = false;
   }
@@ -464,7 +465,7 @@ async function onDownloadLogs(row: TaskRow) {
   try {
     await downloadFile(repositoryContentApi.taskLogsUrl(row.repository_id, row.id), `repository-task-${row.id}-logs.tar.gz`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下载失败');
+    notifyError(error, '下载失败');
   }
 }
 
@@ -474,7 +475,7 @@ async function onCancel(row: TaskRow) {
     MessagePlugin.success('取消请求已提交，等待安全停止');
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '取消失败');
+    notifyError(error, '取消失败');
   }
 }
 
@@ -484,7 +485,7 @@ async function onRetry(row: TaskRow) {
     MessagePlugin.success(`重试任务已创建：${data.task?.id ?? row.id}`);
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '重试失败');
+    notifyError(error, '重试失败');
   }
 }
 

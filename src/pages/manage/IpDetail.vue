@@ -25,6 +25,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -70,7 +71,7 @@ async function query() {
       router.replace(instanceQuery(rows.value[0]));
     }
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '查询失败');
+    notifyError(error, '查询失败');
   } finally {
     loading.value = false;
   }

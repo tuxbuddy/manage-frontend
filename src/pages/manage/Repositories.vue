@@ -175,6 +175,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -399,7 +400,7 @@ async function submitBatch() {
     batchVisible.value = false;
     await loadRepos();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '批量配置失败');
+    notifyError(error, '批量配置失败');
   } finally {
     batching.value = false;
   }
@@ -440,7 +441,7 @@ async function loadRepos() {
     }));
     applyLocalFilters();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载仓库失败');
+    notifyError(error, '加载仓库失败');
   } finally {
     loading.value = false;
   }
@@ -489,7 +490,7 @@ async function sync(row: Repository) {
     MessagePlugin.success(`同步任务已创建：${data.task?.id ?? ''}`);
     loadRepos();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '同步失败');
+    notifyError(error, '同步失败');
   } finally {
     syncingId.value = 0;
   }
@@ -502,7 +503,7 @@ async function publish(row: Repository) {
     MessagePlugin.success(`发布任务已创建：${data.task?.id ?? ''}`);
     loadRepos();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '发布失败');
+    notifyError(error, '发布失败');
   } finally {
     publishingId.value = 0;
   }
@@ -561,7 +562,7 @@ async function submitDelete() {
     deleteVisible.value = false;
     loadRepos();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   } finally {
     deleteSaving.value = false;
   }
@@ -603,7 +604,7 @@ async function submitCreate() {
     createVisible.value = false;
     loadRepos();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     creating.value = false;
   }

@@ -107,6 +107,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -157,7 +158,7 @@ async function reload() {
         )
       : list;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载上游源失败');
+    notifyError(error, '加载上游源失败');
   } finally {
     loading.value = false;
   }
@@ -256,7 +257,7 @@ async function submitForm() {
     formVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -275,7 +276,7 @@ function onDelete(row: UpstreamProfile) {
         dialog.destroy();
         reload();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
     },
     onClose: () => dialog.destroy(),

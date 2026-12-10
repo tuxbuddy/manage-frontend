@@ -91,6 +91,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -183,7 +184,7 @@ async function load() {
       users.value = userData.list || [];
     }
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载项目失败');
+    notifyError(error, '加载项目失败');
   } finally {
     loading.value = false;
   }
@@ -200,7 +201,7 @@ async function saveProject() {
     MessagePlugin.success('项目信息已保存');
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -216,7 +217,7 @@ function removeMember(row: ProjectMember) {
         MessagePlugin.success('成员已移除');
         await load();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '移除成员失败');
+        notifyError(error, '移除成员失败');
       }
       dialog.hide();
     },
@@ -231,7 +232,7 @@ async function addMember() {
     memberForm.user_id = 0;
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加成员失败');
+    notifyError(error, '添加成员失败');
   } finally {
     memberSaving.value = false;
   }

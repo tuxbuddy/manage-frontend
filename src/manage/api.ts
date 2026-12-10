@@ -122,11 +122,12 @@ const http = axios.create({ baseURL: BASE_URL, timeout: 20000 });
 
 /** 同一错误在 2 秒内只弹一次：一个页面常并发拉多个列表，5xx 会同时失败。 */
 let lastToast = { text: '', at: 0 };
-function toastOnce(text: string): void {
+function toastOnce(text: string): boolean {
   const now = Date.now();
-  if (lastToast.text === text && now - lastToast.at < 2000) return;
+  if (lastToast.text === text && now - lastToast.at < 2000) return false;
   lastToast = { text, at: now };
   MessagePlugin.error(text);
+  return true;
 }
 
 http.interceptors.request.use((config) => {
@@ -163,16 +164,22 @@ http.interceptors.response.use(
         manageSession.clear();
         redirectToLogin();
       }
-    } else if (!isLogin) {
+    }
+    const rejected = new Error(message) as Error & { notified?: boolean };
+    if (!isLogin && status !== 401) {
       // 列表页原来把 5xx 吞成"暂无数据"，用户分不清"没有"和"加载失败"。
-      // 这里统一提示一次；页面自己的业务提示不受影响。
+      // 这里统一提示一次，并给 Error 打标记，页面 catch 里的提示会自动让位。
       if (status >= 500) {
-        toastOnce(`服务暂时不可用（HTTP ${status}），请稍后重试`);
+        rejected.notified = toastOnce(`服务暂时不可用（HTTP ${status}），请稍后重试`);
       } else if (!error?.response) {
-        toastOnce('网络异常，请检查网络后重试');
+        const isTimeout =
+          error?.code === 'ECONNABORTED' || String(error?.message || '').toLowerCase().includes('timeout');
+        rejected.notified = toastOnce(
+          isTimeout ? '请求超时（超过 20 秒），请稍后重试' : '网络异常，请检查网络后重试',
+        );
       }
     }
-    return Promise.reject(new Error(message));
+    return Promise.reject(rejected);
   },
 );
 

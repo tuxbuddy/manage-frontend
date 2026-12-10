@@ -42,6 +42,7 @@
 
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession } from '@/manage/api';
@@ -70,7 +71,7 @@ async function onSubmit() {
     MessagePlugin.success('登录成功');
     await router.replace('/manage/dashboard');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '登录失败');
+    notifyError(error, '登录失败');
   } finally {
     loading.value = false;
   }

@@ -64,6 +64,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, type Project, type ProjectMember } from '@/manage/api';
@@ -100,7 +101,7 @@ async function load() {
     project.value = detail.project;
     members.value = memberData.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载部门信息失败');
+    notifyError(error, '加载部门信息失败');
     project.value = null;
   } finally {
     loading.value = false;
@@ -131,7 +132,7 @@ async function submitEdit() {
     editVisible.value = false;
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     saving.value = false;
   }

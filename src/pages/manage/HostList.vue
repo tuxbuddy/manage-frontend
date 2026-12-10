@@ -226,6 +226,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watchEffect } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -436,7 +437,7 @@ async function loadInstances() {
     rows.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || `加载${TERMS.INSTANCE}失败`);
+    notifyError(error, `加载${TERMS.INSTANCE}失败`);
   } finally {
     loading.value = false;
   }
@@ -456,7 +457,7 @@ async function onExport() {
   try {
     await downloadFile(instanceApi.exportUrl(projectId.value), 'instances.csv');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导出失败');
+    notifyError(error, '导出失败');
   }
 }
 
@@ -530,7 +531,7 @@ async function submitLink() {
     linkVisible.value = false;
     await reloadAll();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '关联失败');
+    notifyError(error, '关联失败');
   } finally {
     linkSaving.value = false;
   }
@@ -566,7 +567,7 @@ async function submitImport() {
     importVisible.value = false;
     await reloadAll();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导入失败');
+    notifyError(error, '导入失败');
   } finally {
     importing.value = false;
   }
@@ -609,7 +610,7 @@ async function submitMapping() {
     mappingVisible.value = false;
     await reloadAll();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导入失败');
+    notifyError(error, '导入失败');
   } finally {
     mappingSaving.value = false;
   }
@@ -636,7 +637,7 @@ function removeOne(row: Agent) {
         MessagePlugin.success('删除成功！');
         await reloadAll();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
       dialog.hide();
     },
@@ -653,7 +654,7 @@ async function batchRemove() {
         selected.value = [];
         await reloadAll();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
       dialog.hide();
     },

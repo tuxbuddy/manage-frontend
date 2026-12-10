@@ -2169,6 +2169,8 @@ const handleData = async (
     let isThinkingComplete = false; // 标记思考是否已完成
     let receivedSessionId: string | null = null; // 接收到的 session_id
     let isStreamFinished = false; // 标记流是否正常结束
+    // 后端每轮结束都会发 done（TerminalEvent）；EOF 却没收到 done = 网关/上游中途断开。
+    let receivedTerminalEvent = false;
     /** 当前 SSE 事件类型（标准格式 event: xxx 下一行的 data 按此解析） */
     let currentEventType = '';
 
@@ -2212,6 +2214,11 @@ const handleData = async (
             const jsonStr = line.substring(5).trim();
             if (jsonStr) {
               const jsonData = JSON.parse(jsonStr);
+
+              // done = 后端终态事件（finish_reason/session_id/query_id），是"回答完整"的凭据。
+              if (currentEventType === 'done') {
+                receivedTerminalEvent = true;
+              }
 
               // event: data 时保存后端返回的 session_id（供后续请求与取消接口使用）
               if (currentEventType === 'data' && jsonData.session_id) {
@@ -2486,6 +2493,20 @@ const handleData = async (
 
     // 流正常结束后，保存缓存和更新 session_id
     if (isStreamFinished) {
+      // EOF 但没有 done：回答可能只有半句。保留已收到内容，只追加一条可重试提示，
+      // 不把整条消息改成错误态（否则用户看不到已经收到的部分）。
+      if (!receivedTerminalEvent) {
+        sealOpenThinkingBlocks(lastItem, startTime);
+        lastItem.content.push({
+          type: 'sse_error',
+          data: {
+            message: '回答未完整返回：连接在流式过程中断开，已保留收到的内容，可重试。',
+            retryable: true,
+          },
+        });
+        chatList.value = [...chatList.value];
+      }
+
       // 回答完成后收起 retrieval / plan 的展开区域
       lastItem.content.forEach((c: { type?: string; expanded?: boolean }) => {
         if ((c.type === 'retrieval' || c.type === 'plan') && c.expanded !== undefined) {

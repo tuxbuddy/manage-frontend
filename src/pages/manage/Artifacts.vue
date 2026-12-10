@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -97,7 +98,7 @@ async function download(row: Artifact) {
   try {
     await downloadFile(artifactApi.downloadUrl(row.id), row.filename || `artifact-${row.id}`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下载失败');
+    notifyError(error, '下载失败');
   }
 }
 
@@ -120,7 +121,7 @@ async function load() {
     rows.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载物料失败');
+    notifyError(error, '加载物料失败');
   } finally {
     loading.value = false;
   }
@@ -139,7 +140,7 @@ async function onFileChange(files: any[]) {
     MessagePlugin.success('上传成功');
     await reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '上传失败');
+    notifyError(error, '上传失败');
   } finally {
     uploading.value = false;
   }
@@ -159,7 +160,7 @@ function remove(row: Artifact) {
         dialog.destroy();
         await load();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
     },
     onClose: () => dialog.destroy(),

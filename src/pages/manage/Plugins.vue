@@ -131,6 +131,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -259,7 +260,7 @@ async function load() {
       row_key: `${row.agent_id}-${row.name}`,
     }));
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '加载插件失败'));
+    notifyError(error, '加载插件失败', ERROR_TEXT);
   } finally {
     loading.value = false;
   }
@@ -302,7 +303,7 @@ async function refreshAgent() {
     MessagePlugin.info(`已下发清单刷新任务 #${data.task?.id || ''}`);
     await finishAction(data.task);
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '下发失败'));
+    notifyError(error, '下发失败', ERROR_TEXT);
   } finally {
     refreshing.value = false;
   }
@@ -314,7 +315,7 @@ async function openInstall() {
     artifacts.value = data.list || [];
     installVisible.value = true;
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '加载物料失败'));
+    notifyError(error, '加载物料失败', ERROR_TEXT);
   }
 }
 
@@ -339,7 +340,7 @@ async function submitInstall() {
     installVisible.value = false;
     await finishAction(data.task);
   } catch (error: any) {
-    MessagePlugin.error(errorText(error, '安装失败'));
+    notifyError(error, '安装失败', ERROR_TEXT);
   } finally {
     installing.value = false;
   }
@@ -358,7 +359,7 @@ function uninstall(row: ProjectPlugin) {
         await finishAction(data.task);
       } catch (error: any) {
         dialog.hide();
-        MessagePlugin.error(errorText(error, '卸载失败'));
+        notifyError(error, '卸载失败', ERROR_TEXT);
       }
     },
   });
@@ -379,7 +380,7 @@ function act(row: ProjectPlugin, action: string) {
         await finishAction(data.task);
       } catch (error: any) {
         dialog.hide();
-        MessagePlugin.error(errorText(error, '下发失败'));
+        notifyError(error, '下发失败', ERROR_TEXT);
       }
     },
   });
@@ -391,7 +392,7 @@ onMounted(async () => {
     await Promise.all([loadAgents()]);
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '初始化失败');
+    notifyError(error, '初始化失败');
   }
 });
 </script>

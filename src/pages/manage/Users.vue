@@ -113,6 +113,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -166,7 +167,7 @@ async function load() {
     list.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载用户失败');
+    notifyError(error, '加载用户失败');
   } finally {
     loading.value = false;
   }
@@ -201,7 +202,7 @@ async function submitEdit() {
     editVisible.value = false;
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -227,7 +228,7 @@ async function submitReset() {
     MessagePlugin.success('密码已重置');
     resetVisible.value = false;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '重置失败');
+    notifyError(error, '重置失败');
   } finally {
     resetting.value = false;
   }
@@ -242,7 +243,7 @@ function removeUser(row: ManageUser) {
         MessagePlugin.success('已删除');
         await load();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
       dialog.hide();
     },
@@ -277,7 +278,7 @@ async function submit() {
     createVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     creating.value = false;
   }
@@ -292,7 +293,7 @@ async function openPermissions(row: ManageUser) {
     permissionList.value = data.list || [];
     permissionVisible.value = true;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载权限失败');
+    notifyError(error, '加载权限失败');
   }
 }
 async function addPermission() {
@@ -312,7 +313,7 @@ async function addPermission() {
     const data = await userPermissionApi.list(permissionUser.value.id);
     permissionList.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存权限失败');
+    notifyError(error, '保存权限失败');
   }
 }
 async function removePermission(row: UserPermission) {
@@ -321,7 +322,7 @@ async function removePermission(row: UserPermission) {
     await userPermissionApi.remove(permissionUser.value.id, row.path);
     permissionList.value = permissionList.value.filter((item) => item.path !== row.path);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除权限失败');
+    notifyError(error, '删除权限失败');
   }
 }
 

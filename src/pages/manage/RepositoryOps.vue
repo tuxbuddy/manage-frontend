@@ -340,6 +340,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -543,7 +544,7 @@ async function syncAsync() {
     await repositoryExtraApi.syncAsync(repositoryId.value);
     MessagePlugin.success('同步任务已排队，稍后刷新任务列表');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '排队失败');
+    notifyError(error, '排队失败');
   }
 }
 async function publishAsync() {
@@ -551,7 +552,7 @@ async function publishAsync() {
     await repositoryExtraApi.publishAsync(repositoryId.value);
     MessagePlugin.success('发布任务已排队，稍后刷新任务列表');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '排队失败');
+    notifyError(error, '排队失败');
   }
 }
 
@@ -579,7 +580,7 @@ async function submitNode() {
     nodeVisible.value = false;
     await loadNodes();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     nodeSaving.value = false;
   }
@@ -590,7 +591,7 @@ async function probeNode(row: StorageNode) {
     MessagePlugin.success('探测结果：' + result.node.status + ' ' + result.node.message);
     await loadNodes();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '探测失败');
+    notifyError(error, '探测失败');
   }
 }
 async function distributeNode(row: StorageNode) {
@@ -600,7 +601,7 @@ async function distributeNode(row: StorageNode) {
     MessagePlugin.success(row.kind === 'remote' ? '已下发到远程节点队列' : '已分发最新版本到 ' + row.name);
     await Promise.all([loadTasks(), loadNodeTasks()]);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '分发失败');
+    notifyError(error, '分发失败');
   }
 }
 async function removeNode(row: StorageNode) {
@@ -609,7 +610,7 @@ async function removeNode(row: StorageNode) {
     MessagePlugin.success('已删除');
     await loadNodes();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   }
 }
 
@@ -643,7 +644,7 @@ async function saveSchedule() {
     MessagePlugin.success('定时同步已保存');
     await loadSchedule();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     scheduleSaving.value = false;
   }
@@ -690,7 +691,7 @@ async function submitGPG() {
     gpgVisible.value = false;
     await loadGPG();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '登记失败');
+    notifyError(error, '登记失败');
   } finally {
     gpgSaving.value = false;
   }
@@ -711,7 +712,7 @@ async function openTask(row: RepositoryTask) {
     taskDetail.value = data;
     taskVisible.value = true;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载日志失败');
+    notifyError(error, '加载日志失败');
   }
 }
 async function cancelTask(row: RepositoryTask) {
@@ -753,7 +754,7 @@ async function removePackage(row: RepositoryPackage) {
         MessagePlugin.success('已删除');
         await loadPackages();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
       dialog.hide();
     },
@@ -771,7 +772,7 @@ function removeRepository() {
         MessagePlugin.success('仓库已删除');
         await loadRepositories();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
       dialog.hide();
     },
@@ -788,7 +789,7 @@ async function installPackages() {
     });
     MessagePlugin.success('安装任务已下发，可在运维任务页查看');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下发失败');
+    notifyError(error, '下发失败');
   } finally {
     installing.value = false;
   }
@@ -832,7 +833,7 @@ async function uploadPackage() {
     if (uploadId) {
       try { await repositoryContentApi.abortUpload(repositoryId.value, uploadId); } catch { /* ignore */ }
     }
-    MessagePlugin.error(error?.message || '上传失败');
+    notifyError(error, '上传失败');
   } finally {
     uploadingPkg.value = false;
   }
@@ -857,7 +858,7 @@ async function createAllowlist() {
     allowForm.note = '';
     await loadAllowlists();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加失败');
+    notifyError(error, '添加失败');
   }
 }
 async function removeAllowlist(row: Record<string, unknown>) {
@@ -865,7 +866,7 @@ async function removeAllowlist(row: Record<string, unknown>) {
     await repositoryProfileApi.deleteAllowlist(projectId.value, Number(row.id));
     await loadAllowlists();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   }
 }
 async function loadInstallSources() {
@@ -887,7 +888,7 @@ async function createInstallSource() {
     installSourceForm.url = '';
     await loadInstallSources();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加失败');
+    notifyError(error, '添加失败');
   }
 }
 async function removeInstallSource(row: Record<string, unknown>) {
@@ -895,7 +896,7 @@ async function removeInstallSource(row: Record<string, unknown>) {
     await repositoryProfileApi.deleteInstallSource(repositoryId.value, Number(row.id));
     await loadInstallSources();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   }
 }
 async function createEnrollment(row: StorageNode) {
@@ -909,7 +910,7 @@ async function createEnrollment(row: StorageNode) {
       confirmBtn: '知道了',
     });
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建注册令牌失败');
+    notifyError(error, '创建注册令牌失败');
   }
 }
 
@@ -950,7 +951,7 @@ async function submitProfile() {
     profileVisible.value = false;
     await loadProfiles();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存模板失败');
+    notifyError(error, '保存模板失败');
   } finally {
     profileSaving.value = false;
   }
@@ -960,7 +961,7 @@ async function removeProfile(row: UpstreamProfile) {
     await repositoryProfileApi.remove(row.id);
     await loadProfiles();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除模板失败');
+    notifyError(error, '删除模板失败');
   }
 }
 
@@ -969,7 +970,7 @@ async function preflightNode(row: StorageNode) {
     const data = await repositoryProfileApi.preflight(repositoryId.value, row.id);
     MessagePlugin.success(`预检完成：${JSON.stringify(data.record).slice(0, 120)}`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '预检失败');
+    notifyError(error, '预检失败');
   }
 }
 async function migrateNode(row: StorageNode) {
@@ -978,7 +979,7 @@ async function migrateNode(row: StorageNode) {
     MessagePlugin.success('迁移任务已下发');
     await loadTasks();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '迁移失败');
+    notifyError(error, '迁移失败');
   }
 }
 async function syncRemoteNode(row: StorageNode) {
@@ -987,7 +988,7 @@ async function syncRemoteNode(row: StorageNode) {
     MessagePlugin.success('远程同步任务已下发');
     await Promise.all([loadTasks(), loadNodeTasks()]);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '远程同步失败');
+    notifyError(error, '远程同步失败');
   }
 }
 async function publishRemoteNode(row: StorageNode) {
@@ -996,7 +997,7 @@ async function publishRemoteNode(row: StorageNode) {
     MessagePlugin.success('远程发布任务已下发');
     await Promise.all([loadTasks(), loadNodeTasks(), loadSigningKeys()]);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '远程发布失败');
+    notifyError(error, '远程发布失败');
   }
 }
 
@@ -1035,7 +1036,7 @@ async function submitNodeArtifact() {
     artifactVisible.value = false;
     await loadNodeArtifacts();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '上传物料失败');
+    notifyError(error, '上传物料失败');
   } finally {
     artifactSaving.value = false;
   }
@@ -1045,7 +1046,7 @@ async function removeNodeArtifact(row: NodeArtifact) {
     await repositoryContentApi.deleteNodeArtifact(repositoryId.value, row.id);
     await loadNodeArtifacts();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除物料失败');
+    notifyError(error, '删除物料失败');
   }
 }
 function nodeArtifactDownloadUrl(id: number) {
@@ -1055,14 +1056,14 @@ async function downloadNodeArtifact(row: NodeArtifact) {
   try {
     await downloadFile(nodeArtifactDownloadUrl(row.id), row.filename || `node-artifact-${row.id}`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下载失败');
+    notifyError(error, '下载失败');
   }
 }
 async function downloadInventory() {
   try {
     await downloadFile(inventoryExportUrl.value, `repository-${repositoryId.value}-inventory.csv`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导出失败');
+    notifyError(error, '导出失败');
   }
 }
 function diagnosisDownloadUrl(taskId: number) {
@@ -1075,14 +1076,14 @@ async function downloadDiagnosis(taskId: number) {
   try {
     await downloadFile(diagnosisDownloadUrl(taskId), `task-${taskId}-diagnosis.json`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下载诊断失败');
+    notifyError(error, '下载诊断失败');
   }
 }
 async function downloadTaskLogs(taskId: number) {
   try {
     await downloadFile(taskLogsDownloadUrl(taskId), `task-${taskId}.log`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下载日志失败');
+    notifyError(error, '下载日志失败');
   }
 }
 
@@ -1127,7 +1128,7 @@ async function submitAIFeedback(row: RepositoryAIAnalysis & { feedbackDraft?: st
     row.feedback = data.analysis.feedback;
     MessagePlugin.success('反馈已保存');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '反馈失败');
+    notifyError(error, '反馈失败');
   }
 }
 
@@ -1137,7 +1138,7 @@ async function downloadDistributions() {
   try {
     await downloadFile(distributionsExportUrl.value, `repository-${repositoryId.value}-distributions.csv`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导出失败');
+    notifyError(error, '导出失败');
   }
 }
 
@@ -1155,7 +1156,7 @@ async function previewInventory() {
     const data = await repositoryContentApi.previewInventory(repositoryId.value, parseInventoryRows());
     inventoryPreview.value = { total: data.total, matched: data.matched, missing: data.missing };
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '预览失败');
+    notifyError(error, '预览失败');
   }
 }
 async function confirmInventory() {
@@ -1165,7 +1166,7 @@ async function confirmInventory() {
     inventoryVisible.value = false;
     await loadPackages();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导入失败');
+    notifyError(error, '导入失败');
   }
 }
 
@@ -1176,7 +1177,7 @@ onMounted(async () => {
     agents.value = agentData.list || [];
     await loadRepositories();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '初始化失败');
+    notifyError(error, '初始化失败');
   }
 });
 </script>

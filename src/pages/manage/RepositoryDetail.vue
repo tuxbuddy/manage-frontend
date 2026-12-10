@@ -336,6 +336,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -498,7 +499,7 @@ async function saveSchedule() {
     });
     MessagePlugin.success('定时同步计划已保存');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     scheduleSaving.value = false;
   }
@@ -510,7 +511,7 @@ async function pauseSchedule() {
     schedule.enabled = false;
     MessagePlugin.success('定时同步已暂停');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '操作失败');
+    notifyError(error, '操作失败');
   }
 }
 
@@ -520,7 +521,7 @@ async function resumeSchedule() {
     schedule.enabled = true;
     MessagePlugin.success('定时同步已恢复');
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '操作失败');
+    notifyError(error, '操作失败');
   }
 }
 
@@ -569,7 +570,7 @@ async function reloadPackages() {
     packages.value = data.list || [];
     packageTotal.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载软件包失败');
+    notifyError(error, '加载软件包失败');
   } finally {
     packagesLoading.value = false;
   }
@@ -581,7 +582,7 @@ async function loadQuarantine() {
     const data = await repositoryExtraApi.listQuarantine(repositoryId.value);
     quarantineList.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载隔离区失败');
+    notifyError(error, '加载隔离区失败');
   } finally {
     quarantineLoading.value = false;
   }
@@ -593,7 +594,7 @@ async function releasePackage(row: Record<string, any>) {
     MessagePlugin.success('已解除隔离');
     loadQuarantine();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '操作失败');
+    notifyError(error, '操作失败');
   }
 }
 
@@ -611,7 +612,7 @@ async function removePackage(row: Record<string, any>) {
         loadQuarantine();
         loadTasks();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '操作失败');
+        notifyError(error, '操作失败');
       }
     },
     onClose: () => dialog.destroy(),
@@ -692,7 +693,7 @@ async function loadTasks() {
     taskTotal.value = data.total || 0;
     scheduleTaskPolling();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载任务失败');
+    notifyError(error, '加载任务失败');
   } finally {
     tasksLoading.value = false;
   }
@@ -731,7 +732,7 @@ async function onCancelTask(row: RepositoryTask) {
     MessagePlugin.success(row.status === 'pending' ? '任务已取消' : '取消请求已提交，等待安全停止');
     loadTasks();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '取消失败');
+    notifyError(error, '取消失败');
   }
 }
 
@@ -741,7 +742,7 @@ async function onRetryTask(row: RepositoryTask) {
     MessagePlugin.success(`重试任务已创建：${data.task?.id ?? row.id}`);
     loadTasks();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '重试失败');
+    notifyError(error, '重试失败');
   }
 }
 
@@ -749,7 +750,7 @@ async function onDownloadTaskLogs(row: RepositoryTask) {
   try {
     await downloadFile(repositoryContentApi.taskLogsUrl(repositoryId.value, row.id), `repository-task-${row.id}-logs.tar.gz`);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下载失败');
+    notifyError(error, '下载失败');
   }
 }
 
@@ -786,7 +787,7 @@ async function loadDistributions() {
     const data = await repositoryApi.listDistributions(repositoryId.value, { page: 1, page_size: 100 });
     distributions.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载分发记录失败');
+    notifyError(error, '加载分发记录失败');
   } finally {
     distributionsLoading.value = false;
   }
@@ -824,7 +825,7 @@ async function submitDistribute() {
     distributeVisible.value = false;
     loadDistributions();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     distributeSaving.value = false;
   }
@@ -920,7 +921,7 @@ async function onGpgFile(event: Event) {
       MessagePlugin.success('GPG 公钥已注册');
       loadGpgKeys();
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '注册失败');
+      notifyError(error, '注册失败');
     }
   };
   reader.readAsText(file);
@@ -940,7 +941,7 @@ function onDeleteGpgKey(row: Record<string, any>) {
         dialog.destroy();
         loadGpgKeys();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
     },
     onClose: () => dialog.destroy(),
@@ -959,7 +960,7 @@ async function onSync() {
     activeTab.value = 'tasks';
     loadTasks();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '同步失败');
+    notifyError(error, '同步失败');
   } finally {
     syncing.value = false;
   }
@@ -973,7 +974,7 @@ async function onPublish() {
     activeTab.value = 'tasks';
     loadTasks();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '发布失败');
+    notifyError(error, '发布失败');
   } finally {
     publishing.value = false;
   }
@@ -992,7 +993,7 @@ function onMoreAction(item: { value: string }) {
           MessagePlugin.success(`已回收 ${data.removed ?? 0} 个旧版本`);
           loadRevisions();
         } catch (error: any) {
-          MessagePlugin.error(error?.message || '回收失败');
+          notifyError(error, '回收失败');
         }
       },
     });
@@ -1009,7 +1010,7 @@ function onMoreAction(item: { value: string }) {
           dialog.destroy();
           goBack();
         } catch (error: any) {
-          MessagePlugin.error(error?.message || '删除失败');
+          notifyError(error, '删除失败');
         }
       },
       onClose: () => dialog.destroy(),
@@ -1042,7 +1043,7 @@ async function submitEdit() {
     editVisible.value = false;
     loadRepo();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     editSaving.value = false;
   }

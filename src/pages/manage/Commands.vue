@@ -299,6 +299,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -387,7 +388,7 @@ async function loadAgents() {
     // 后端 /agents 不带项目过滤，前端按当前项目裁剪（与整机监控一致）。
     agents.value = (data.list || []).filter((item) => item.project_id === projectId.value);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载节点失败');
+    notifyError(error, '加载节点失败');
   }
 }
 
@@ -404,7 +405,7 @@ async function loadCommands() {
     commands.value = data.list || [];
     commandTotal.value = data.total;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载命令失败');
+    notifyError(error, '加载命令失败');
   } finally {
     loading.value = false;
   }
@@ -523,7 +524,7 @@ async function submitForm() {
     formVisible.value = false;
     loadCommands();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -542,7 +543,7 @@ async function removeCommand(row: Command) {
         dialog.destroy();
         loadCommands();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '删除失败');
+        notifyError(error, '删除失败');
       }
     },
     onClose: () => dialog.destroy(),
@@ -612,7 +613,7 @@ async function previewCommandLine() {
     const data = await commandApi.preview(projectId.value, runCommand.value.id, { ...runParams });
     previewLine.value = data.command_line;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '预览失败');
+    notifyError(error, '预览失败');
   } finally {
     previewing.value = false;
   }
@@ -633,7 +634,7 @@ async function submitRun() {
     actionPage.value = 1;
     loadActions();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下发失败');
+    notifyError(error, '下发失败');
   } finally {
     running.value = false;
   }
@@ -744,7 +745,7 @@ async function loadActions(showLoading = true) {
     actionTotal.value = data.total;
     scheduleActionPoll();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载执行记录失败');
+    notifyError(error, '加载执行记录失败');
   } finally {
     if (showLoading) actionLoading.value = false;
   }
@@ -758,7 +759,7 @@ async function cleanupActions() {
     const dry = await commandApi.cleanupActions(projectId.value, { dry_run: true });
     matched = dry.matched;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '统计可清理记录失败');
+    notifyError(error, '统计可清理记录失败');
     return;
   }
   if (!matched) {
@@ -777,7 +778,7 @@ async function cleanupActions() {
         MessagePlugin.success(`已清理 ${res.deleted} 条执行记录`);
         await loadActions();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '清理失败');
+        notifyError(error, '清理失败');
       }
     },
   });
@@ -812,7 +813,7 @@ async function loadDetail(id: number) {
       detailPollTimer = window.setTimeout(() => loadDetail(id), 2500);
     }
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载详情失败');
+    notifyError(error, '加载详情失败');
   } finally {
     detailLoading.value = false;
   }
@@ -838,7 +839,7 @@ onMounted(async () => {
       loadActions();
     }
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '初始化失败');
+    notifyError(error, '初始化失败');
   }
 });
 

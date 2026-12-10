@@ -56,6 +56,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { auditApi, type AuditLog } from '@/manage/api';
@@ -111,7 +112,7 @@ async function load() {
     rows.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载审计日志失败');
+    notifyError(error, '加载审计日志失败');
   } finally {
     loading.value = false;
   }

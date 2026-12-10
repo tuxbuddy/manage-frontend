@@ -126,6 +126,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -206,7 +207,7 @@ async function reload() {
     overview.value = overviewData;
     kernels.value = kernelData.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || `加载${TERMS.CLUSTER}失败`);
+    notifyError(error, `加载${TERMS.CLUSTER}失败`);
   } finally {
     loading.value = false;
   }
@@ -237,7 +238,7 @@ async function submitCreate() {
     createVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '创建失败');
+    notifyError(error, '创建失败');
   } finally {
     createSaving.value = false;
   }
@@ -265,7 +266,7 @@ async function submitRename() {
     renameVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '修改失败');
+    notifyError(error, '修改失败');
   } finally {
     renameSaving.value = false;
   }
@@ -290,7 +291,7 @@ async function submitDelete() {
     deleteVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除失败');
+    notifyError(error, '删除失败');
   } finally {
     deleteSaving.value = false;
   }
@@ -331,7 +332,7 @@ async function submitMapping() {
     mappingVisible.value = false;
     reload();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '导入失败');
+    notifyError(error, '导入失败');
   } finally {
     mappingSaving.value = false;
   }

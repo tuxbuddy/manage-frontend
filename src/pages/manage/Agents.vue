@@ -73,6 +73,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, type Agent } from '@/manage/api';
@@ -131,7 +132,7 @@ async function load() {
     list.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载节点失败');
+    notifyError(error, '加载节点失败');
   } finally {
     loading.value = false;
   }
@@ -147,7 +148,7 @@ async function changeStatus(row: Agent, next: 'allowed' | 'blocked') {
     MessagePlugin.success(next === 'blocked' ? '节点已封禁' : '节点已解禁');
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '操作失败');
+    notifyError(error, '操作失败');
   }
 }
 
@@ -157,7 +158,7 @@ async function kick(row: Agent) {
     MessagePlugin.success('已断开旧 TCP 连接');
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '踢下线失败（仅超管可用）');
+    notifyError(error, '踢下线失败（仅超管可用）');
   }
 }
 

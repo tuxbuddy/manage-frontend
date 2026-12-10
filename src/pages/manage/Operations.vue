@@ -121,6 +121,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -212,7 +213,7 @@ async function load(silent = false) {
     rows.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
-    if (!silent) MessagePlugin.error(error?.message || '加载任务失败');
+    if (!silent) notifyError(error, '加载任务失败');
   } finally {
     if (!silent) loading.value = false;
   }
@@ -236,7 +237,7 @@ async function cleanupTasks() {
     const dry = await opsApi.cleanup(projectId.value, { dry_run: true });
     matched = dry.matched;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '统计可清理任务失败');
+    notifyError(error, '统计可清理任务失败');
     return;
   }
   if (!matched) {
@@ -256,7 +257,7 @@ async function cleanupTasks() {
         page.value = 1;
         await load();
       } catch (error: any) {
-        MessagePlugin.error(error?.message || '清理失败');
+        notifyError(error, '清理失败');
       }
     },
   });
@@ -344,7 +345,7 @@ async function submitCreate() {
     createVisible.value = false;
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下发失败');
+    notifyError(error, '下发失败');
   } finally {
     creating.value = false;
   }
@@ -369,7 +370,7 @@ async function openDetail(row: OpsTask) {
     const data = await opsApi.get(row.id);
     detail.value = data.task;
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载详情失败');
+    notifyError(error, '加载详情失败');
   } finally {
     detailLoading.value = false;
   }
@@ -380,7 +381,7 @@ async function cancel(row: OpsTask) {
     MessagePlugin.success('已取消');
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '取消失败');
+    notifyError(error, '取消失败');
   }
 }
 async function retry(row: OpsTask) {
@@ -389,7 +390,7 @@ async function retry(row: OpsTask) {
     MessagePlugin.success('已重试');
     await load();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '重试失败');
+    notifyError(error, '重试失败');
   }
 }
 
@@ -404,7 +405,7 @@ onMounted(async () => {
       if (document.visibilityState === 'visible') load(true);
     }, 15000);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '初始化失败');
+    notifyError(error, '初始化失败');
   }
 });
 
