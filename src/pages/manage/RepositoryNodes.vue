@@ -74,6 +74,7 @@
           <t-link theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
             {{ probingId === row.id ? '探测中…' : '立即探测' }}
           </t-link>
+          <t-link theme="primary" @click="openOverview(row)">详情</t-link>
           <t-link v-if="row.kind === 'remote'" theme="primary" @click="openAccess(row, 'install')">接入</t-link>
           <t-link theme="danger" @click="onDelete(row)">删除</t-link>
         </t-space>
@@ -155,6 +156,36 @@
     </t-dialog>
 
     <!-- 手动注册：选择远程节点后轮换令牌 -->
+
+    <t-dialog v-model:visible="overviewVisible" :header="`节点详情 · ${overviewNode?.name || ''}`" :footer="false"
+      width="920px" :close-on-overlay-click="false">
+      <t-loading :loading="overviewLoading" size="small">
+        <div class="node-panel-actions"><span class="detail-muted">仓库分发（{{ overview?.repositories?.length || 0 }}）</span></div>
+        <t-empty v-if="!overview?.repositories?.length" title="该节点还没有仓库分发记录" />
+        <t-table v-else row-key="repository_id" size="small" :data="overview.repositories" :columns="overviewRepoColumns" max-height="220">
+          <template #updated_at="{ row }">{{ formatTime(row.updated_at) }}</template>
+          <template #revision_id="{ row }">{{ row.revision_id || '-' }}</template>
+        </t-table>
+
+        <div class="node-panel-actions"><span class="detail-muted">空间检查（{{ overview?.preflights?.length || 0 }}）</span></div>
+        <t-empty v-if="!overview?.preflights?.length" title="还没有空间检查记录（在仓库运维页对该节点执行预检）" />
+        <t-table v-else row-key="id" size="small" :data="overview.preflights" :columns="overviewPreflightColumns" max-height="200">
+          <template #status="{ row }">
+            <t-tag :theme="row.status === 'success' ? 'success' : 'danger'" light>
+              {{ row.status === 'success' ? '通过' : '失败' }}
+            </t-tag>
+          </template>
+          <template #created_at="{ row }">{{ formatTime(row.created_at) }}</template>
+        </t-table>
+
+        <div class="node-panel-actions"><span class="detail-muted">最近任务（{{ overview?.tasks?.length || 0 }}）</span></div>
+        <t-empty v-if="!overview?.tasks?.length" title="该节点还没有远程任务" />
+        <t-table v-else row-key="id" size="small" :data="overview.tasks" :columns="overviewTaskColumns" max-height="220">
+          <template #progress="{ row }">{{ row.progress }}%</template>
+          <template #created_at="{ row }">{{ formatTime(row.created_at) }}</template>
+        </t-table>
+      </t-loading>
+    </t-dialog>
     <t-dialog v-model:visible="registerVisible" header="手动注册仓库节点" :footer="false" width="520px" :close-on-overlay-click="false">
       <t-alert theme="warning">注册会轮换该节点的接入令牌，旧令牌立即失效。</t-alert>
       <t-form label-align="top" style="margin-top: 12px">
@@ -250,6 +281,7 @@ import {
   storageNodeApi,
   type StorageNode,
   type StorageNodeAccess,
+  type StorageNodeOverview,
 } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { formatTime } from '@/manage/format';
@@ -664,6 +696,49 @@ onMounted(async () => {
   await bindScope();
   reload();
 });
+
+// 节点详情：仓库分发 / 空间检查 / 最近任务（对齐原版 nodes.vue 展开一个节点时的三张子表）。
+const overviewVisible = ref(false);
+const overviewLoading = ref(false);
+const overviewNode = ref<StorageNode | null>(null);
+const overview = ref<StorageNodeOverview | null>(null);
+
+const overviewRepoColumns = [
+  { colKey: 'name', title: '仓库', width: 200, ellipsis: true },
+  { colKey: 'package_format', title: '格式', width: 80 },
+  { colKey: 'arch', title: '架构', width: 100 },
+  { colKey: 'status', title: '分发状态', width: 110 },
+  { colKey: 'revision_id', title: '发布版本', width: 110 },
+  { colKey: 'updated_at', title: '更新时间', width: 170 },
+];
+const overviewPreflightColumns = [
+  { colKey: 'repository_name', title: '仓库', width: 200, ellipsis: true },
+  { colKey: 'status', title: '结果', width: 90 },
+  { colKey: 'detail', title: '检查说明', ellipsis: true },
+  { colKey: 'created_at', title: '检测时间', width: 170 },
+];
+const overviewTaskColumns = [
+  { colKey: 'repository_name', title: '仓库', width: 180, ellipsis: true },
+  { colKey: 'type', title: '类型', width: 170, ellipsis: true },
+  { colKey: 'status', title: '状态', width: 100 },
+  { colKey: 'progress', title: '进度', width: 80 },
+  { colKey: 'message', title: '结果摘要', ellipsis: true },
+  { colKey: 'created_at', title: '创建时间', width: 170 },
+];
+
+async function openOverview(row: StorageNode) {
+  overviewNode.value = row;
+  overview.value = null;
+  overviewVisible.value = true;
+  overviewLoading.value = true;
+  try {
+    overview.value = await storageNodeApi.overview(projectId.value, row.id);
+  } catch (error) {
+    MessagePlugin.error((error as Error)?.message || '加载节点详情失败');
+  } finally {
+    overviewLoading.value = false;
+  }
+}
 </script>
 
 <style lang="less" scoped>

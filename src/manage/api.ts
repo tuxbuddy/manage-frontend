@@ -1053,8 +1053,44 @@ export interface StorageNodeAccess {
   upgrade_command: string;
 }
 
+// 仓库节点页展开一个节点：仓库分发 / 空间检查 / 最近任务（对齐原版 nodes.vue 的三张子表）。
+export interface StorageNodeOverview {
+  node_id: number;
+  repositories: Array<{
+    repository_id: number;
+    name: string;
+    package_format: string;
+    arch: string;
+    status: string;
+    revision_id: number;
+    updated_at: number;
+  }>;
+  preflights: Array<{
+    id: number;
+    repository_id: number;
+    repository_name: string;
+    status: string;
+    detail: string;
+    created_at: number;
+  }>;
+  tasks: Array<{
+    id: number;
+    repository_id: number;
+    repository_name: string;
+    type: string;
+    status: string;
+    progress: number;
+    message: string;
+    created_at: number;
+    started_at?: number;
+    finished_at?: number;
+  }>;
+}
+
 export const storageNodeApi = {
   list: (projectId: number) => get<{ list: StorageNode[] }>(`/api/v1/projects/${projectId}/storage-nodes`),
+  overview: (projectId: number, nodeId: number) =>
+    get<StorageNodeOverview>(`/api/v1/projects/${projectId}/storage-nodes/${nodeId}/overview`),
   // 手动注册：轮换接入令牌并返回安装/升级指令。
   register: (nodeId: number, rotate = true) =>
     post<{ access: StorageNodeAccess; rotated: boolean }>(`/api/v1/storage-nodes/${nodeId}/register`, { rotate }),
