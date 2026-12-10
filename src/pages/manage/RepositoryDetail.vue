@@ -113,6 +113,7 @@
             </template>
             <template #size="{ row }">{{ formatBytes(row.size) }}</template>
             <template #origin="{ row }">{{ originLabel(row.origin) }}</template>
+            <template #created_at="{ row }">{{ row.created_at ? formatTime(row.created_at) : '-' }}</template>
           </t-table>
           <t-pagination
             v-model="packagePage"
@@ -528,6 +529,7 @@ const packageColumns = [
   { colKey: 'checksum', title: 'SHA-256', width: 110 },
   { colKey: 'summary', title: '摘要', ellipsis: true },
   { colKey: 'size', title: '大小', width: 110 },
+  { colKey: 'created_at', title: '入库时间', width: 170 },
 ];
 
 const quarantineColumns = [

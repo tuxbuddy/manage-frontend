@@ -286,6 +286,8 @@ export interface RepositoryPackage {
   summary: string;
   // 包来源：sync（同步自上游）/ upload（手动上传）。原版仓库详情的「来源」列。
   origin?: string;
+  // 入库时间（epoch 秒）；历史数据没有值，接口返回 0，界面显示 '-'。
+  created_at?: number;
 }
 
 export interface RepositoryTask {
