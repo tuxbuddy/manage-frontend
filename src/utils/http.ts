@@ -44,7 +44,7 @@ request.interceptors.request.use(
 
 /** isLoginResponse：识别登录响应，避免把登录锁定误当成资源权限不足。 */
 function isLoginResponse(response: any) {
-  return response.config.url?.split('?')[0] === '/trpc.ocmanager.footstone.User/IdentifyAccount';
+  return response.config.url?.split('?')[0] === '/trpc.manage.footstone.User/IdentifyAccount';
 }
 
 /** rejectLoginResponse：保留服务端登录原因和返回码，供登录页面展示。 */
@@ -127,7 +127,7 @@ export async function fetchApi({
   timeout = 60000,
 }) {
   const new_headers = headers;
-  const isMenu = url.indexOf('/trpc.ocmanager.footstone.Permission/ListMenus') > -1;
+  const isMenu = url.indexOf('/trpc.manage.footstone.Permission/ListMenus') > -1;
   const { showLoading, isBlob } = other;
   const module_id = params?.module_id || getModuleId();
 

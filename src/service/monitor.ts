@@ -1,6 +1,6 @@
 import { fetchApi } from '@/utils/http';
 
-const PREFIX = '/trpc.ocmanager.sysdiagnose.Project';
+const PREFIX = '/trpc.manage.sysdiagnose.Project';
 
 export default {
   // 获取公共命令

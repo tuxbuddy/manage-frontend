@@ -1,6 +1,6 @@
 import { fetchApi } from '@/utils/http';
 
-const PREFIX = '/trpc.ocmanager.footstone.User';
+const PREFIX = '/trpc.manage.footstone.User';
 
 export default {
   login(params) {
@@ -22,7 +22,7 @@ export default {
   ListBrowseLog(params) {
     // 获取操作记录
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Audit/ListBrowseLog',
+      url: '/trpc.manage.footstone.Audit/ListBrowseLog',
       method: 'post',
       params,
     });
@@ -30,7 +30,7 @@ export default {
   ModifyUserPassword(params) {
     // 修改用户密码
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.User/ModifyUserPassword',
+      url: '/trpc.manage.footstone.User/ModifyUserPassword',
       method: 'post',
       params,
     });

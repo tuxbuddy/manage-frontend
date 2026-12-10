@@ -85,7 +85,7 @@ function registerRepositoryCases1Part2() {
   const client = repositoryApi as Record<string, (params: Record<string, unknown>) => Promise<unknown>>;
   await Promise.all(cases.map(([clientMethod]) => client[clientMethod]({ repository_id: 'repo-1' })));
   expect(fetchApi.mock.calls.map(([request]) => request.url)).toEqual(
-  cases.map(([, rpcMethod]) => `/trpc.ocmanager.repository.RepositoryService/${rpcMethod}`),
+  cases.map(([, rpcMethod]) => `/trpc.manage.repository.RepositoryService/${rpcMethod}`),
   );
   fetchApi.mock.calls.forEach(([request]) => expect(request.method).toBe('post'));
   });
@@ -98,7 +98,7 @@ function registerRepositoryCases1Part3() {
   await repositoryApi.downloadRepositoryTaskLog({ task_id: 'task-1' });
   expect(fetchApi).toHaveBeenLastCalledWith(
   expect.objectContaining({
-  url: '/trpc.ocmanager.repository.RepositoryService/DownloadRepositoryTaskLog',
+  url: '/trpc.manage.repository.RepositoryService/DownloadRepositoryTaskLog',
   method: 'post',
   other: { showLoading: false, isBlob: true },
   timeout: 600000,

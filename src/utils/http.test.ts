@@ -81,7 +81,7 @@ describe('HTTP authentication and authorization errors', () => {
     [401001, '用户账号密码不匹配'],
   ])('keeps login rejection %s on the login form and preserves its reason', async (code, message) => {
     const response = errorResponse(code);
-    response.config = { url: '/trpc.ocmanager.footstone.User/IdentifyAccount' };
+    response.config = { url: '/trpc.manage.footstone.User/IdentifyAccount' };
     response.data.error_message = message;
 
     await expect(responseHandler()(response)).rejects.toMatchObject({ msg: message, return_code: code });

@@ -1,13 +1,13 @@
 import { fetchApi } from '@/utils/http';
 
-const PREFIX = '/trpc.ocmanager.footstone.Instance';
-const PREFIX_FOOT = '/trpc.ocmanager.footstone.Project';
-const CLUSTER_PREFIX = '/trpc.ocmanager.footstone.Cluster';
+const PREFIX = '/trpc.manage.footstone.Instance';
+const PREFIX_FOOT = '/trpc.manage.footstone.Project';
+const CLUSTER_PREFIX = '/trpc.manage.footstone.Cluster';
 export default {
   fetchMenusList(params) {
     // 获取当前用户可见的菜单树（menus: 项目菜单, global: 全局顶栏菜单）
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Permission/ListMenus',
+      url: '/trpc.manage.footstone.Permission/ListMenus',
       method: 'post',
       params,
       other: { showLoading: false, isBlob: false },
@@ -16,7 +16,7 @@ export default {
   queryProjectClustersInfo(params) {
     // 获取项目集群列表
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Footstone/ListProjectsAndClusters',
+      url: '/trpc.manage.footstone.Footstone/ListProjectsAndClusters',
       method: 'post',
       params,
     });
@@ -24,7 +24,7 @@ export default {
   queryProjectList(params) {
     // 获取项目列表
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Footstone/ListProjects',
+      url: '/trpc.manage.footstone.Footstone/ListProjects',
       method: 'post',
       params,
     });
@@ -32,7 +32,7 @@ export default {
   queryProjectDetail(params) {
     // 获取项目详情
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Project/DescribeProject',
+      url: '/trpc.manage.footstone.Project/DescribeProject',
       method: 'post',
       params,
     });
@@ -40,7 +40,7 @@ export default {
   createProjects(params) {
     // 创建项目
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Footstone/CreateProject',
+      url: '/trpc.manage.footstone.Footstone/CreateProject',
       method: 'post',
       params,
     });
@@ -48,7 +48,7 @@ export default {
   modifyProjects(params) {
     // 修改项目
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Project/ModifyProjectBasic',
+      url: '/trpc.manage.footstone.Project/ModifyProjectBasic',
       method: 'post',
       params,
     });
@@ -56,7 +56,7 @@ export default {
   deleteProject(params) {
     // 删除项目
     return fetchApi({
-      url: '/trpc.ocmanager.footstone.Footstone/DeleteProject',
+      url: '/trpc.manage.footstone.Footstone/DeleteProject',
       method: 'post',
       params,
     });

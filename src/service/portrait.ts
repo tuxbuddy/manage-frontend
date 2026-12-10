@@ -1,11 +1,11 @@
 import { fetchApi } from '@/utils/http';
 
 // msg-etl 指标数据服务
-const MSG_ETL_PREFIX = '/trpc.ocmanager.msg_etl.Metrics';
+const MSG_ETL_PREFIX = '/trpc.manage.msg_etl.Metrics';
 // footstone 指标元数据服务
-const METRICS_META_PREFIX = '/trpc.ocmanager.footstone.MetricsMeta';
+const METRICS_META_PREFIX = '/trpc.manage.footstone.MetricsMeta';
 // footstone 收藏夹服务
-const USER_PREFIX = '/trpc.ocmanager.footstone.UserFavorite';
+const USER_PREFIX = '/trpc.manage.footstone.UserFavorite';
 
 export default {
   // -------- 整机指标数据（msg-etl） --------

@@ -1,6 +1,6 @@
 import { fetchApi } from '@/utils/http';
 
-const PREFIX = '/trpc.ocmanager.repository.RepositoryService';
+const PREFIX = '/trpc.manage.repository.RepositoryService';
 
 /** call：封装本页面复用的数据转换或交互步骤。 */
 function call(method: string, params: Record<string, unknown> = {}) {
