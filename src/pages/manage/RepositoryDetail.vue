@@ -63,7 +63,7 @@
           </div>
         </div>
 
-        <t-collapse default-value="config" class="overview-collapse">
+        <t-collapse v-model="activePanels" class="overview-collapse">
           <t-collapse-panel value="config" header="低频配置">
             <t-descriptions :column="3" border>
               <t-descriptions-item label="系统/产品">{{ repo?.system_product || '-' }}</t-descriptions-item>
@@ -454,12 +454,27 @@ async function loadRepo() {
 
 async function reloadAll() {
   await loadRepo();
-  await Promise.all([reloadPackages(), loadTasks(), loadRevisions(), loadDistributions(), loadSchedule()]);
+  const jobs = [reloadPackages(), loadTasks(), loadRevisions(), loadDistributions()];
+  // 只有用户看过计划面板才刷新它，避免回到页面就产生 404。
+  if (scheduleLoaded.value) jobs.push(loadSchedule());
+  await Promise.all(jobs);
 }
 
 // ---------- 概览 ----------
 const schedule = reactive({ interval_sec_min: 30, enabled: false });
 const scheduleSaving = ref(false);
+/** 概览折叠面板：定时同步默认收起，展开才请求计划——否则每个仓库都会打一条
+ *  /sync-schedule 404（未配置计划时后端就是 404），浏览器网络面板长期有噪音。 */
+const activePanels = ref<Array<string | number>>(['config']);
+const scheduleLoaded = ref(false);
+
+watch(activePanels, (panels) => {
+  const open = Array.isArray(panels) ? panels.includes('schedule') : panels === 'schedule';
+  if (open && !scheduleLoaded.value) {
+    scheduleLoaded.value = true;
+    void loadSchedule();
+  }
+});
 
 async function loadSchedule() {
   try {
