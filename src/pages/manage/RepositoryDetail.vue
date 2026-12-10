@@ -428,8 +428,27 @@ function statusTheme(status: string) {
 }
 
 async function loadRepo() {
-  const data = await repositoryApi.list(Number(route.query.project_id || 0), { page: 1, page_size: 200 });
-  repo.value = (data.list || []).find((item) => item.id === repositoryId.value) || null;
+  // 直接打开或刷新详情页时 URL 上没有 project_id，原来按项目列表拉再 find 会拿到 null，
+  // 且请求异常会中断 reloadAll()，整页静默空白（名称/创建时间为空、软件包 0 条、无任何报错）。
+  // 优先按 id 单查，失败再回退到列表扫描；本函数不再向外抛错，避免拖垮后续加载。
+  try {
+    const data = await repositoryApi.get(repositoryId.value);
+    repo.value = data.repository || null;
+    return;
+  } catch {
+    // 落到下面的回退逻辑
+  }
+  const projectId = Number(route.query.project_id || 0);
+  if (!projectId) {
+    repo.value = null;
+    return;
+  }
+  try {
+    const data = await repositoryApi.list(projectId, { page: 1, page_size: 200 });
+    repo.value = (data.list || []).find((item) => item.id === repositoryId.value) || null;
+  } catch {
+    repo.value = null;
+  }
 }
 
 async function reloadAll() {

@@ -361,6 +361,8 @@ export const repositoryApi = {
     get<PageData<Repository>>(`/api/v1/projects/${projectId}/repositories`, params as Record<string, unknown>),
   create: (projectId: number, data: { name: string; package_format: string; arch: string; mirror_path: string; description?: string }) =>
     post<{ repository: Repository }>(`/api/v1/projects/${projectId}/repositories`, data),
+  // 按 id 单查：详情页直接打开/刷新时 URL 上没有 project_id，不能依赖列表接口。
+  get: (id: number) => get<{ repository: Repository }>(`/api/v1/repositories/${id}`),
   update: (id: number, data: { name?: string; description?: string; status?: string }) =>
     patch<{ repository: Repository }>(`/api/v1/repositories/${id}`, data),
   listSources: (id: number) => get<{ list: UpstreamSource[] }>(`/api/v1/repositories/${id}/sources`),
