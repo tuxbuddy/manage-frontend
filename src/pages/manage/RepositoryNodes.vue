@@ -361,8 +361,8 @@ const sourceForm = reactive({ name: '', url: '' });
 const sourceColumns = [
   { colKey: 'name', title: '名称', width: 200 },
   { colKey: 'url', title: '地址', ellipsis: true },
-  { colKey: 'enabled', title: '状态', width: 90 },
-  { colKey: 'created_at', title: '创建时间', width: 170 },
+  { colKey: 'enabled_display', title: '状态', width: 90 },
+  { colKey: 'created_display', title: '创建时间', width: 170 },
   { colKey: 'source_action', title: '操作', width: 90 },
 ];
 
@@ -374,7 +374,7 @@ const allowForm = reactive({ pattern: '', note: '' });
 const allowColumns = [
   { colKey: 'pattern', title: '匹配模式', width: 240 },
   { colKey: 'note', title: '备注', ellipsis: true },
-  { colKey: 'created_at', title: '创建时间', width: 170 },
+  { colKey: 'created_display', title: '创建时间', width: 170 },
   { colKey: 'allow_action', title: '操作', width: 90 },
 ];
 
@@ -397,7 +397,11 @@ async function loadInstallSources() {
   sourceLoading.value = true;
   try {
     const data = await repositoryProfileApi.installSources(sourceRepoId.value);
-    installSources.value = data.list || [];
+    installSources.value = (data.list || []).map((item) => ({
+      ...item,
+      enabled_display: item.enabled === false ? '停用' : '启用',
+      created_display: formatTime(item.created_at as string | number | undefined, 'm'),
+    }));
   } catch (error: any) {
     MessagePlugin.error(error?.message || '加载安装源失败');
   } finally {
@@ -410,7 +414,10 @@ async function loadAllowlists() {
   allowLoading.value = true;
   try {
     const data = await repositoryProfileApi.allowlists(projectId.value);
-    allowlists.value = data.list || [];
+    allowlists.value = (data.list || []).map((item) => ({
+      ...item,
+      created_display: formatTime(item.created_at as string | number | undefined, 'm'),
+    }));
   } catch (error: any) {
     MessagePlugin.error(error?.message || '加载白名单失败');
   } finally {
