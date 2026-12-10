@@ -121,9 +121,60 @@ const aiApi = {
     return call({ url: `${AI_V2_PREFIX}/chat/cancel`, method: 'post', params: data });
   },
 
-  /** 确认对话：后端 contract 为 confirm_id + approved，批准后由服务端执行挂起的工具调用 */
-  confirmChat(data: { confirm_id: string; approved: boolean }) {
+  /**
+   * 确认对话：同时送两套契约——
+   * approved（现行二元）与 selected_values/input_text/cancelled（原版多选/自由输入）。
+   * 后端以 selected_values/cancelled 为准，老控制台只发 approved 也能工作。
+   */
+  confirmChat(data: {
+    confirm_id: string;
+    approved?: boolean;
+    selected_values?: string[];
+    input_text?: string | null;
+    cancelled?: boolean;
+  }) {
     return call({ url: `${AI_V2_PREFIX}/confirm`, method: 'post', params: data });
+  },
+
+  /** 工具目录：内置 + MCP，供"工具"面板渲染开关与风险标记 */
+  getTools() {
+    return call({ url: `${AI_V2_PREFIX}/tools`, method: 'get' });
+  },
+
+  /** 会话重命名（标题 ≤64 字，空标题后端拒绝） */
+  renameSession(data: { session_id: string; title: string }) {
+    return call({ url: `${AI_V2_PREFIX}/sessions/rename`, method: 'post', params: data });
+  },
+
+  /** 用户偏好：启用的 MCP 工具 */
+  getPreferences() {
+    return call({ url: `${AI_V2_PREFIX}/preferences`, method: 'get' });
+  },
+
+  setPreferences(data: { enabled_mcp_tools: string[] }) {
+    return call({ url: `${AI_V2_PREFIX}/preferences`, method: 'post', params: data });
+  },
+
+  /** 附件上传：multipart 走原生 fetch（axios/JSON 封装不适用） */
+  async uploadAttachment(file: File): Promise<{ attachment: { id: string; name: string; size: number; kind: string; mime: string }; preview: string }> {
+    const token = manageSession.token();
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch(`${AI_V2_PREFIX}/attachments`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form,
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const envelope = body as { msg?: string; message?: string } | null;
+      throw new Error(envelope?.msg || envelope?.message || `上传失败（${response.status}）`);
+    }
+    return normalizeApiBody<{ attachment: { id: string; name: string; size: number; kind: string; mime: string }; preview: string }>(body);
+  },
+
+  deleteAttachment(attachmentId: string) {
+    return call({ url: `${AI_V2_PREFIX}/attachments`, method: 'delete', params: { attachment_id: attachmentId } });
   },
 };
 

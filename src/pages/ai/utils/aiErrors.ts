@@ -9,7 +9,7 @@ export class AiHttpError extends Error {
   }
 }
 
-const BACKEND_UNAVAILABLE_STATUSES = new Set([404, 405, 502, 503, 504]);
+const BACKEND_UNAVAILABLE_STATUSES = new Set([404, 502, 503]);
 
 /** 判断是否为「未配置 / 不可达」类错误（非业务层报错） */
 export function isAiBackendUnavailable(status?: number, error?: unknown): boolean {
@@ -33,19 +33,42 @@ export function isAiBackendUnavailable(status?: number, error?: unknown): boolea
 
 function buildBackendSetupMessage(status?: number): string {
   const statusHint = status != null ? `（HTTP ${status}）` : '';
-  return `AI 后端未接入或配置不正确${statusHint}。
-
-旧系统 仅集成前端，AI 推理需由部署方自行接入：
-• **生产环境**：在 \`nginx.conf.tpl\` 为 \`/api/v2/ai/\` 配置反向代理到 AI 服务
-• **本地开发**：在 \`.env.development\` 设置 \`VITE_AI_TARGET\`（默认 \`http://127.0.0.1:8000\`）`;
+  return [
+    `**AI 服务暂时不可用**${statusHint}`,
+    '- 请确认 ai-service 已启动，且网关把 `/api/v2/ai/` 转发到它（本地开发用 `VITE_AI_TARGET`）。',
+    '- 若服务在运行，请检查上游 LLM 配置（`LLM_BASE_URL` / `LLM_API_KEY`）。',
+  ].join('\n');
 }
 
-/** 将 fetch / SSE 错误转为面向用户的展示文案 */
+/**
+ * 把 fetch / SSE 错误转成"用户能据此行动"的文案。
+ * 原来所有异常都落成"发生错误: xxx"，401 和超时看起来一模一样。
+ */
 export function formatAiChatError(error: unknown, httpStatus?: number): string {
   const status = httpStatus ?? (error instanceof AiHttpError ? error.status : undefined);
+
+  // 按状态码给"能据此行动"的文案：401 重登、410 重新确认、413 换文件……
+  const statusMessages: Record<number, string> = {
+    401: '**登录已过期**：请重新登录后再试（本次输入已保留在输入框）。',
+    403: '**没有权限**：当前账号无权执行这次操作，请联系管理员。',
+    408: '**AI 服务响应超时**：可直接重试；长任务建议拆成几个小问题。',
+    410: '**确认已过期**（有效期 10 分钟）：请重新发起本次操作。',
+    413: '**附件过大**：单个文件上限 10MB，请压缩后重试。',
+    429: '**请求过于频繁**：请稍等片刻再试。',
+    504: '**AI 服务响应超时**：可直接重试；长任务建议拆成几个小问题。',
+  };
+  if (status != null && statusMessages[status]) {
+    return statusMessages[status];
+  }
+
   if (isAiBackendUnavailable(status, error)) {
     return buildBackendSetupMessage(status);
   }
+
+  if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+    return '已取消本次回答。';
+  }
+
   const msg = error instanceof Error ? error.message : String(error);
   return msg.startsWith('发生错误:') ? msg : `发生错误: ${msg}`;
 }

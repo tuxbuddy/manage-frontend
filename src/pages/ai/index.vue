@@ -5,14 +5,22 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { defineAsyncComponent, onMounted } from 'vue';
+
+import { useProjectScope } from '@/manage/projectScope';
+
+// AI 页与主机/仓库页共用同一部门作用域：缺省时回填 project_id，
+// 否则对话请求不带项目，工具会跨部门取数。
+const { bindScope } = useProjectScope();
+onMounted(() => {
+  void bindScope();
+});
 
 const ChatPage = defineAsyncComponent({
   /** loader：按需加载页面组件。 */
   loader: async () => {
     await import('@/pages/ai/style/index.css');
     await import('@/pages/ai/style/markdown.less');
-    await import('@/pages/ai/style/premium.css');
     return import('@/pages/ai/pages/AIChatWindow.vue');
   },
   onError: (err) => {
@@ -41,6 +49,10 @@ const ChatPage = defineAsyncComponent({
 .ai-route {
   --route-top-header-height: 56px;
   --route-side-padding: 12px;
+
+  /* 与控制台其余页面一致：白底 + 白色卡片，靠 1px 边框区分；
+     不再叠极光渐变/玻璃拟态（那是 2026-12 之前的一次视觉试验）。 */
+  background: transparent;
 
   height: calc(100vh - var(--route-top-header-height) - var(--route-side-padding));
   display: flex;

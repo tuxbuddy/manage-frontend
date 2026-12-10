@@ -225,7 +225,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -240,6 +240,7 @@ import {
 import { formatTime } from '@/manage/format';
 import { agentInstalledTag, agentStatusOf, deviceTypeLabel, TERMS } from '@/manage/terms';
 import { useProjectScope } from '@/manage/projectScope';
+import { publishPageSelection } from '@/manage/pageContext';
 import StatCard from '@/manage/components/StatCard.vue';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
@@ -247,6 +248,7 @@ import StatusText from '@/manage/components/StatusText.vue';
 
 const route = useRoute();
 const router = useRouter();
+
 const { projectId, bindScope } = useProjectScope();
 
 const clusters = ref<Cluster[]>([]);
@@ -263,6 +265,22 @@ const osFilter = ref('');
 const kernelFilter = ref('');
 const loading = ref(false);
 const selected = ref<number[]>([]);
+
+// 页面上下文：AI 对话据此知道"当前看的是主机列表/哪些筛选/选中了几台"。
+watchEffect(() => {
+  publishPageSelection(
+    {
+      kind: 'host-list',
+      project_id: projectId.value || undefined,
+      cluster_id: clusterFilter.value || undefined,
+      status: statusFilter.value || undefined,
+      keyword: keyword.value || undefined,
+      selected: selected.value.length,
+      total: total.value,
+    },
+    '/manage/instances',
+  );
+});
 
 const statusOptions = [
   { label: '设备在线', value: 'online' },

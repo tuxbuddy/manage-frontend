@@ -579,7 +579,7 @@
       :footer="false"
     >
       <div v-if="selectedTask" class="task-detail">
-        <t-alert v-if="selectedTask.status === RepositoryTaskStatus.CancelRequested" class="wide" theme="warning">
+        <t-alert v-if="normalizeTaskStatus(selectedTask.status) === RepositoryTaskStatus.CancelRequested" class="wide" theme="warning">
           取消请求已提交，Worker 会在当前步骤安全停止。页面每 5
           秒刷新一次；若执行租约过期，控制面会自动回收任务并释放仓库写锁。
         </t-alert>
@@ -1089,7 +1089,7 @@ async function loadQuarantine() {
 /** isTaskActive：封装本页面复用的数据转换或交互步骤。 */
 function isTaskActive(task: RepositoryTask) {
   return [RepositoryTaskStatus.Pending, RepositoryTaskStatus.Running, RepositoryTaskStatus.CancelRequested].includes(
-    task.status,
+    normalizeTaskStatus(task.status),
   );
 }
 
@@ -1276,7 +1276,9 @@ async function confirmBatchDeletePackages() {
 
 /** canCancelTask：封装本页面复用的数据转换或交互步骤。 */
 function canCancelTask(task: RepositoryTask) {
-  return [RepositoryTaskStatus.Pending, RepositoryTaskStatus.Running].includes(task.status);
+  return [RepositoryTaskStatus.Pending, RepositoryTaskStatus.Running].includes(
+    normalizeTaskStatus(task.status),
+  );
 }
 
 /** taskStorageNodeName：封装本页面复用的数据转换或交互步骤。 */
@@ -1289,7 +1291,7 @@ function taskStorageNodeName(task: RepositoryTask) {
 function canRetryTask(task: RepositoryTask) {
   return (
     ![RepositoryTaskType.NodeInstall, RepositoryTaskType.PackageInstall].includes(task.type) &&
-    [RepositoryTaskStatus.Failed, RepositoryTaskStatus.Canceled].includes(task.status)
+    [RepositoryTaskStatus.Failed, RepositoryTaskStatus.Canceled].includes(normalizeTaskStatus(task.status))
   );
 }
 
@@ -1407,9 +1409,29 @@ async function downloadTaskLog() {
   }
 }
 
-/** canAnalyzeTask：封装本页面复用的数据转换或交互步骤。 */
+/**
+ * 任务状态归一：列表接口返回数字枚举，任务详情接口返回字符串（failed/partial_success），
+ * 直接比较数字枚举会让「详情抽屉里的辅助分析/取消提示」永远不出现。
+ */
+function normalizeTaskStatus(value: unknown): number {
+  if (typeof value === 'number') return value;
+  const map: Record<string, number> = {
+    pending: RepositoryTaskStatus.Pending,
+    running: RepositoryTaskStatus.Running,
+    cancel_requested: RepositoryTaskStatus.CancelRequested,
+    canceled: RepositoryTaskStatus.Canceled,
+    cancelled: RepositoryTaskStatus.Canceled,
+    success: RepositoryTaskStatus.Success,
+    failed: RepositoryTaskStatus.Failed,
+    partial_success: RepositoryTaskStatus.PartialSuccess,
+  };
+  return map[String(value ?? '').toLowerCase()] ?? RepositoryTaskStatus.Unspecified;
+}
+
+/** canAnalyzeTask：失败/部分成功才允许发起 AI 辅助分析。 */
 function canAnalyzeTask(task: RepositoryTask) {
-  return [RepositoryTaskStatus.Failed, RepositoryTaskStatus.PartialSuccess].includes(task.status);
+  const status = normalizeTaskStatus(task.status);
+  return [RepositoryTaskStatus.Failed, RepositoryTaskStatus.PartialSuccess].includes(status);
 }
 
 /** diagnosisCategoryLabel：封装本页面复用的数据转换或交互步骤。 */

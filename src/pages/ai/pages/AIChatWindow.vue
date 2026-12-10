@@ -5,6 +5,18 @@
         <span class="ai-wordmark ai-wordmark--brand header-logo">AI</span>
         <span class="header-sep" />
         <span v-if="currentSummary" class="header-title-text">{{ currentSummary }}</span>
+        <!-- 部门作用域：AI 与主机/仓库页共用同一 project_id，切换即写回路由与记忆 -->
+        <t-select
+          v-if="projects.length > 0"
+          :model-value="projectId"
+          class="header-project-select"
+          size="small"
+          borderless
+          auto-width
+          @change="onProjectChange"
+        >
+          <t-option v-for="item in projects" :key="item.id" :value="item.id" :label="item.name" />
+        </t-select>
       </div>
     </div>
 
@@ -92,6 +104,7 @@ import {
 } from '@/pages/ai/utils/sseEventDetail';
 import { ChatAddIcon, TimeIcon } from 'tdesign-icons-vue-next';
 import PanelHeader from '@/pages/ai/components/PanelHeader.vue';
+import { summaryToTitle } from '@/pages/ai/utils/sessionTitle';
 import Chat from './Chat.vue';
 import History from './History.vue';
 import Progress from './Progress.vue';
@@ -99,9 +112,18 @@ import ChatToastHost from '@/pages/ai/components/ChatToastHost.vue';
 import aiApi, { normalizeApiBody } from '@/service/ai';
 import { repositoryApi } from '@/service';
 import { RepositoryTaskStatus } from '@/pages/repository/types';
+import { useProjectScope } from '@/manage/projectScope';
 
 const route = useRoute();
 const router = useRouter();
+
+// 与其余项目域页面共用作用域：进入 AI 页先把 project_id 回填进 query。
+const { projects, projectId, bindScope } = useProjectScope();
+
+function onProjectChange(value: number) {
+  localStorage.setItem('LAST_PROJECT_ID', String(value));
+  void router.replace({ path: route.path, query: { ...route.query, project_id: String(value) } });
+}
 const repositoryAnalysis = ref<any>(null);
 const repositoryActionLoading = ref(false);
 let repositoryActionPoller: number | undefined;
@@ -110,6 +132,24 @@ const canRetryRepositoryTask = computed(() => {
   const status = repositoryAnalysis.value?.context?.task_status;
   return status === 'FAILED' || status === 'PARTIAL_SUCCESS';
 });
+
+/** 从会话详情多种响应结构里取短标题（优先 session.title） */
+function extractSessionTitle(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const o = data as Record<string, unknown>;
+  if (typeof o.title === 'string' && o.title.trim()) return o.title.trim();
+  const session = o.session;
+  if (session && typeof session === 'object') {
+    const t = (session as Record<string, unknown>).title;
+    if (typeof t === 'string' && t.trim()) return t.trim();
+  }
+  const nested = o.data;
+  if (nested && typeof nested === 'object') {
+    const d = nested as Record<string, unknown>;
+    if (typeof d.title === 'string' && d.title.trim()) return d.title.trim();
+  }
+  return '';
+}
 
 /** 从会话详情多种响应结构里取 summary */
 function extractSessionSummary(data: unknown): string {
@@ -149,24 +189,25 @@ const onNewChat = () => {
   currentSummary.value = '';
 };
 
-const onSelectSession = async (id: string, summaryFromList?: string) => {
+const onSelectSession = async (id: string, titleFromList?: string, summaryFromList?: string) => {
   closeSidePanel();
   if (id.startsWith('pending-')) {
     currentSummary.value = '新会话';
     return;
   }
-  const listTitle = typeof summaryFromList === 'string' ? summaryFromList.trim() : '';
+  const listTitle = typeof titleFromList === 'string' ? titleFromList.trim() : '';
+  const listSummary = typeof summaryFromList === 'string' ? summaryFromList.trim() : '';
   sessionLoading.value = true;
   try {
     const raw = await aiApi.getSession(id);
     const data = normalizeApiBody<Record<string, unknown>>(raw);
     chatRef.value?.loadSession?.(id, data);
-    const fromApi = extractSessionSummary(data);
-    // 详情优先；无则使用历史列表中的 summary（很多接口列表有、详情无）
-    currentSummary.value = fromApi || listTitle || '';
+    // 头部只显示短标题：详情 title → 列表 title → 摘要首行，绝不整段摘要上屏。
+    const title = extractSessionTitle(data) || listTitle || summaryToTitle(extractSessionSummary(data) || listSummary);
+    currentSummary.value = title;
   } catch (e) {
     console.error(e);
-    currentSummary.value = listTitle || '';
+    currentSummary.value = listTitle || summaryToTitle(listSummary);
   } finally {
     sessionLoading.value = false;
   }
@@ -193,17 +234,33 @@ function parseSummaryFromResponse(json: unknown): string {
   return '';
 }
 
+function parseTitleFromResponse(json: unknown): string {
+  if (!json || typeof json !== 'object') return '';
+  const j = json as Record<string, unknown>;
+  if (j.code === 0 && j.data && typeof j.data === 'object') {
+    const d = j.data as Record<string, unknown>;
+    if (typeof d.title === 'string' && d.title.trim()) return d.title.trim();
+  }
+  if (typeof j.title === 'string' && j.title.trim()) return j.title.trim();
+  return '';
+}
+
 async function onSessionFinished(payload: { sessionId: string }) {
   const sid = payload.sessionId;
   if (!sid || sid.startsWith('pending-')) return;
   try {
     const json = await aiApi.getSessionSummary(sid);
+    const title = parseTitleFromResponse(json);
+    if (title) {
+      historyRef.value?.updateSessionTitle?.(sid, title);
+      if (historyRef.value?.getCurrentSessionId?.() === sid) {
+        currentSummary.value = title;
+      }
+    }
+    // 摘要只用于后续上下文压缩，不进侧栏/头部展示。
     const summary = parseSummaryFromResponse(json);
     if (!summary) return;
     historyRef.value?.updateSessionSummary?.(sid, summary);
-    if (historyRef.value?.getCurrentSessionId?.() === sid) {
-      currentSummary.value = summary;
-    }
   } catch (e) {
     console.warn('fetch session summary failed', e);
   }
@@ -289,7 +346,10 @@ function trackRepositoryAction(taskId: string) {
   }, 5000);
 }
 
-onMounted(loadRepositoryAnalysis);
+onMounted(() => {
+  void bindScope();
+  void loadRepositoryAnalysis();
+});
 onBeforeUnmount(() => {
   if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
 });
@@ -338,6 +398,26 @@ provide(SSE_EVENT_DETAIL_OPENER_KEY, openProgressWithDetail);
 
 <style lang="less" scoped>
 @import '../style/common.less';
+
+/* 部门切换：与主机/仓库页共用 project_id，切换后对话请求即带新部门。
+   t-select 默认 width:100%，在 flex 行里会把头部撑出横向滚动（1280 下实测溢出 32px），
+   这里按内容宽度收窄并给上限，长部门名走省略。 */
+.header-project-select {
+  margin-left: 8px;
+  flex-shrink: 0;
+  width: auto;
+  max-width: 200px;
+
+  :deep(.t-select__wrap),
+  :deep(.t-select-input) {
+    width: auto !important;
+    max-width: 200px;
+  }
+
+  :deep(.t-input__inner) {
+    text-overflow: ellipsis;
+  }
+}
 
 /**
  * 聊天窗卡片化：白底 + 细边 + 圆角 + 轻阴影，跟主框架灰底背景区隔；

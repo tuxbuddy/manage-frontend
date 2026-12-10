@@ -194,6 +194,7 @@ const emit = defineEmits<{
       contentIndex: number;
       selectedValues: string[];
       displayText: string;
+      inputText?: string;
     },
   ];
 }>();

@@ -1,6 +1,13 @@
 /*
  * AI 聊天窗作用域变量。
  */
+/* 原版正文/工具参数继承的是 90% 黑；chat 组件默认给 secondary(60%)，
+   不覆盖会导致消息、工具卡正文比原版淡一档。 */
+.ai-chat-root .chat-panel-body,
+.ai-chat-root .t-chat {
+  color: var(--td-text-color-primary);
+}
+
 .ai-chat-root {
   --chat-dialog-mask-bg: rgba(0, 0, 0, 0.25);
   --td-chat-background-color: #fff;

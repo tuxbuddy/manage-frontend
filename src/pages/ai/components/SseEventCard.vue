@@ -53,16 +53,36 @@
             rightStatus.text
           }}</span>
         </template>
+        <t-button
+          v-if="type === 'tool_call' && rightStatus?.success === false"
+          variant="text"
+          size="small"
+          class="sse-event__retry"
+          @click.stop="emit('retry', messageIndex)"
+        >
+          重试本轮
+        </t-button>
+        <!-- 折叠箭头：只负责展开/收起 -->
         <ChevronRightIcon
-          v-if="expandable"
+          v-if="collapsible"
           class="sse-event__expand-arrow"
-          :class="{ 'is-expanded': content.expanded }"
+          :class="{ 'is-expanded': content.expanded === true }"
         />
-        <ChevronRightIcon
-          v-else-if="toolMergedDetailOpenable"
-          class="sse-event__expand-arrow"
-          aria-hidden="true"
-        />
+        <!-- 详情入口：工具卡折叠后卡头只做折叠，详情必须单独可点，
+             否则「打开右侧进展」再也点不到。
+             注意：事件挂原生 span，不挂 tdesign 图标组件（图标不透传原生监听）。 -->
+        <span
+          v-if="toolMergedDetailOpenable && collapsible && content.expanded === true"
+          class="sse-event__detail-entry"
+          role="button"
+          aria-label="查看详情"
+          tabindex="0"
+          @click.stop="onOpenDetail"
+          @keydown.enter.prevent.stop="onOpenDetail"
+        >
+          <ChevronRightIcon class="sse-event__expand-arrow sse-event__detail-arrow" />
+        </span>
+
       </div>
 
       <!-- 下方具体内容：按类型渲染 -->
@@ -70,13 +90,9 @@
         v-if="hasBody"
         :class="[
           'sse-event__body-content',
-          expandable && !content.expanded
-            ? 'sse-event__body-content--hidden'
-            : '',
+          bodyHidden ? 'sse-event__body-content--hidden' : '',
         ]"
-        :style="
-          expandable && !content.expanded ? { display: 'none' } : undefined
-        "
+        :style="bodyHidden ? { display: 'none' } : undefined"
       >
         <!-- retrieval -->
         <template v-if="type === 'retrieval'">
@@ -255,6 +271,10 @@
           <p v-if="content.data?.message" class="sse-event__msg">
             {{ content.data.message }}
           </p>
+          <!-- 影响范围：批准前必须看到这次操作落到哪台机器/哪个项目 -->
+          <p v-if="content.data?.scope" class="sse-event__msg sse-event__msg--muted">
+            影响范围：{{ content.data.scope }}
+          </p>
           <p
             v-if="
               content.data?.confirm_submitted && content.data?.selected_display
@@ -275,7 +295,37 @@
           >
             确认已过期，请重新发起
           </p>
-          <div class="sse-event__options">
+          <!-- 可选补充说明：随确认一并交给模型，避免"只能选是/否"说不出原因 -->
+          <t-input
+            v-if="!userConfirmLocked"
+            v-model="confirmNote"
+            size="small"
+            class="sse-event__confirm-note"
+            placeholder="补充说明（可选），会一并告诉 AI"
+          />
+          <!-- 多选确认：后端显式声明 multi_select 时才出现 -->
+          <div v-if="content.data?.multi_select" class="sse-event__options">
+            <t-checkbox
+              v-for="(opt, oi) in content.data?.options || []"
+              :key="oi"
+              :checked="
+                confirmMultiSelected.includes(getUserConfirmOptionValue(opt))
+              "
+              :disabled="userConfirmLocked"
+              @change="() => toggleConfirmMulti(getUserConfirmOptionValue(opt))"
+            >
+              {{ opt?.label || opt?.value || opt }}
+            </t-checkbox>
+            <t-button
+              size="small"
+              theme="primary"
+              :disabled="userConfirmLocked || confirmMultiSelected.length === 0"
+              @click="submitConfirmMulti"
+            >
+              提交选择
+            </t-button>
+          </div>
+          <div v-else class="sse-event__options">
             <template
               v-for="(opt, oi) in content.data?.options || []"
               :key="oi"
@@ -358,9 +408,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
+import { normalizeToolOutcome, toolErrorText } from '@/pages/ai/utils/toolResult';
 import {
   Chart3DIcon,
   CheckCircleFilledIcon,
@@ -390,10 +441,38 @@ const emit = defineEmits<{
       contentIndex: number;
       selectedValues: string[];
       displayText: string;
+      inputText?: string;
     },
   ): void;
   (e: 'retry', messageIndex: number): void;
 }>();
+
+/** 多选确认（后端 multi_select=true 时启用）与可选补充说明。 */
+const confirmMultiSelected = ref<string[]>([]);
+const confirmNote = ref('');
+
+function toggleConfirmMulti(value: string) {
+  const next = new Set(confirmMultiSelected.value);
+  if (next.has(value)) next.delete(value);
+  else next.add(value);
+  confirmMultiSelected.value = [...next];
+}
+
+function submitConfirmMulti() {
+  if (props.type !== 'user_confirm' || userConfirmLocked.value) return;
+  if (confirmMultiSelected.value.length === 0) return;
+  const options = Array.isArray(props.content.data?.options) ? props.content.data.options : [];
+  const labels = options
+    .filter((opt: unknown) => confirmMultiSelected.value.includes(getUserConfirmOptionValue(opt)))
+    .map((opt: any) => String(opt?.label ?? opt?.value ?? opt));
+  emit('user-confirm-select', {
+    messageIndex: props.messageIndex,
+    contentIndex: props.contentIndex,
+    selectedValues: [...confirmMultiSelected.value],
+    displayText: labels.join('、'),
+    inputText: confirmNote.value.trim() || undefined,
+  });
+}
 
 const userConfirmLocked = computed(
   () =>
@@ -433,6 +512,7 @@ function onUserConfirmOptionClick(opt: unknown) {
     contentIndex: props.contentIndex,
     selectedValues,
     displayText,
+    inputText: confirmNote.value.trim() || undefined,
   });
 }
 
@@ -464,6 +544,18 @@ const expandable = computed(
 );
 
 /**
+ * 工具卡默认折叠：流式里一次问答常带 3-5 个工具，全展开会把答案挤出视野。
+ * 折叠后只留"工具名 + 成败"，点开再看参数/返回。
+ */
+const collapsible = computed(
+  () =>
+    expandable.value ||
+    props.type === 'tool_call' ||
+    props.type === 'tool_result',
+);
+const bodyHidden = computed(() => collapsible.value && props.content?.expanded !== true);
+
+/**
  * tool_result：独立块时点开详情（无 inject 时退回卡片内预览）。
  */
 const toolResultDetailOpenable = computed(() => {
@@ -471,7 +563,7 @@ const toolResultDetailOpenable = computed(() => {
   if (!openEventDetail) return false;
   const d = props.content?.data || {};
   if (d.result != null) return true;
-  if (d.error != null && String(d.error).trim() !== '') return true;
+  if (toolErrorText(d) !== '') return true;
   if (d.success === false) return true;
   return false;
 });
@@ -493,7 +585,7 @@ const toolMergedDetailOpenable = computed(
 
 const headInteractive = computed(
   () =>
-    expandable.value ||
+    collapsible.value ||
     toolResultDetailOpenable.value ||
     toolCallDetailOpenable.value,
 );
@@ -501,7 +593,10 @@ const headInteractive = computed(
 const title = computed(() => {
   const t = props.type;
   const d = props.content?.data || {};
-  if (t === 'retrieval') return '网络搜索 / 网页搜索结果';
+  // 本地知识库与网页检索共用 retrieval 事件，标题按 source 区分。
+  if (t === 'retrieval') {
+    return d.source === 'kb' ? '知识库检索' : '网络搜索 / 网页搜索结果';
+  }
   if (t === 'tool_call') return `工具调用 / ${d.name || 'execute_cmd'}`;
   if (t === 'tool_result') {
     const n = d.name;
@@ -538,55 +633,27 @@ const typeIconClass = computed(() => {
 const rightStatus = computed(() => {
   const t = props.type;
   const d = props.content?.data || {};
+  // 工具成败统一走 utils/toolResult：error 可能是布尔（旧）或字符串（新），
+  // 这里绝不能把布尔直接 String() 上屏——那就是"每张卡都显示 false"。
   if (t === 'tool_call') {
-    if (d.result != null && typeof d.result === 'object') {
-      const mr = d.result as Record<string, unknown>;
-      const hasErr =
-        mr.error != null &&
-        (typeof mr.error !== 'string' || String(mr.error).trim() !== '');
-      if (mr.success === false) {
-        return {
-          type: 'badge',
-          success: false,
-          text: hasErr ? String(mr.error) : '调用失败',
-        };
-      }
-      if (mr.success === true) {
-        return { type: 'badge', success: true, text: '调用成功' };
-      }
-      if (hasErr) {
-        return {
-          type: 'badge',
-          success: false,
-          text: String(mr.error),
-        };
-      }
-      return { type: 'badge', success: true, text: '调用成功' };
+    const merged = d.result;
+    if (merged == null || typeof merged !== 'object') {
+      return { type: 'text', text: '执行中' };
     }
-    return { type: 'text', text: '执行中' };
+    const outcome = normalizeToolOutcome(merged as Record<string, unknown>);
+    return {
+      type: 'badge',
+      success: outcome.success,
+      text: outcome.success ? '调用成功' : outcome.error || '调用失败',
+    };
   }
   if (t === 'tool_result') {
-    const hasErr =
-      d.error != null &&
-      (typeof d.error !== 'string' || String(d.error).trim() !== '');
-    if (d.success === false) {
-      return {
-        type: 'badge',
-        success: false,
-        text: hasErr ? String(d.error) : '调用失败',
-      };
-    }
-    if (d.success === true) {
-      return { type: 'badge', success: true, text: '调用成功' };
-    }
-    if (hasErr) {
-      return {
-        type: 'badge',
-        success: false,
-        text: String(d.error),
-      };
-    }
-    return { type: 'badge', success: true, text: '调用成功' };
+    const outcome = normalizeToolOutcome(d);
+    return {
+      type: 'badge',
+      success: outcome.success,
+      text: outcome.success ? '调用成功' : outcome.error || '调用失败',
+    };
   }
   return null;
 });
@@ -637,9 +704,21 @@ function openToolCallMergedDetailPanel() {
   });
 }
 
+/** 详情入口（工具卡折叠后卡头只折叠，详情走这个独立入口）。 */
+function onOpenDetail() {
+  if (toolResultDetailOpenable.value) {
+    openToolResultDetailPanel();
+    return;
+  }
+  if (toolCallDetailOpenable.value) {
+    openToolCallMergedDetailPanel();
+  }
+}
+
 function onHeadClick() {
   if (!headInteractive.value) return;
-  if (expandable.value) {
+  // 工具卡优先展开/收起；已展开后再点才打开右侧详情。
+  if (collapsible.value) {
     onToggleExpand();
     return;
   }
@@ -659,6 +738,30 @@ function onHeadKeyActivate() {
 </script>
 
 <style lang="less" scoped>
+.sse-event__detail-entry {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sse-event__detail-arrow {
+  color: var(--td-brand-color);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--td-brand-color-light);
+    border-radius: 4px;
+  }
+}
+
+.sse-event__confirm-note {
+  margin: 8px 0;
+  max-width: 420px;
+}
+
 .sse-event__body-content--hidden {
   display: none !important;
 }

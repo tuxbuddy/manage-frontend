@@ -124,11 +124,125 @@
                 </template>
                 <t-option v-for="m in modelOptions" :key="m.value" :value="m.value" :label="m.label">
                   <div class="agent-option">
-                    <span class="agent-option__label">{{ m.label }}</span>
+                    <span class="agent-option__label">
+                      {{ m.label }}
+                      <span v-if="m.deep_think" class="agent-option__badge">深度思考</span>
+                    </span>
                     <p class="agent-option__desc">{{ m.description }}</p>
                   </div>
                 </t-option>
               </t-select>
+
+              <!-- 深度思考：模型不支持时禁用，不做"看起来能点"的假开关 -->
+              <t-tooltip :content="deepThinkSupported ? '深度思考（更慢更细）' : '当前模型不支持深度思考'">
+                <t-button
+                  variant="text"
+                  size="small"
+                  class="chat-sender-chip"
+                  :class="{ 'is-on': isChecked && deepThinkSupported }"
+                  :disabled="!deepThinkSupported"
+                  @click="isChecked = !isChecked"
+                >
+                  <template #icon><LightbulbIcon /></template>
+                  深度思考
+                </t-button>
+              </t-tooltip>
+
+              <!-- 知识库检索 -->
+              <t-tooltip content="检索本地知识库，回答标注来源">
+                <t-button
+                  variant="text"
+                  size="small"
+                  class="chat-sender-chip"
+                  :class="{ 'is-on': retrievalEnabled }"
+                  @click="retrievalEnabled = !retrievalEnabled"
+                >
+                  <template #icon><SearchIcon /></template>
+                  知识库
+                </t-button>
+              </t-tooltip>
+
+              <!-- 工具面板：只列 MCP，内置工具常开 -->
+              <t-popup
+                placement="top-left"
+                trigger="click"
+                @visible-change="(visible: boolean) => visible && loadToolCatalog()"
+              >
+                <t-button
+                  variant="text"
+                  size="small"
+                  class="chat-sender-chip"
+                  :class="{ 'is-on': enabledMcpTools.length > 0 }"
+                >
+                  <template #icon><ToolsIcon /></template>
+                  工具
+                </t-button>
+                <template #content>
+                  <div class="chat-tools-panel">
+                    <div class="chat-tools-panel__title">MCP 工具</div>
+                    <t-loading v-if="toolsLoading" size="small" />
+                    <template v-else-if="!toolsAvailable">
+                      <div class="chat-tools-panel__empty">
+                        工具目录不可用：当前 ai-service 版本未提供 /tools 接口
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div
+                        v-for="tool in toolCatalog.filter((t) => t.kind === 'mcp')"
+                        :key="tool.name"
+                        class="chat-tools-panel__row"
+                      >
+                        <t-checkbox
+                          :checked="enabledMcpTools.includes(tool.name)"
+                          @change="() => toggleMcpTool(tool.name)"
+                        >
+                          {{ tool.name }}
+                        </t-checkbox>
+                        <span class="chat-tools-panel__desc">{{ tool.description }}</span>
+                      </div>
+                      <div v-if="!toolCatalog.some((t) => t.kind === 'mcp')" class="chat-tools-panel__empty">
+                        没有已接入的 MCP 工具
+                      </div>
+                      <div class="chat-tools-panel__hint">
+                        内置工具 {{ toolCatalog.filter((t) => t.kind !== 'mcp').length }} 个始终可用
+                      </div>
+                    </template>
+                  </div>
+                </template>
+              </t-popup>
+
+              <!-- 附件 -->
+              <t-tooltip content="上传日志 / 配置文件，正文随本轮发送">
+                <t-button
+                  variant="text"
+                  size="small"
+                  class="chat-sender-chip"
+                  :loading="uploading"
+                  @click="pickAttachment"
+                >
+                  <template #icon><AttachIcon /></template>
+                  附件
+                </t-button>
+              </t-tooltip>
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                class="chat-file-input"
+                @change="onFilesPicked"
+              />
+              <t-tag
+                v-for="file in attachments"
+                :key="file.id"
+                size="small"
+                closable
+                variant="light"
+                class="chat-attachment-chip"
+                @close="removeAttachment(file.id)"
+              >
+                {{ file.name }}
+              </t-tag>
+              <span v-if="uploading" class="chat-attachment-uploading">上传中…</span>
             </div>
           </template>
         </t-chat-sender>
@@ -150,7 +264,16 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, inject } from 'vue';
-import { ChevronDownIcon, ChevronUpIcon, ChatIcon, ArrowDownIcon } from 'tdesign-icons-vue-next';
+import {
+  ArrowDownIcon,
+  AttachIcon,
+  ChatIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  LightbulbIcon,
+  SearchIcon,
+  ToolsIcon,
+} from 'tdesign-icons-vue-next';
 
 import { ChatToast } from '@/pages/ai/utils/ChatToast';
 import ChatAssistantChunkSegments from '@/pages/ai/components/ChatAssistantChunkSegments.vue';
@@ -158,12 +281,18 @@ import TChatList from '@/pages/ai/components/AiChatList.vue';
 import TChatSender from '@/pages/ai/components/AiChatSender.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
+import { applyToolResult, normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
+import { chatPageContext } from '@/manage/pageContext';
 import '@/pages/ai/style/highlight.css';
 import { useRoute } from 'vue-router';
 import aiApi, { AI_CHAT_STREAM_URL, buildAiAuthHeaders } from '@/service/ai';
 import { AiHttpError, formatAiChatError } from '@/pages/ai/utils/aiErrors';
 // setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
+// 单测/非路由上下文下 useRoute() 可能返回 undefined，取值统一走这个 helper。
 const route = useRoute();
+function currentProjectIdFromQuery(): number {
+  return Number(route?.query?.project_id || 0);
+}
 const emit = defineEmits<{
   'session-placeholder': [{ clientKey: string }];
   'session-bound': [{ clientKey: string; sessionId: string }];
@@ -288,6 +417,28 @@ function forceScrollListToBottomNative() {
   el.scrollTop = 9e9;
 }
 
+/**
+ * 流式跟随：只在用户"贴着底部"时自动滚到底。
+ * 用户主动上滚后暂停跟随（否则边看历史边被拽回底部），
+ * 点击「回到底部」或发出新消息时恢复。
+ */
+const followBottom = ref(true);
+let autoFollowRaf = 0;
+
+function resumeFollowBottom() {
+  followBottom.value = true;
+}
+
+/** 每帧最多滚一次：SSE 一个 token 一行 data，逐行滚会打爆主线程。 */
+function scheduleAutoFollow() {
+  if (!followBottom.value || autoFollowRaf) return;
+  autoFollowRaf = requestAnimationFrame(() => {
+    autoFollowRaf = 0;
+    if (!followBottom.value) return;
+    forceScrollListToBottomNative();
+  });
+}
+
 function scheduleScrollVisibilityUpdate() {
   if (scrollVisibilityRaf) return;
   scrollVisibilityRaf = requestAnimationFrame(() => {
@@ -305,12 +456,34 @@ function syncScrollButtonAfterLayout() {
   });
 }
 
+/** 用户主动滚动的时间戳：只有它附近的"离开底部"才暂停跟随。 */
+let lastUserScrollIntentAt = 0;
+let scrollIntentBound: HTMLElement | null = null;
+
+function noteUserScrollIntent() {
+  lastUserScrollIntentAt = performance.now();
+}
+
+function bindScrollIntent(list: HTMLElement | null) {
+  if (!list || scrollIntentBound === list) return;
+  const opts = { passive: true } as AddEventListenerOptions;
+  list.addEventListener('wheel', noteUserScrollIntent, opts);
+  list.addEventListener('touchstart', noteUserScrollIntent, opts);
+  list.addEventListener('touchmove', noteUserScrollIntent, opts);
+  list.addEventListener('keydown', noteUserScrollIntent, opts);
+  scrollIntentBound = list;
+}
+
 function bindChatListResizeObserver() {
   chatListResizeObserver?.disconnect();
   const list = getChatListScrollEl();
   if (!list) return;
+  bindScrollIntent(list);
   chatListResizeObserver = new ResizeObserver(() => {
     scheduleScrollVisibilityUpdate();
+    // 进展面板开合、容器宽度变化都会改高度：跟随时要补一次贴底，
+    // 否则内容长高后停在旧位置（线上实测 gap 463）。
+    if (followBottom.value) scheduleAutoFollow();
   });
   chatListResizeObserver.observe(list);
   const inner = list.firstElementChild;
@@ -320,6 +493,122 @@ function bindChatListResizeObserver() {
 }
 
 const isChecked = ref(true);
+/** 安全读写 localStorage：SSR/单测环境没有 localStorage，不能让它炸 setup。 */
+function readLocalFlag(key: string, fallback = true): boolean {
+  try {
+    const value = localStorage.getItem(key);
+    return value == null ? fallback : value !== 'off';
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalFlag(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? 'on' : 'off');
+  } catch {
+    // 隐私模式/无 storage：开关只在本次会话生效。
+  }
+}
+
+/** 知识库检索开关（默认开）；关掉后请求不再带 enable_retrieval。 */
+const retrievalEnabled = ref(readLocalFlag('AI_RETRIEVAL'));
+watch(retrievalEnabled, (on) => {
+  writeLocalFlag('AI_RETRIEVAL', on);
+});
+
+/** 本轮附件（先上传拿 id，发送时只带 id，正文由服务端注入）。 */
+interface ChatAttachment {
+  id: string;
+  name: string;
+  size: number;
+  kind: string;
+}
+const attachments = ref<ChatAttachment[]>([]);
+const uploading = ref(false);
+const fileInputRef = ref<HTMLInputElement | null>(null);
+
+/** MCP 工具开关：用户改动过才随请求下发（undefined = 沿用会话存储值）。 */
+const mcpToolsTouched = ref(false);
+const enabledMcpTools = ref<string[]>([]);
+const toolCatalog = ref<
+  Array<{
+    name: string;
+    description: string;
+    kind: string;
+    server?: string;
+    read_only: boolean;
+    needs_confirm: boolean;
+  }>
+>([]);
+const toolsLoading = ref(false);
+/** 后端是否提供 /tools（老版本没有该接口，面板要说明原因而不是显示"0 个工具"）。 */
+const toolsAvailable = ref(true);
+
+function pickAttachment() {
+  fileInputRef.value?.click();
+}
+
+async function onFilesPicked(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files || []);
+  input.value = '';
+  for (const file of files) {
+    if (file.size > 10 * 1024 * 1024) {
+      ChatToast.error(`${file.name} 超过 10MB，已跳过`);
+      continue;
+    }
+    uploading.value = true;
+    try {
+      const result = await aiApi.uploadAttachment(file);
+      attachments.value = [
+        ...attachments.value,
+        {
+          id: result.attachment.id,
+          name: result.attachment.name,
+          size: result.attachment.size,
+          kind: result.attachment.kind,
+        },
+      ];
+    } catch (err) {
+      ChatToast.error(err instanceof Error ? err.message : '附件上传失败');
+    } finally {
+      uploading.value = false;
+    }
+  }
+}
+
+function removeAttachment(id: string) {
+  attachments.value = attachments.value.filter((item) => item.id !== id);
+  void aiApi.deleteAttachment(id).catch(() => undefined);
+}
+
+async function loadToolCatalog() {
+  if (toolsLoading.value || toolCatalog.value.length > 0) return;
+  toolsLoading.value = true;
+  try {
+    const [toolsRes, prefRes] = await Promise.all([aiApi.getTools(), aiApi.getPreferences()]);
+    const list = (toolsRes as { tools?: unknown })?.tools;
+    toolCatalog.value = Array.isArray(list) ? (list as typeof toolCatalog.value) : [];
+    toolsAvailable.value = true;
+    const enabled = (prefRes as { enabled_mcp_tools?: unknown })?.enabled_mcp_tools;
+    if (Array.isArray(enabled)) enabledMcpTools.value = enabled.map(String);
+  } catch {
+    // 老后端没有 /tools：面板说明"目录不可用"，不影响正常对话。
+    toolsAvailable.value = false;
+  } finally {
+    toolsLoading.value = false;
+  }
+}
+
+function toggleMcpTool(name: string) {
+  mcpToolsTouched.value = true;
+  const next = new Set(enabledMcpTools.value);
+  if (next.has(name)) next.delete(name);
+  else next.add(name);
+  enabledMcpTools.value = [...next];
+  void aiApi.setPreferences({ enabled_mcp_tools: enabledMcpTools.value }).catch(() => undefined);
+}
 
 interface ModelCategoryItem {
   id: string;
@@ -339,6 +628,18 @@ const modelOptions = ref<
   }>
 >([]);
 const selectedModel = ref('');
+
+/** 当前模型是否声明支持深度思考（模型能力以 /models 的 deep_think 为准）。 */
+const deepThinkSupported = computed(
+  () => modelOptions.value.find((m) => m.value === selectedModel.value)?.deep_think ?? false,
+);
+watch(
+  () => [selectedModel.value, deepThinkSupported.value] as const,
+  () => {
+    if (!deepThinkSupported.value) isChecked.value = false;
+  },
+  { immediate: true },
+);
 
 /** fetchModels：加载当前可用模型列表。 */
 async function fetchModels() {
@@ -452,8 +753,9 @@ function toggleSseExpanded(messageIndex: number, contentIndex: number) {
   const message = chatList.value[messageIndex];
   if (message?.content[contentIndex]) {
     const c = message.content[contentIndex];
-    if (c.type === 'retrieval' || c.type === 'plan') {
-      c.expanded = !c.expanded;
+    // 可折叠块统一走这里：检索、计划、工具调用/结果。
+    if (['retrieval', 'plan', 'tool_call', 'tool_result'].includes(c.type)) {
+      c.expanded = c.expanded !== true;
       chatList.value = [...chatList.value];
     }
   }
@@ -470,11 +772,23 @@ function toggleTurnExpanded(messageIndex: number, contentIndex: number) {
 }
 
 const handleChatScroll = function () {
+  const el = getChatListScrollEl();
+  if (el) {
+    const nearBottom = isListScrolledToBottom(el);
+    if (nearBottom) {
+      // 回到底部（含程序化滚动）自动恢复跟随。
+      followBottom.value = true;
+    } else if (performance.now() - lastUserScrollIntentAt < 1200) {
+      // 只有用户刚刚主动上滚才暂停；布局变化（面板开合/宽度变化）不算。
+      followBottom.value = false;
+    }
+  }
   scheduleScrollVisibilityUpdate();
 };
 
 /** 点击「回到底部」：原生滚到底 + 组件 API 双保险，再延迟两帧刷新显隐 */
 function onScrollToBottomClick() {
+  resumeFollowBottom();
   forceScrollListToBottomNative();
   chatRef.value?.scrollToBottom?.({ behavior: 'auto' });
   forceScrollListToBottomNative();
@@ -483,6 +797,8 @@ function onScrollToBottomClick() {
 
 /** 将聊天列表滚动到底部，并同步「回到最新」按钮的显示状态（仅未触底时显示） */
 function scrollChatListToBottom() {
+  // 主动跳底＝恢复跟随（发送、切换会话、重试都走这里）。
+  resumeFollowBottom();
   nextTick(() => {
     nextTick(() => {
       forceScrollListToBottomNative();
@@ -597,7 +913,7 @@ function convertAssistantPartsToContent(
       content.push({
         type: 'thinking',
         status: 'complete',
-        collapsed: false,
+        collapsed: true,
         data: { title: '思考过程', text: txt },
       });
       continue;
@@ -963,7 +1279,7 @@ const convertApiToTDesignFormat = (apiMessages: any[]) => {
       content.push({
         type: 'thinking',
         status: 'complete',
-        collapsed: false,
+        collapsed: true,
         data: {
           title: '思考过程',
           text: reasoning,
@@ -1467,7 +1783,7 @@ function sealOpenThinkingBlocks(lastItem: { content: any[] }, streamStartTime: n
       lastItem.content[i] = {
         ...c,
         status: 'complete',
-        collapsed: false,
+        collapsed: true,
         data: {
           ...c.data,
           title: c.data?.title && c.data.title !== '思考中...' ? c.data.title : `已完成思考(耗时${elapsed}秒)`,
@@ -1492,14 +1808,30 @@ const inputEnter = function (inputValue: string) {
     suggestionJustFilled.value = false;
     return;
   }
-  const text = inputValue?.trim();
+  const typed = inputValue?.trim();
+  const pending = attachments.value;
+  // 允许"只发附件"：空文本用占位指令，服务端把附件正文注入本轮输入。
+  const text = typed || (pending.length > 0 ? '请分析附件' : '');
   if (!text) return;
 
+  const userContent: Array<Record<string, unknown>> = [{ type: 'text', data: text }];
+  if (pending.length > 0) {
+    userContent.push({
+      type: 'attachment',
+      data: pending.map((item) => ({
+        fileType: item.kind === 'image' ? 'image' : 'file',
+        name: item.name,
+        size: item.size,
+        url: '',
+      })),
+    });
+  }
   chatList.value.push({
     role: 'user',
     variant: 'base',
-    content: [{ type: 'text', data: text }],
+    content: userContent,
   });
+  attachments.value = [];
   /** 不预置 thinking：严格按 SSE 顺序渲染（常见为 data → turn_start → thinking…），避免首屏多一块空思考 */
   chatList.value.push({
     role: 'assistant',
@@ -1512,6 +1844,9 @@ const inputEnter = function (inputValue: string) {
     pendingHistoryClientKey.value = clientKey;
     emit('session-placeholder', { clientKey });
   }
+  // 新消息发出后回到"跟随最新"状态，即使此前在翻历史。
+  resumeFollowBottom();
+  scrollChatListToBottom();
   handleData(text);
   query.value = '';
 };
@@ -1522,12 +1857,14 @@ async function handleUserConfirmSelect(payload: {
   contentIndex: number;
   selectedValues: string[];
   displayText: string;
+  inputText?: string;
 }) {
   if (isCurrentSessionStreaming.value) {
     ChatToast.warning('回答生成中，请稍候再选择');
     return;
   }
   const { messageIndex, contentIndex, selectedValues, displayText } = payload;
+  const note = (payload.inputText || '').trim();
   const item = chatList.value[messageIndex];
   if (!item || String(item.role || '').toLowerCase() !== 'assistant') return;
   const block = item.content[contentIndex];
@@ -1547,13 +1884,21 @@ async function handleUserConfirmSelect(payload: {
   block.data = {
     ...block.data,
     selected_values: [...selectedValues],
-    selected_display: displayText,
+    selected_display: note ? `${displayText}（${note}）` : displayText,
+    input_text: note,
   };
   chatList.value = [...chatList.value];
 
   try {
-    // 后端 confirm contract：confirm_id + approved（true 立即执行，false 只清理待确认）。
-    await aiApi.confirmChat({ confirm_id: String(confirmId), approved: !denied });
+    // 两套契约同时送：approved（现行）+ selected_values/input_text/cancelled（原版）。
+    // 后端以 selected_values/cancelled 为准，兼容只认 approved 的旧实现。
+    await aiApi.confirmChat({
+      confirm_id: String(confirmId),
+      approved: !denied,
+      selected_values: [...selectedValues],
+      input_text: note || null,
+      cancelled: denied,
+    });
   } catch (err: unknown) {
     block.data = { ...block.data, confirm_submitting: false };
     chatList.value = [...chatList.value];
@@ -1566,14 +1911,15 @@ async function handleUserConfirmSelect(payload: {
     ...block.data,
     confirm_submitting: false,
     confirm_submitted: true,
-    selected_display: displayText,
+    // 成功后不能再写回纯 displayText：会把上一步带补充说明的文案覆盖掉。
+    selected_display: note ? `${displayText}（${note}）` : displayText,
   };
   chatList.value = [...chatList.value];
 
   // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
   const userMsg = denied
-    ? '我拒绝了这次操作，请停止执行，也不要重试。'
-    : `我选择了 ${displayText}`;
+    ? `我拒绝了这次操作，请停止执行，也不要重试。${note ? `补充说明：${note}` : ''}`
+    : `我选择了 ${displayText}${note ? `，补充说明：${note}` : ''}`;
   await handleData(userMsg, {
     continueSameAssistant: true,
     assistantMessageIndex: messageIndex,
@@ -1595,6 +1941,17 @@ const handleData = async (
 ) => {
   const startTime = performance.now();
   const streamChatListRef = chatList.value;
+  /** 本轮是否已经自动打开过进展面板（只在第一个工具结果时开，避免每次调用都抢焦点）。 */
+  let progressAutoOpened = false;
+  /**
+   * 当前视图是否就是这个流：chatList.value 每次事件都会换新数组，
+   * 直接用引用比较会恒为 false（进展面板因此从未自动打开）。
+   */
+  const isViewingThisStream = () => {
+    if (chatList.value === streamChatListRef) return true;
+    if (streamSessionId && sessionId.value === streamSessionId) return true;
+    return false;
+  };
   let streamSessionId = typeof sessionId.value === 'string' && sessionId.value ? sessionId.value : null;
   if (streamSessionId) {
     sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
@@ -1657,9 +2014,23 @@ const handleData = async (
       requestParams.session_id = sessionId.value;
     }
     // 带上控制台当前项目：ai-service 的工具（如主机统计）默认按项目作用域查询。
-    const projectId = Number(route.query.project_id || 0);
+    const projectId = currentProjectIdFromQuery();
     if (projectId > 0) {
       requestParams.project_id = String(projectId);
+    }
+    // 页面上下文（哪个页面、选中了什么）：后端包成防注入数据区注入本轮输入。
+    const pageCtx = chatPageContext();
+    if (pageCtx) {
+      requestParams.page_name = pageCtx.pageName;
+      requestParams.page_data = pageCtx.pageData;
+    }
+    // 本地知识库检索：命中会回传 retrieval/citation，回答带来源。
+    requestParams.enable_retrieval = retrievalEnabled.value;
+    if (attachments.value.length > 0) {
+      requestParams.attachment_ids = attachments.value.map((item) => item.id);
+    }
+    if (mcpToolsTouched.value) {
+      requestParams.enabled_mcp_tools = enabledMcpTools.value;
     }
 
     const response = await fetch(AI_CHAT_STREAM_URL, {
@@ -1795,7 +2166,7 @@ const handleData = async (
                   lastItem.content.push({
                     type: 'thinking',
                     status: 'pending',
-                    collapsed: false,
+                    collapsed: true,
                     data: {
                       title: '思考中...',
                       text: thinkingChunk,
@@ -1843,16 +2214,9 @@ const handleData = async (
                 chatList.value = [...chatList.value];
               }
               if (currentEventType === 'tool_result') {
-                const toolCallBlock = [...lastItem.content]
-                  .reverse()
-                  .find((c) => c.type === 'tool_call' && c.data?.tool_call_id === jsonData.tool_call_id);
-                if (toolCallBlock?.data) {
-                  toolCallBlock.data.result = {
-                    success: jsonData.success,
-                    result: jsonData.result,
-                    error: jsonData.error,
-                  };
-                } else {
+                // 契约归一（tool_call_id||id / result||content / success||!error）
+                // 收在 utils/toolResult 里，避免渲染层再猜字段。
+                if (!applyToolResult(lastItem.content, jsonData)) {
                   lastItem.content.push({
                     type: 'tool_result',
                     data: { ...jsonData },
@@ -1860,11 +2224,13 @@ const handleData = async (
                 }
                 // 仅当前正在查看的会话允许打开右侧进展面板，
                 // 避免切到其他会话后，后台流式事件把进展面板弹出来。
-                if (openProgressDetail && chatList.value === streamChatListRef) {
+                if (openProgressDetail && !progressAutoOpened && isViewingThisStream()) {
+                  progressAutoOpened = true;
+                  const outcome = normalizeToolOutcome(jsonData);
                   const payload: Record<string, unknown> = {
-                    success: jsonData.success,
-                    error: jsonData.error,
-                    result: jsonData.result,
+                    success: outcome.success,
+                    error: outcome.error,
+                    result: outcome.result,
                   };
                   const tname = typeof jsonData.name === 'string' && jsonData.name.trim() ? jsonData.name : '工具结果';
                   openProgressDetail({
@@ -1981,6 +2347,8 @@ const handleData = async (
           } catch (e) {
             console.error('JSON解析错误:', e, '原始数据:', line);
           }
+          // 一个事件处理完再决定是否跟到底：文本/思考/工具卡都在长高。
+          scheduleAutoFollow();
         }
       }
     }
@@ -1996,7 +2364,7 @@ const handleData = async (
         lastItem.content[i] = {
           ...c,
           status: 'complete',
-          collapsed: false,
+          collapsed: true,
           data: {
             ...c.data,
             title: c.data?.title && c.data.title !== '思考中...' ? c.data.title : `已完成思考(耗时${thinkDuration}秒)`,
@@ -2056,6 +2424,8 @@ const handleData = async (
     if (!isUnmounted) {
       loading.value = false;
       removeStreamingSessionKey(streamTrackingKey);
+      // 收尾时思考块会折叠、表格会重排，再补一次贴底（用户上滚过则不动）。
+      if (followBottom.value) scrollChatListToBottom();
     }
   }
 };
@@ -2154,6 +2524,75 @@ const handleData = async (
 .chat-sender-select {
   width: fit-content;
   min-width: 0;
+}
+
+/* 输入区能力开关：默认弱化为灰色，开启时品牌色，避免一排"花按钮" */
+.chat-sender-chip {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+
+  &.is-on {
+    color: var(--td-brand-color);
+    background: var(--td-brand-color-light);
+    border-radius: 6px;
+  }
+
+  &:disabled {
+    color: var(--td-text-color-placeholder);
+  }
+}
+
+.chat-file-input {
+  display: none;
+}
+
+.chat-attachment-chip {
+  flex-shrink: 0;
+  max-width: 160px;
+}
+
+.chat-attachment-uploading {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.chat-tools-panel {
+  width: 320px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+}
+
+.chat-tools-panel__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  margin-bottom: 8px;
+}
+
+.chat-tools-panel__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--td-border-level-1-color);
+}
+
+.chat-tools-panel__desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--td-text-color-secondary);
+  padding-left: 24px;
+}
+
+.chat-tools-panel__empty,
+.chat-tools-panel__hint {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  padding-top: 8px;
 }
 .chat-sender-select :deep(.t-select__wrap),
 .chat-sender-select :deep(.t-input) {
@@ -2279,6 +2718,18 @@ const handleData = async (
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
+}
+
+.agent-select-dropdown .agent-option__badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--td-brand-color);
+  background: var(--td-brand-color-light);
+  border-radius: 9px;
 }
 .agent-select-dropdown .agent-option__desc {
   margin: 0 0 6px;

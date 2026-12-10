@@ -287,7 +287,21 @@
             <template #icon><t-icon name="download" /></template>
             下载日志
           </t-button>
+          <t-button v-if="canAnalyzeTask(currentTask)" variant="outline" :loading="aiLoading" @click="openAIAnalysis">
+            <template #icon><t-icon name="chat" /></template>
+            {{ aiAnalysis ? '查看分析' : 'AI 分析' }}
+          </t-button>
         </div>
+        <t-alert v-if="aiError" theme="error">{{ aiError }}</t-alert>
+        <RepositoryAiAnalysisPanel
+          v-if="taskDrawerVisible && aiAnalysis"
+          :key="aiAnalysis.id"
+          ref="aiPanelRef"
+          :analysis-id="String(aiAnalysis.id)"
+          :session-id="String(aiAnalysis.session_id)"
+          :instruction="aiInstruction"
+          hide-full-page
+        />
         <pre v-if="taskDetailLogs" class="repo-config-pre">{{ taskDetailLogs }}</pre>
       </template>
     </t-drawer>
@@ -320,7 +334,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -330,7 +344,9 @@ import {
   repositoryApi,
   repositoryContentApi,
   repositoryExtraApi,
+  repositoryAIApi,
   type Agent,
+  type RepositoryAIAnalysis,
   type Repository,
   type RepositoryDistribution,
   type RepositoryPackage,
@@ -340,6 +356,8 @@ import {
 } from '@/manage/api';
 import { formatBytes, formatTime, shortDigest } from '@/manage/format';
 import SearchBox from '@/manage/components/SearchBox.vue';
+import { publishPageSelection } from '@/manage/pageContext';
+import RepositoryAiAnalysisPanel from '@/pages/repository/components/RepositoryAIAnalysisPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -347,6 +365,19 @@ const repositoryId = computed(() => Number(route.params.id || 0));
 
 const repo = ref<Repository | null>(null);
 const activeTab = ref('overview');
+
+// 页面上下文：仓库详情把当前仓库交给 AI（"这个仓库怎么同步"不用再贴 ID）。
+watchEffect(() => {
+  publishPageSelection(
+    {
+      kind: 'repository',
+      repository_id: repositoryId.value || undefined,
+      name: repo.value?.name,
+      status: repo.value?.status,
+    },
+    `/manage/repositories/${repositoryId.value}`,
+  );
+});
 
 const STATUS_TEXT: Record<string, { text: string; theme: 'success' | 'warning' | 'danger' | 'default' }> = {
   READY: { text: '可用', theme: 'success' },
@@ -562,6 +593,51 @@ const currentTask = ref<RepositoryTask | null>(null);
 const taskDetailLogs = ref('');
 let taskTimer: ReturnType<typeof setInterval> | null = null;
 
+// 仓库 AI 辅助分析（REST：/repositories/:id/ai-analysis，会话由控制面创建）
+const aiAnalysis = ref<RepositoryAIAnalysis | null>(null);
+const aiInstruction = ref('');
+const aiLoading = ref(false);
+const aiError = ref('');
+const aiPanelRef = ref<InstanceType<typeof RepositoryAiAnalysisPanel> | null>(null);
+
+/** 只有失败/部分成功的任务值得做辅助分析。 */
+function canAnalyzeTask(task: RepositoryTask | null): boolean {
+  const status = String(task?.status || '').toLowerCase();
+  return status === 'failed' || status === 'partial_success';
+}
+
+function resetAIAnalysis() {
+  aiAnalysis.value = null;
+  aiInstruction.value = '';
+  aiError.value = '';
+}
+
+/** 创建分析会话并展开嵌入面板；会话 id 由控制面返回（v2 会沿用该 id）。 */
+async function openAIAnalysis() {
+  if (!repo.value || aiLoading.value) return;
+  // 已创建过分析：滚动到面板即可，重复创建要再等 20 多秒且会多一条分析记录。
+  if (aiAnalysis.value) {
+    await nextTick();
+    aiPanelRef.value?.focusAnalysis();
+    return;
+  }
+  aiLoading.value = true;
+  aiError.value = '';
+  try {
+    const response = await repositoryAIApi.analyze(repo.value.id);
+    const analysis = response?.analysis;
+    if (!analysis?.id || !analysis.session_id) throw new Error('分析会话返回不完整');
+    aiAnalysis.value = analysis;
+    aiInstruction.value = analysis.question || '请分析这个仓库的健康状况，并给出下一步排查命令。';
+    await nextTick();
+    aiPanelRef.value?.focusAnalysis();
+  } catch (error) {
+    aiError.value = error instanceof Error ? error.message : '创建 AI 分析失败';
+  } finally {
+    aiLoading.value = false;
+  }
+}
+
 const taskColumns = [
   { colKey: 'id', title: 'ID', width: 80 },
   { colKey: 'type', title: '类型', width: 120 },
@@ -601,6 +677,7 @@ function scheduleTaskPolling() {
 async function openTaskDetail(row: RepositoryTask) {
   currentTask.value = row;
   taskDetailLogs.value = '';
+  resetAIAnalysis();
   taskDrawerVisible.value = true;
   try {
     const data = await repositoryContentApi.taskLogs(repositoryId.value, row.id);

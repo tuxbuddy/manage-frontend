@@ -59,6 +59,10 @@
           :collapsed="collapsed"
           expand-mutually
         >
+          <t-menu-item value="/manage/dashboard" @click="go('/manage/dashboard')">
+            <template #icon><t-icon name="dashboard" /></template>
+            {{ TERMS.PROJECT }}总览
+          </t-menu-item>
           <t-submenu value="/manage/instance-group">
             <template #icon><t-icon name="desktop" /></template>
             <template #title>主机管理</template>
@@ -79,6 +83,14 @@
               运维任务
             </t-menu-item>
           </t-submenu>
+          <t-menu-item value="/manage/monitoring" @click="go('/manage/monitoring')">
+            <template #icon><t-icon name="chart" /></template>
+            整机监控
+          </t-menu-item>
+          <t-menu-item value="/manage/ai" @click="go('/manage/ai')">
+            <template #icon><t-icon name="chat" /></template>
+            AI 智能助手
+          </t-menu-item>
           <t-submenu value="/manage/repo-group">
             <template #icon><t-icon name="server" /></template>
             <template #title>软件仓库</template>
@@ -95,18 +107,6 @@
               上游源
             </t-menu-item>
           </t-submenu>
-          <t-menu-item value="/manage/dashboard" @click="go('/manage/dashboard')">
-            <template #icon><t-icon name="dashboard" /></template>
-            {{ TERMS.PROJECT }}总览
-          </t-menu-item>
-          <t-menu-item value="/manage/monitoring" @click="go('/manage/monitoring')">
-            <template #icon><t-icon name="chart" /></template>
-            整机监控
-          </t-menu-item>
-          <t-menu-item value="/manage/ai" @click="go('/manage/ai')">
-            <template #icon><t-icon name="chat" /></template>
-            AI 智能助手
-          </t-menu-item>
           <t-submenu value="/manage/setting-group">
             <template #icon><t-icon name="setting" /></template>
             <template #title>设置</template>
@@ -221,8 +221,11 @@ function toggleCollapsed() {
   collapsed.value = !collapsed.value;
 }
 
+// 跳转保留当前部门：AI/主机/仓库共用 project_id，丢掉 query 会落到"默认部门"。
 function go(path: string) {
-  router.push(path);
+  const raw = route.query.project_id;
+  const projectId = Array.isArray(raw) ? raw[0] : raw;
+  router.push(projectId ? { path, query: { project_id: projectId } } : path);
 }
 
 function gotoIndex() {

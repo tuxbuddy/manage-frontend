@@ -165,8 +165,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { publishPageSelection } from '@/manage/pageContext';
 import {
   favoriteApi,
   manageApi,
@@ -311,6 +312,20 @@ function toggleGroup(group: { name: string; items: Array<{ name: string }> }) {
 const currentAgentLabel = computed(() => {
   const agent = agents.value.find((item) => item.id === agentId.value);
   return agent ? `${agent.ip}` : '';
+});
+
+// 页面上下文：AI 对话知道"当前监控的是哪台机器"，不必再让用户报 IP。
+watchEffect(() => {
+  publishPageSelection(
+    {
+      kind: 'monitoring',
+      agent_id: agentId.value || undefined,
+      ip: currentAgentLabel.value || undefined,
+      metrics: metrics.value.slice(0, 12),
+      range: range.value,
+    },
+    '/manage/monitoring',
+  );
 });
 const rangeLabel = computed(() => rangeOptions.find((item) => item.value === range.value)?.label || range.value);
 

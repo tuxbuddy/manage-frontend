@@ -10,7 +10,9 @@
         <t-button size="small" variant="outline" :disabled="streaming" @click="retryAnalysis">
           {{ completed ? '重新分析' : '重试分析' }}
         </t-button>
-        <t-button size="small" variant="text" @click="openFullPage">完整页面</t-button>
+        <t-button v-if="!hideFullPage" size="small" variant="text" @click="openFullPage">
+          完整页面
+        </t-button>
       </t-space>
     </header>
 
@@ -40,6 +42,8 @@ const props = defineProps<{
   analysisId: string;
   sessionId: string;
   instruction: string;
+  /** 新控制台没有独立的"完整页面"路由，嵌入方可以关掉这个入口。 */
+  hideFullPage?: boolean;
 }>();
 
 const route = useRoute();

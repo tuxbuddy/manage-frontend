@@ -1,5 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 
+import { recordPageContext } from '@/manage/pageContext';
+
 // 存放动态路由
 // 旧控制面页面已全部下线；保留空数组兼容权限 store 的调用方。
 export const asyncRouterList = [];
@@ -256,6 +258,18 @@ const router = createRouter({
       behavior: 'smooth',
     };
   },
+});
+
+// 页面上下文：AI 对话要知道"你刚才在看哪个页面"，登录页/AI 页自身不记录。
+// 同时按路由 title 生成浏览器标题（原版是"OCManager-OCAI 智能助手"，
+// 旧 permission.js 里的"旧系统-"已是迁移遗留且未被引用）。
+export const APP_TITLE = 'TuxBuddy';
+
+router.afterEach((to) => {
+  recordPageContext(to);
+  if (typeof document === 'undefined') return;
+  const pageTitle = typeof to.meta?.title === 'string' ? to.meta.title : '';
+  document.title = pageTitle ? `${APP_TITLE}-${pageTitle}` : `${APP_TITLE} 管理控制台`;
 });
 
 export function resetRouter() {
