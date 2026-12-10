@@ -76,7 +76,7 @@
 
             <CardInfo card-title="用户" id="users">
               <div class="detail-toolbar">
-                <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号（最近登录取自宿主 lastlog，agent 镜像内无该命令时显示「未知」）</span>
+                <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号（最近登录取自宿主 lastlog；没有登录记录的账号显示「从未登录」）</span>
               </div>
               <t-empty v-if="!inventory?.users?.length" title="暂无用户数据（agent 需为上报资产的新版本）" />
               <t-table v-else row-key="id" size="small" :data="inventory.users" :columns="userColumns" max-height="400">
