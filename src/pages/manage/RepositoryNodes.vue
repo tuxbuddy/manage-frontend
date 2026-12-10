@@ -264,7 +264,7 @@ const keyword = ref('');
 const probingId = ref<number | null>(null);
 
 const statusOptions = [
-  { label: '正常', value: 'ok' },
+  { label: '在线/正常', value: 'ok' },
   { label: '异常', value: 'error' },
   { label: '未探测', value: 'unknown' },
 ];
@@ -283,26 +283,31 @@ const columns = [
   { colKey: 'action', title: '操作', width: 170 },
 ];
 
-// 后端 storage-node 的探测结果是 success / error / unknown（见 repository/extras.go），
-// 这里同时兼容旧的 ok 取值，避免探测成功仍显示「未探测」。
+// 后端 storage-node 状态有两套来源：探测写 success / failed（见 storage_nodes.go ProbeStorageNode），
+// 节点 worker 心跳与注册写 online（见 node_tasks.go HeartbeatNode / ExchangeEnrollment），其余为 unknown。
+// 这里统一成「正常 / 在线 / 异常 / 未探测」，并兼容旧的 ok、error 取值，避免把在线节点显示成「未探测」。
 function isOkStatus(status?: string): boolean {
-  return status === 'success' || status === 'ok';
+  return status === 'success' || status === 'ok' || status === 'online';
+}
+function isFailedStatus(status?: string): boolean {
+  return status === 'failed' || status === 'error';
 }
 
 const countByStatus = computed(() => ({
   ok: rows.value.filter((row) => isOkStatus(row.status)).length,
-  error: rows.value.filter((row) => row.status === 'error').length,
-  unknown: rows.value.filter((row) => !isOkStatus(row.status) && row.status !== 'error').length,
+  error: rows.value.filter((row) => isFailedStatus(row.status)).length,
+  unknown: rows.value.filter((row) => !isOkStatus(row.status) && !isFailedStatus(row.status)).length,
 }));
 
 function statusText(status: string) {
+  if (status === 'online') return '在线';
   if (isOkStatus(status)) return '正常';
-  if (status === 'error') return '异常';
+  if (isFailedStatus(status)) return '异常';
   return '未探测';
 }
 function statusTheme(status: string): 'success' | 'danger' | 'warning' {
   if (isOkStatus(status)) return 'success';
-  if (status === 'error') return 'danger';
+  if (isFailedStatus(status)) return 'danger';
   return 'warning';
 }
 
@@ -321,10 +326,10 @@ async function reload() {
     if (statusFilter.value) {
       list = list.filter((row) =>
         statusFilter.value === 'error'
-          ? row.status === 'error'
+          ? isFailedStatus(row.status)
           : statusFilter.value === 'ok'
             ? isOkStatus(row.status)
-            : !isOkStatus(row.status) && row.status !== 'error',
+            : !isOkStatus(row.status) && !isFailedStatus(row.status),
       );
     }
     const kw = keyword.value.trim().toLowerCase();
