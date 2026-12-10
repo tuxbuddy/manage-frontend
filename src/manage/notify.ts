@@ -5,6 +5,20 @@
 // 标记让页面提示"让位"，但页面仍然决定失败后的兜底文案。
 import { MessagePlugin } from 'tdesign-vue-next';
 
+/** 跨页面通用的后端英文错误→中文；页面自己的表（更具体）优先。 */
+const DEFAULT_ERROR_TEXT: Record<string, string> = {
+  'authorization required': '登录已失效，请重新登录',
+  'permission denied': '没有权限执行该操作',
+  'project admin required': '需要项目管理员权限',
+  'super admin required': '需要超级管理员权限',
+  'not found': '资源不存在或已被删除',
+  'internal server error': '服务内部错误，请稍后重试',
+  'bad request': '请求参数有误',
+  'conflict': '数据已变化，请刷新后重试',
+  'timeout': '请求超时，请稍后重试',
+  'network error': '网络异常，请检查网络后重试',
+};
+
 interface NotifiedError {
   notified?: boolean;
   message?: unknown;
@@ -25,6 +39,6 @@ export function notifyError(
   const e = (error ?? {}) as NotifiedError;
   if (e.notified) return;
   const raw = String(e.message ?? '').trim();
-  const text = (textMap && textMap[raw]) || raw || fallback;
+  const text = (textMap && textMap[raw]) || DEFAULT_ERROR_TEXT[raw] || raw || fallback;
   MessagePlugin.error(text);
 }
