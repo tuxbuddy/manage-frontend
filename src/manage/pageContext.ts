@@ -5,7 +5,7 @@
  * 页面可以通过 publishPageSelection 登记选中对象（主机/仓库/监控目标）。
  * 对话请求把它们作为 page_name/page_data 发给后端（后端会包成防注入数据区）。
  */
-import { onUnmounted, watchEffect } from 'vue';
+import { onMounted, onUnmounted, watchEffect } from 'vue';
 import type { RouteLocationNormalized } from 'vue-router';
 
 export interface PageContext {
@@ -102,9 +102,14 @@ export function recordPageContext(route: RouteLocationNormalized): void {
 export function usePublishSelection(
   getSelection: () => Record<string, unknown> | null,
 ): void {
-  watchEffect(() => {
-    const selection = getSelection();
-    publishPageSelection(selection ?? null);
+  // 必须在 onMounted 里注册：watchEffect 首次执行是同步的，若在 setup 顶层注册，
+  // getSelection() 会立刻访问页面里"尚未初始化"的 const，抛
+  // "Cannot access 'x' before initialization"（线上环境/命令助手/用户管理三页实测崩溃）。
+  onMounted(() => {
+    watchEffect(() => {
+      const selection = getSelection();
+      publishPageSelection(selection ?? null);
+    });
   });
   onUnmounted(() => publishPageSelection(null));
 }

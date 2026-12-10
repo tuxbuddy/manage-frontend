@@ -66,11 +66,12 @@
           <t-submenu value="/manage/instance-group">
             <template #icon><t-icon name="desktop" /></template>
             <template #title>主机管理</template>
-            <t-menu-item value="/manage/instances" @click="go('/manage/instances')">
-              {{ TERMS.INSTANCE }}
-            </t-menu-item>
+            <!-- 顺序对齐原版运行态：环境在前、主机在后（原版路由定义相同）。 -->
             <t-menu-item value="/manage/clusters" @click="go('/manage/clusters')">
               {{ TERMS.CLUSTER }}
+            </t-menu-item>
+            <t-menu-item value="/manage/instances" @click="go('/manage/instances')">
+              {{ TERMS.INSTANCE }}
             </t-menu-item>
           </t-submenu>
           <t-submenu value="/manage/diag-group">
