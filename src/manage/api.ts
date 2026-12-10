@@ -560,6 +560,56 @@ export interface InventoryView {
   patches: InventoryPatch[];
   plugins: InventoryPlugin[];
   system_args: Array<{ id: number; agent_id: number; name: string; value: string }>;
+  // 主机资产四类（原版主机详情页签）；老 agent 不上报时为空数组。
+  users?: InventoryUser[];
+  nics?: InventoryNIC[];
+  disks?: InventoryDisk[];
+  pci?: InventoryPCIDevice[];
+}
+
+export interface InventoryUser {
+  id: number;
+  agent_id: number;
+  name: string;
+  uid: string;
+  gid: string;
+  group: string;
+  home: string;
+  shell: string;
+  last_login?: string;
+  collected_at?: number;
+}
+
+export interface InventoryNIC {
+  id: number;
+  agent_id: number;
+  name: string;
+  mac: string;
+  mtu: number;
+  state: string;
+  ips: string;
+  collected_at?: number;
+}
+
+export interface InventoryDisk {
+  id: number;
+  agent_id: number;
+  device: string;
+  mount_point: string;
+  filesystem: string;
+  total_bytes: number;
+  used_bytes: number;
+  avail_bytes: number;
+  collected_at?: number;
+}
+
+export interface InventoryPCIDevice {
+  id: number;
+  agent_id: number;
+  slot: string;
+  type: string;
+  vendor: string;
+  collected_at?: number;
 }
 
 export interface PluginDatum {

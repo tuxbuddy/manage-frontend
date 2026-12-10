@@ -74,6 +74,51 @@
               </t-table>
             </CardInfo>
 
+            <CardInfo card-title="用户" id="users">
+              <div class="detail-toolbar">
+                <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号</span>
+              </div>
+              <t-empty v-if="!inventory?.users?.length" title="暂无用户数据（agent 需为上报资产的新版本）" />
+              <t-table v-else row-key="id" size="small" :data="inventory.users" :columns="userColumns" max-height="400">
+                <template #last_login="{ row }">{{ userLastLogin(row) }}</template>
+              </t-table>
+            </CardInfo>
+
+            <CardInfo card-title="网卡" id="nics">
+              <div class="detail-toolbar">
+                <span class="detail-muted">共 {{ inventory?.nics?.length || 0 }} 块网卡</span>
+              </div>
+              <t-empty v-if="!inventory?.nics?.length" title="暂无网卡数据（agent 需为上报资产的新版本）" />
+              <t-table v-else row-key="id" size="small" :data="inventory.nics" :columns="nicColumns" max-height="400">
+                <template #state="{ row }">
+                  <t-tag :theme="row.state === 'up' ? 'success' : 'default'" light>{{ row.state === 'up' ? 'up' : 'down' }}</t-tag>
+                </template>
+                <template #mac="{ row }">{{ row.mac || '-' }}</template>
+                <template #ips="{ row }">{{ row.ips || '-' }}</template>
+              </t-table>
+            </CardInfo>
+
+            <CardInfo card-title="PCI" id="pci">
+              <div class="detail-toolbar">
+                <span class="detail-muted">共 {{ inventory?.pci?.length || 0 }} 个设备（需节点安装 pciutils）</span>
+              </div>
+              <t-empty v-if="!inventory?.pci?.length" title="暂无 PCI 数据（节点缺少 lspci，或 agent 未上报）" />
+              <t-table v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400" />
+            </CardInfo>
+
+            <CardInfo card-title="磁盘" id="disks">
+              <div class="detail-toolbar">
+                <span class="detail-muted">共 {{ inventory?.disks?.length || 0 }} 个挂载点</span>
+              </div>
+              <t-empty v-if="!inventory?.disks?.length" title="暂无磁盘数据（agent 需为上报资产的新版本）" />
+              <t-table v-else row-key="id" size="small" :data="inventory.disks" :columns="diskColumns" max-height="400">
+                <template #total_bytes="{ row }">{{ formatBytes(row.total_bytes) }}</template>
+                <template #used_bytes="{ row }">{{ formatBytes(row.used_bytes) }}</template>
+                <template #avail_bytes="{ row }">{{ formatBytes(row.avail_bytes) }}</template>
+                <template #usage="{ row }">{{ diskUsage(row) }}</template>
+              </t-table>
+            </CardInfo>
+
             <CardInfo card-title="软件包" id="packages">
               <div class="detail-toolbar">
                 <t-input v-model="packageKeyword" placeholder="请输入包名" clearable style="width: 240px" @enter="loadPackages" />
@@ -134,6 +179,10 @@
             <t-anchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
               <t-anchor-item href="#basic" title="基础信息" />
               <t-anchor-item href="#asset" title="资产信息" />
+              <t-anchor-item href="#users" title="用户" />
+              <t-anchor-item href="#nics" title="网卡" />
+              <t-anchor-item href="#pci" title="PCI" />
+              <t-anchor-item href="#disks" title="磁盘" />
               <t-anchor-item href="#packages" title="软件包" />
               <t-anchor-item href="#sysinfo" title="系统信息" />
               <t-anchor-item href="#plugins" title="插件管理" />
@@ -212,7 +261,7 @@ import {
   type PluginDatum,
   type PluginGroup,
 } from '@/manage/api';
-import { formatTime } from '@/manage/format';
+import { formatBytes, formatTime } from '@/manage/format';
 import { TERMS, agentStatusOf, deviceTypeLabel } from '@/manage/terms';
 import StatusText from '@/manage/components/StatusText.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
@@ -264,6 +313,48 @@ const assetForm = reactive({
   hostname: '', ip: '', asset_id: '', sn: '', os_name: '', os_kernel: '',
   maintainer: '', maintainer_bak: '', business_level1: '', department: '', cluster_id: 0,
 });
+
+// 主机资产四类列定义（对齐原版主机详情的用户 / 网卡 / PCI / 磁盘页签）。
+const userColumns = [
+  { colKey: 'name', title: '用户名', width: 160 },
+  { colKey: 'uid', title: 'UID', width: 80 },
+  { colKey: 'gid', title: 'GID', width: 80 },
+  { colKey: 'group', title: '主组', width: 120, ellipsis: true },
+  { colKey: 'home', title: '家目录', width: 200, ellipsis: true },
+  { colKey: 'shell', title: 'Shell', width: 160, ellipsis: true },
+  { colKey: 'last_login', title: '最近登录', ellipsis: true },
+];
+const nicColumns = [
+  { colKey: 'name', title: '网卡', width: 140 },
+  { colKey: 'mac', title: 'MAC', width: 180 },
+  { colKey: 'state', title: '状态', width: 90 },
+  { colKey: 'mtu', title: 'MTU', width: 90 },
+  { colKey: 'ips', title: 'IP 地址', ellipsis: true },
+];
+const pciColumns = [
+  { colKey: 'slot', title: '编号', width: 120 },
+  { colKey: 'type', title: '设备类型', width: 220, ellipsis: true },
+  { colKey: 'vendor', title: '厂商 / 描述', ellipsis: true },
+];
+const diskColumns = [
+  { colKey: 'mount_point', title: '挂载点', width: 200, ellipsis: true },
+  { colKey: 'device', title: '设备', width: 200, ellipsis: true },
+  { colKey: 'filesystem', title: '文件系统', width: 110 },
+  { colKey: 'total_bytes', title: '总大小', width: 110 },
+  { colKey: 'used_bytes', title: '已用', width: 110 },
+  { colKey: 'avail_bytes', title: '剩余', width: 110 },
+  { colKey: 'usage', title: '使用率', width: 100 },
+];
+
+function userLastLogin(row: { last_login?: string }): string {
+  return row.last_login || '未知';
+}
+
+function diskUsage(row: { total_bytes?: number; used_bytes?: number }): string {
+  const total = Number(row.total_bytes || 0);
+  if (total <= 0) return '-';
+  return `${Math.round((Number(row.used_bytes || 0) / total) * 100)}%`;
+}
 
 const packageColumns = [
   { colKey: 'name', title: '包名', width: 260 },
