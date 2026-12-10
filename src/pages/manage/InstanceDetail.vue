@@ -243,6 +243,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -363,7 +364,9 @@ const diskColumns = [
 ];
 
 function userLastLogin(row: { last_login?: string }): string {
-  return row.last_login || '未知';
+  // 卡片说明承诺「没有登录记录显示从未登录」，此前这里返回「未知」，两处对不上。
+  const raw = String(row.last_login || '').trim();
+  return raw === '' || raw === '-' ? '从未登录' : raw;
 }
 
 function diskUsage(row: { total_bytes?: number; used_bytes?: number }): string {
@@ -566,7 +569,7 @@ async function loadPluginData() {
     });
     pluginRowsRaw.value = data.list || [];
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载插件数据失败');
+    notifyError(error, '加载插件数据失败');
   }
 }
 async function loadIPs() {
@@ -588,7 +591,7 @@ async function addIP() {
     ipPrimary.value = false;
     await loadIPs();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '添加 IP 失败');
+    notifyError(error, '添加 IP 失败');
   }
 }
 async function removeIP(row: { id: number }) {
@@ -596,7 +599,7 @@ async function removeIP(row: { id: number }) {
     await instanceApi.removeIP(agentId, row.id);
     await loadIPs();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '删除 IP 失败');
+    notifyError(error, '删除 IP 失败');
   }
 }
 async function loadMetrics() {
@@ -656,7 +659,7 @@ async function reloadAll() {
     await loadAgent();
     await Promise.all([loadInventory(), loadMetrics(), loadOps(), loadCommands(), loadPluginGroups(), loadIPs()]);
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '加载主机详情失败');
+    notifyError(error, '加载主机详情失败');
   } finally {
     loading.value = false;
   }
@@ -668,7 +671,7 @@ async function saveAsset() {
     MessagePlugin.success('已保存');
     await loadAgent();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '保存失败');
+    notifyError(error, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -701,7 +704,7 @@ async function pluginAct(row: InventoryPlugin, action: string) {
     }
     await loadInventory();
   } catch (error: any) {
-    MessagePlugin.error(error?.message || '下发失败');
+    notifyError(error, '下发失败');
   }
 }
 
