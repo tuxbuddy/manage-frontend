@@ -984,6 +984,10 @@ export interface StorageNode {
   status: string;
   message: string;
   last_probe_at?: number;
+  // 节点组件版本与最近心跳：由 repository-node worker 心跳上报（见 HeartbeatNode），
+  // local 节点没有 worker，二者恒为空，界面显示 '-'。
+  worker_version?: string;
+  last_heartbeat_at?: string | number;
   created_at: number;
 }
 

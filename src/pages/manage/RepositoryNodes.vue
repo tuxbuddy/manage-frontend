@@ -63,6 +63,12 @@
       <template #last_probe="{ row }">
         {{ formatTime(row.last_probe_at) }}
       </template>
+      <template #worker_version="{ row }">
+        {{ row.worker_version || '-' }}
+      </template>
+      <template #last_heartbeat="{ row }">
+        {{ formatTime(row.last_heartbeat_at) }}
+      </template>
       <template #action="{ row }">
         <t-space size="8px" separator="|">
           <t-link theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
@@ -267,6 +273,9 @@ const columns = [
   { colKey: 'name', title: '节点名称', width: 200 },
   { colKey: 'kind', title: '类型', width: 100 },
   { colKey: 'status', title: '状态', width: 100 },
+  // 对齐原版节点表的「节点组件版本 / 最近心跳」；local 节点无 worker，恒显示 '-'。
+  { colKey: 'worker_version', title: '节点组件版本', width: 130, ellipsis: true },
+  { colKey: 'last_heartbeat', title: '最近心跳', width: 170 },
   { colKey: 'base_url', title: '存储地址', ellipsis: true },
   { colKey: 'root_path', title: '根路径', width: 220, ellipsis: true },
   { colKey: 'last_probe', title: '最近探测', width: 170 },
