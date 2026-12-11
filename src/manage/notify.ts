@@ -15,6 +15,9 @@ const DEFAULT_ERROR_TEXT: Record<string, string> = {
   'internal server error': '服务内部错误，请稍后重试',
   'bad request': '请求参数有误',
   'conflict': '数据已变化，请刷新后重试',
+  'project name already exists': '已存在同名部门，请换一个名称',
+  'project en_name already exists': '已存在相同部门标识，请换一个',
+  'name and url_template are required': '名称与地址模板均为必填',
   'timeout': '请求超时，请稍后重试',
   'network error': '网络异常，请检查网络后重试',
 };
