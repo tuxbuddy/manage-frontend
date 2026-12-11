@@ -296,3 +296,352 @@ export function latestRowsFromSeries(series: Array<{ metric: string; samples: Me
   });
   return rows;
 }
+
+
+// ==================== 指标目录：中文名 / 单位 / 分组 ====================
+
+/**
+ * 指标中文名与单位的兜底目录。
+ *
+ * 后端 metrics_description（元数据）由超管在控制台手工维护，线上环境往往只填了
+ * 少数几条（实测 43 环境仅有 cpu_usage / ui_mem_usage 两条），其余指标在前台
+ * 只能显示英文原始名。这里内置一份与 agent 采集口径一致的目录，保证：
+ *   - 任意指标都能显示中文名与单位；
+ *   - 后端元数据已维护时仍以后端为准（元数据优先，目录兜底）。
+ */
+export type MetricValueKind =
+  | 'percent'   // 百分比
+  | 'kilobytes' // KB 计量
+  | 'bytes'     // 字节计量
+  | 'rate'      // 速率（累计计数器换算）
+  | 'count'     // 计数
+  | 'duration'  // 时长
+  | 'number';   // 普通数值
+
+export interface MetricCatalogItem {
+  /** 中文名。 */
+  name: string;
+  /** 基础单位（换算前）。 */
+  unit: string;
+  /** 展示分组。 */
+  group: string;
+  /** 数值口径，决定换算方式。 */
+  kind: MetricValueKind;
+  /** 指标说明。 */
+  desc: string;
+}
+
+/** 展示分组（顺序即页面展示顺序）。 */
+export const METRIC_GROUP_ORDER: string[] = ['CPU', '内存', '磁盘', '网络', '系统'];
+
+/** 指标目录：指标名 → 中文名 / 单位 / 分组 / 口径。 */
+export const METRIC_CATALOG: Record<string, MetricCatalogItem> = {
+  cpu_usage: { name: 'CPU 使用率', unit: '%', group: 'CPU', kind: 'percent', desc: '所有逻辑核的使用率' },
+  load1: { name: '1 分钟负载', unit: '', group: 'CPU', kind: 'number', desc: '1 分钟平均运行队列长度' },
+  load5: { name: '5 分钟负载', unit: '', group: 'CPU', kind: 'number', desc: '5 分钟平均运行队列长度' },
+  load15: { name: '15 分钟负载', unit: '', group: 'CPU', kind: 'number', desc: '15 分钟平均运行队列长度' },
+  cpu_count: { name: 'CPU 核数', unit: '核', group: 'CPU', kind: 'count', desc: '逻辑处理器数量' },
+  cpus: { name: 'CPU 数量', unit: '个', group: 'CPU', kind: 'count', desc: '物理处理器数量' },
+  sockets: { name: 'CPU 插槽数', unit: '个', group: 'CPU', kind: 'count', desc: '主板 CPU 插槽数量' },
+  core_per_socket: { name: '每插槽核心数', unit: '核', group: 'CPU', kind: 'count', desc: '单个 CPU 插槽提供的核心数' },
+  threads_per_core: { name: '每核心线程数', unit: '个', group: 'CPU', kind: 'count', desc: '每个物理核心的线程数' },
+  mhz: { name: 'CPU 主频', unit: 'MHz', group: 'CPU', kind: 'number', desc: '处理器主频' },
+  family: { name: 'CPU 型号', unit: '', group: 'CPU', kind: 'number', desc: '处理器型号标识' },
+  mem_usage: { name: '内存使用率', unit: '%', group: '内存', kind: 'percent', desc: '已用内存占物理内存的比例' },
+  mem_used_kb: { name: '已用内存', unit: 'KB', group: '内存', kind: 'kilobytes', desc: '已使用的物理内存' },
+  mem_total_kb: { name: '内存总量', unit: 'KB', group: '内存', kind: 'kilobytes', desc: '物理内存总量' },
+  mem_total: { name: '内存总量', unit: 'B', group: '内存', kind: 'bytes', desc: '物理内存总量' },
+  mem_used: { name: '已用内存', unit: 'B', group: '内存', kind: 'bytes', desc: '已使用的物理内存' },
+  ui_mem_usage: { name: 'UI 内存使用率', unit: '%', group: '内存', kind: 'percent', desc: '采集进程自身的内存使用率' },
+  mem_sockets: { name: '内存插槽数', unit: '个', group: '系统', kind: 'count', desc: '内存插槽数量' },
+  numa_nodes: { name: 'NUMA 节点数', unit: '个', group: '系统', kind: 'count', desc: 'NUMA 节点数量' },
+  disk_usage: { name: '磁盘使用率', unit: '%', group: '磁盘', kind: 'percent', desc: '已用磁盘空间占比' },
+  disk_used_kb: { name: '已用磁盘空间', unit: 'KB', group: '磁盘', kind: 'kilobytes', desc: '已使用的磁盘空间' },
+  disk_total_kb: { name: '磁盘总容量', unit: 'KB', group: '磁盘', kind: 'kilobytes', desc: '磁盘总容量' },
+  net_rx_bytes: { name: '网络接收速率', unit: 'B/s', group: '网络', kind: 'rate', desc: '网卡累计接收字节数换算的速率' },
+  net_tx_bytes: { name: '网络发送速率', unit: 'B/s', group: '网络', kind: 'rate', desc: '网卡累计发送字节数换算的速率' },
+  rx_bytes: { name: '网络接收速率', unit: 'B/s', group: '网络', kind: 'rate', desc: '网卡累计接收字节数换算的速率' },
+  tx_bytes: { name: '网络发送速率', unit: 'B/s', group: '网络', kind: 'rate', desc: '网卡累计发送字节数换算的速率' },
+  uptime: { name: '运行时长', unit: '秒', group: '系统', kind: 'duration', desc: '主机持续运行时间' },
+  kdump_status: { name: 'kdump 状态', unit: '', group: '系统', kind: 'number', desc: '内核崩溃转储开关状态' },
+};
+
+/** 指标目录条目；目录中没有时按命名规则推断一个保守的默认值。 */
+export function metricCatalogItem(metric: string): MetricCatalogItem {
+  const found = METRIC_CATALOG[metric];
+  if (found) return found;
+  if (metric.endsWith('_usage')) {
+    return { name: metric, unit: '%', group: '其他', kind: 'percent', desc: '' };
+  }
+  if (metric.endsWith('_kb')) {
+    return { name: metric, unit: 'KB', group: '其他', kind: 'kilobytes', desc: '' };
+  }
+  if (isCounterMetric(metric)) {
+    return { name: metric, unit: 'B/s', group: '网络', kind: 'rate', desc: '' };
+  }
+  return { name: metric, unit: '', group: '其他', kind: 'number', desc: '' };
+}
+
+/** 指标中文名：后端元数据优先，目录兜底，最后退回原始指标名。 */
+export function metricDisplayName(metric: string, metaName?: string): string {
+  const trimmed = (metaName || '').trim();
+  if (trimmed) return trimmed;
+  return metricCatalogItem(metric).name;
+}
+
+/** 指标单位：后端元数据优先，目录兜底；累计计数器固定为速率单位。 */
+export function metricDisplayUnit(metric: string, metaUnit?: string): string {
+  if (isCounterMetric(metric)) return 'B/s';
+  const trimmed = (metaUnit || '').trim();
+  if (trimmed) return trimmed;
+  return metricCatalogItem(metric).unit;
+}
+
+/** 指标分组：后端元数据优先，目录兜底。 */
+export function metricDisplayGroup(metric: string, metaGroup?: string): string {
+  const trimmed = (metaGroup || '').trim();
+  if (trimmed) return trimmed;
+  return metricCatalogItem(metric).group;
+}
+
+/** 字节量级换算：返回换算后的数值与单位。 */
+export function scaleBytes(bytes: number, base: 'B' | 'KB' = 'B'): { value: number; unit: string } {
+  const units = base === 'KB' ? ['KB', 'MB', 'GB', 'TB'] : ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = Math.abs(bytes);
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return { value, unit: units[index] };
+}
+
+/** 数值的小数位：量级越大保留越少。 */
+function valueDigits(value: number): number {
+  const abs = Math.abs(value);
+  if (abs >= 100) return 1;
+  if (abs >= 10) return 2;
+  return 2;
+}
+
+/** 时长文本：秒 → 天/小时/分钟。 */
+export function formatDurationText(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '-';
+  const total = Math.floor(seconds);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
+  if (minutes > 0) return `${minutes} 分钟`;
+  return `${total} 秒`;
+}
+
+export interface MetricValueView {
+  /** 换算后的数值文本（不含单位）。 */
+  text: string;
+  /** 换算后的单位。 */
+  unit: string;
+}
+
+/**
+ * 指标展示值：按目录口径换算成中文用户可读的数值与单位。
+ *
+ * 与 formatMetric 的区别：formatMetric 返回「数值+单位」的整串，
+ * 这里把数值与单位拆开，便于表格分列展示（单位单独一列）。
+ */
+export function formatMetricValue(metric: string, value: number): MetricValueView {
+  if (!Number.isFinite(value)) return { text: '-', unit: metricDisplayUnit(metric) };
+  const item = metricCatalogItem(metric);
+  if (item.kind === 'percent') {
+    return { text: value.toFixed(2), unit: '%' };
+  }
+  if (item.kind === 'kilobytes') {
+    // 与 formatMetric 保持同一口径：够 1 GB 显示 GB，否则显示 MB。
+    const gb = value / 1024 / 1024;
+    if (gb >= 1) return { text: gb.toFixed(2), unit: 'GB' };
+    return { text: (value / 1024).toFixed(1), unit: 'MB' };
+  }
+  if (item.kind === 'bytes') {
+    const gb = value / 1024 / 1024 / 1024;
+    if (gb >= 1) return { text: gb.toFixed(2), unit: 'GB' };
+    return { text: (value / 1024 / 1024).toFixed(1), unit: 'MB' };
+  }
+  if (item.kind === 'rate') {
+    const scaled = scaleBytes(value, 'B');
+    return { text: scaled.value.toFixed(valueDigits(scaled.value)), unit: `${scaled.unit}/s` };
+  }
+  if (item.kind === 'count') {
+    return { text: String(Math.round(value)), unit: item.unit };
+  }
+  if (item.kind === 'duration') {
+    return { text: formatDurationText(value), unit: '' };
+  }
+  return { text: value.toFixed(2), unit: item.unit };
+}
+
+// ==================== 多来源拆分与降采样 ====================
+
+/** 图表序列上的一个点。 */
+export interface SeriesPoint {
+  /** 时间戳（秒）。 */
+  ts: number;
+  /** 数值。 */
+  value: number;
+}
+
+/** 按上报来源拆分后的单条序列。 */
+export interface SourceSeries {
+  /** 来源标识（boot_id 优先，其次 node，均无则为空串）。 */
+  key: string;
+  /** 来源展示名（节点名优先，其次 boot_id 前 8 位，均无则标注「历史数据」）。 */
+  label: string;
+  /** 降采样后的点序列，按时间升序。 */
+  points: SeriesPoint[];
+}
+
+/** 解析来源标签：boot_id 与 node 顺序不固定，按键名解析。 */
+export function parseSourceTags(tags: string): { bootId: string; node: string } {
+  const result = { bootId: '', node: '' };
+  if (!tags) return result;
+  tags.split(',').forEach((pair) => {
+    const sep = pair.indexOf('=');
+    if (sep <= 0) return;
+    const key = pair.slice(0, sep).trim();
+    const value = pair.slice(sep + 1).trim();
+    if (!value) return;
+    if (key === 'boot_id') result.bootId = value;
+    if (key === 'node') result.node = value;
+  });
+  return result;
+}
+
+/** 来源展示名。 */
+export function sourceLabel(tags: string): string {
+  const { bootId, node } = parseSourceTags(tags);
+  if (node) return node;
+  if (bootId) return bootId.slice(0, 8);
+  return '历史数据（无来源标记）';
+}
+
+/**
+ * 按上报来源拆分采样点，并把每条来源按时间桶取均值降采样。
+ *
+ * 背景：一条 agent 记录可能承载多台克隆机的上报，各来源的基线与量级差异很大
+ * （实测 disk_usage 各来源恒为 7.51 / 3.16 / 3.04 / 2.16），但采样点在时间轴上
+ * 交织到达。混在一条 polyline 上画，上下反复穿插，就会画出一片「尖刺」，
+ * 完全看不出趋势。按来源拆分后，每条线都是该机器自己的真实曲线。
+ *
+ * @param samples 原始采样点（累计计数器请先做速率换算）。
+ * @param step 时间桶宽度（秒）。
+ */
+export function bucketSeriesBySource(samples: MetricSample[], step: number): SourceSeries[] {
+  const safeStep = Math.max(1, Math.floor(step));
+  return groupSeriesBySource(samples).map((series) => {
+    const buckets = new Map<number, { sum: number; count: number }>();
+    series.points.forEach((point) => {
+      const ts = point.ts;
+      const bucket = Math.floor(ts / safeStep) * safeStep;
+      const current = buckets.get(bucket) || { sum: 0, count: 0 };
+      current.sum += point.value;
+      current.count += 1;
+      buckets.set(bucket, current);
+    });
+    const points = Array.from(buckets.keys())
+      .sort((a, b) => a - b)
+      .map((bucket) => {
+        const current = buckets.get(bucket)!;
+        return { ts: bucket, value: current.sum / current.count };
+      });
+    return { key: series.key, label: series.label, points };
+  });
+}
+
+/**
+ * 按上报来源把采样点拆成多条序列（不做降采样）。
+ *
+ * 与 bucketSeriesBySource 的区别：这里保留原始采样点，只做来源拆分与时间排序。
+ * 单台机器每个来源每分钟仅上报 1~2 个点，本身已经很稀疏，再分桶会把曲线打成
+ * 断线；只有点数过多时才需要分桶求均值。
+ */
+export function groupSeriesBySource(samples: MetricSample[]): SourceSeries[] {
+  const groups = new Map<string, { label: string; points: SeriesPoint[] }>();
+  samples.forEach((row) => {
+    const { bootId, node } = parseSourceTags(row.tags);
+    const key = bootId || node || '';
+    const group = groups.get(key) || { label: sourceLabel(row.tags), points: [] };
+    group.points.push({ ts: toEpochSeconds(row.ts), value: row.value });
+    groups.set(key, group);
+  });
+  return Array.from(groups.entries()).map(([key, group]) => ({
+    key,
+    label: group.label,
+    points: group.points.sort((a, b) => a.ts - b.ts),
+  }));
+}
+
+/** 序列统计：当前 / 最大 / 最小 / 平均。 */
+export function summarizePoints(points: SeriesPoint[]): {
+  current: number;
+  max: number;
+  min: number;
+  avg: number;
+  count: number;
+} {
+  if (!points.length) {
+    return { current: NaN, max: NaN, min: NaN, avg: NaN, count: 0 };
+  }
+  let max = -Infinity;
+  let min = Infinity;
+  let sum = 0;
+  points.forEach((point) => {
+    if (point.value > max) max = point.value;
+    if (point.value < min) min = point.value;
+    sum += point.value;
+  });
+  return {
+    current: points[points.length - 1].value,
+    max,
+    min,
+    avg: sum / points.length,
+    count: points.length,
+  };
+}
+
+/**
+ * 选出「当前来源」：最后上报采样点所在的那条来源。
+ *
+ * 一条 agent 记录承载多台克隆机时，agent 自身的 IP / 主机名会随克隆机轮转而漂移
+ * （实测同一 agent 先后出现 10.60.226.101 / 103 / 102）。真正代表「这台机器此刻状态」
+ * 的是最后仍在上报的那个来源，因此以最后采样时间为口径选取。
+ */
+export function pickCurrentSource(series: SourceSeries[]): SourceSeries | null {
+  let best: SourceSeries | null = null;
+  let bestTs = -Infinity;
+  series.forEach((item) => {
+    const last = item.points[item.points.length - 1];
+    if (!last) return;
+    if (last.ts > bestTs) {
+      bestTs = last.ts;
+      best = item;
+    }
+  });
+  return best;
+}
+
+/** 按指标分组排序，供表格与图表分组展示。 */
+export function groupMetricsByCatalog(metrics: string[], metaGroup?: (metric: string) => string): Array<{
+  group: string;
+  metrics: string[];
+}> {
+  const map = new Map<string, string[]>();
+  metrics.forEach((metric) => {
+    const group = metaGroup ? metaGroup(metric) : metricDisplayGroup(metric);
+    const list = map.get(group) || [];
+    list.push(metric);
+    map.set(group, list);
+  });
+  const known = METRIC_GROUP_ORDER.filter((group) => map.has(group));
+  const others = Array.from(map.keys()).filter((group) => !METRIC_GROUP_ORDER.includes(group));
+  return [...known, ...others].map((group) => ({ group, metrics: map.get(group) || [] }));
+}

@@ -192,28 +192,8 @@
       </t-tab-panel>
 
       <t-tab-panel value="1" label="整机监控">
-        <div class="detail-toolbar">
-          <t-select v-model="metric" style="width: 220px" placeholder="选择指标" @change="loadMetricSamples">
-            <t-option v-for="name in metricNames" :key="name" :value="name" :label="name" />
-          </t-select>
-          <t-radio-group v-model="range" variant="default-filled" @change="loadMetricSamples">
-            <t-radio-button value="15m">15分钟</t-radio-button>
-            <t-radio-button value="1h">1小时</t-radio-button>
-            <t-radio-button value="6h">6小时</t-radio-button>
-            <t-radio-button value="24h">24小时</t-radio-button>
-          </t-radio-group>
-          <t-button variant="outline" @click="loadMetrics">刷新</t-button>
-        </div>
-        <div class="detail-chart">
-          <svg :viewBox="`0 0 ${chartWidth} ${chartHeight}`" preserveAspectRatio="none">
-            <polyline :points="points" fill="none" stroke="#0052d9" stroke-width="2" />
-          </svg>
-          <div class="detail-chart-axis">
-            <span>{{ samples[0] ? formatTime(samples[0].ts) : '' }}</span>
-            <span>{{ samples[samples.length - 1] ? formatTime(samples[samples.length - 1].ts) : '' }}</span>
-          </div>
-        </div>
-        <t-table row-key="row_key" size="small" :data="latestRows" :columns="latestColumns" />
+        <!-- 整机监控：状态概览 + 分组趋势图 + 分组明细表（对齐原版 osportrait）。 -->
+        <InstanceMonitorPanel :agent-id="agentId" :project-id="agent.project_id" />
       </t-tab-panel>
 
       <t-tab-panel value="5" label="命令助手">
@@ -242,7 +222,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
@@ -250,7 +230,6 @@ import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   commandApi,
   instanceApi,
-  metricApi,
   opsApi,
   type Agent,
   type Cluster,
@@ -258,7 +237,6 @@ import {
   type InventoryPackage,
   type InventoryPlugin,
   type InventoryView,
-  type MetricSample,
   type OpsTask,
   type PluginDatum,
   type PluginGroup,
@@ -267,6 +245,7 @@ import { formatBytes, formatTime } from '@/manage/format';
 import { TERMS, agentStatusOf, deviceTypeLabel } from '@/manage/terms';
 import StatusText from '@/manage/components/StatusText.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
+import InstanceMonitorPanel from '@/pages/manage/components/InstanceMonitorPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -296,11 +275,6 @@ const inventory = ref<InventoryView | null>(null);
 const packages = ref<InventoryPackage[]>([]);
 const packageKeyword = ref('');
 const plugins = ref<InventoryPlugin[]>([]);
-const metricNames = ref<string[]>([]);
-const metric = ref('cpu_usage');
-const range = ref('1h');
-const samples = ref<MetricSample[]>([]);
-const latest = ref<MetricSample[]>([]);
 const opsTasks = ref<OpsTask[]>([]);
 const commandActions = ref<CommandAction[]>([]);
 const pluginGroups = ref<PluginGroup[]>([]);
@@ -319,8 +293,6 @@ const ipColumns = [
   { colKey: 'created_at_display', title: '添加时间', width: 180 },
   { colKey: 'ip_action', title: '操作', width: 90 },
 ];
-const chartWidth = 900;
-const chartHeight = 220;
 
 function onTabChange(value: string | number) {
   router.replace({ path: route.path, query: { ...route.query, tab: String(value) } });
@@ -404,11 +376,6 @@ const pluginColumns = [
   { colKey: 'last_message', title: '最近结果', ellipsis: true },
   { colKey: 'action', title: '操作', width: 180 },
 ];
-const latestColumns = [
-  { colKey: 'metric', title: '指标', width: 200 },
-  { colKey: 'value_display', title: '最新值', width: 140 },
-  { colKey: 'ts_display', title: '时间', width: 180 },
-];
 const opsColumns = [
   { colKey: 'id', title: 'ID', width: 70 },
   { colKey: 'action', title: '动作', width: 140 },
@@ -428,14 +395,6 @@ const clusterName = computed(() =>
   clusters.value.find((item) => item.id === agent.value?.cluster_id)?.name || '-');
 // 映射统一在 @/manage/terms，避免与主机列表两处文案漂移。
 const deviceTypeText = computed(() => deviceTypeLabel(agent.value?.server_sub_type));
-const latestRows = computed(() =>
-  latest.value.map((row, index) => ({
-    row_key: `${row.metric}-${index}`,
-    ...row,
-    value_display: row.value.toFixed(2),
-    ts_display: formatTime(row.ts),
-  })),
-);
 const pluginNameOptions = computed(() => {
   const names = new Set(pluginGroups.value.map((item) => item.plugin));
   return Array.from(names).sort();
@@ -459,20 +418,7 @@ const pluginRows = computed(() =>
     ts_display: formatTime(row.ts),
   })),
 );
-const points = computed(() => {
-  if (samples.value.length === 0) return '';
-  const values = samples.value.map((item) => item.value);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  return samples.value
-    .map((item, index) => {
-      const x = (index / Math.max(samples.value.length - 1, 1)) * chartWidth;
-      const y = chartHeight - ((item.value - min) / span) * (chartHeight - 20) - 10;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-});
+
 
 function formatKB(value: number) {
   if (!value) return '-';
@@ -602,39 +548,6 @@ async function removeIP(row: { id: number }) {
     notifyError(error, '删除 IP 失败');
   }
 }
-async function loadMetrics() {
-  if (!agent.value) return;
-  const [namesData, latestData] = await Promise.all([
-    metricApi.names(agent.value.project_id),
-    metricApi.latest(agentId),
-  ]);
-  metricNames.value = namesData.list || [];
-  latest.value = latestData.list || [];
-  if (!metricNames.value.includes(metric.value) && metricNames.value.length) {
-    metric.value = metricNames.value[0];
-  }
-  await loadMetricSamples();
-}
-function rangeSeconds() {
-  switch (range.value) {
-    case '15m': return 900;
-    case '6h': return 21600;
-    case '24h': return 86400;
-    default: return 3600;
-  }
-}
-async function loadMetricSamples() {
-  if (!agent.value || !metric.value) return;
-  const to = Math.floor(Date.now() / 1000);
-  const data = await metricApi.query(agent.value.project_id, {
-    agent_id: agentId,
-    metric: metric.value,
-    from: to - rangeSeconds(),
-    to,
-    limit: 2000,
-  });
-  samples.value = data.list || [];
-}
 async function loadOps() {
   if (!agent.value) return;
   const data = await opsApi.list(agent.value.project_id, { page: 1, page_size: 20, agent_id: agentId });
@@ -657,7 +570,7 @@ async function reloadAll() {
   loading.value = true;
   try {
     await loadAgent();
-    await Promise.all([loadInventory(), loadMetrics(), loadOps(), loadCommands(), loadPluginGroups(), loadIPs()]);
+    await Promise.all([loadInventory(), loadOps(), loadCommands(), loadPluginGroups(), loadIPs()]);
   } catch (error: any) {
     notifyError(error, '加载主机详情失败');
   } finally {
@@ -708,9 +621,6 @@ async function pluginAct(row: InventoryPlugin, action: string) {
   }
 }
 
-watch(tabValue, (value) => {
-  if (String(value) === '1' && samples.value.length === 0) loadMetrics().catch(() => {});
-});
 
 onMounted(async () => {
   if (!agentId) return;
@@ -787,26 +697,5 @@ onMounted(async () => {
   grid-template-columns: repeat(4, 1fr);
   gap: 0 16px;
   margin-bottom: 8px;
-}
-
-.detail-chart {
-  margin-bottom: 12px;
-  background: #fff;
-  border: 1px solid var(--td-component-border);
-  border-radius: 6px;
-
-  svg {
-    display: block;
-    width: 100%;
-    height: 220px;
-  }
-
-  &-axis {
-    display: flex;
-    justify-content: space-between;
-    padding: 4px 12px;
-    color: var(--td-text-color-placeholder);
-    font-size: 12px;
-  }
 }
 </style>

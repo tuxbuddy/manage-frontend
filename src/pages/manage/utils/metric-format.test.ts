@@ -1,13 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
   aggregateCounterRates,
+  bucketSeriesBySource,
   COUNTER_METRICS,
+  formatDurationText,
   formatMetric,
+  formatMetricValue,
   formatRate,
+  groupMetricsByCatalog,
+  groupSeriesBySource,
   isCounterMetric,
   latestRowsFromSeries,
+  metricCatalogItem,
+  metricDisplayGroup,
+  metricDisplayName,
+  metricDisplayUnit,
   metricUnit,
   parseCounterSource,
+  parseSourceTags,
+  pickCurrentSource,
+  scaleBytes,
+  sourceLabel,
+  summarizePoints,
   toCounterRates,
   toEpochSeconds,
 } from './metric-format';
@@ -370,5 +384,185 @@ describe('latestRowsFromSeries', () => {
 
   it('空序列的指标被跳过', () => {
     expect(latestRowsFromSeries([{ metric: 'cpu_usage', samples: [] }])).toHaveLength(0);
+  });
+});
+
+
+describe('指标目录（中文名 / 单位 / 分组兜底）', () => {
+  it('后端元数据优先于内置目录', () => {
+    expect(metricDisplayName('cpu_usage', '处理器占用')).toBe('处理器占用');
+    expect(metricDisplayUnit('cpu_usage', '百分比')).toBe('百分比');
+    expect(metricDisplayGroup('cpu_usage', '处理器')).toBe('处理器');
+  });
+
+  it('元数据缺失时用内置目录兜底，保证中文名与单位可读', () => {
+    // 43 环境 metrics_description 只维护了 2 条，其余指标必须靠目录兜底
+    expect(metricDisplayName('mem_used_kb')).toBe('已用内存');
+    expect(metricDisplayName('disk_total_kb')).toBe('磁盘总容量');
+    expect(metricDisplayName('net_rx_bytes')).toBe('网络接收速率');
+    expect(metricDisplayUnit('mem_used_kb')).toBe('KB');
+    expect(metricDisplayUnit('disk_usage')).toBe('%');
+    expect(metricDisplayUnit('net_rx_bytes')).toBe('B/s');
+    expect(metricDisplayGroup('mem_used_kb')).toBe('内存');
+    expect(metricDisplayGroup('disk_usage')).toBe('磁盘');
+    expect(metricDisplayGroup('net_tx_bytes')).toBe('网络');
+  });
+
+  it('目录里没有的指标按命名规则推断保守默认值', () => {
+    expect(metricCatalogItem('custom_usage').kind).toBe('percent');
+    expect(metricCatalogItem('custom_kb').kind).toBe('kilobytes');
+    expect(metricCatalogItem('custom_other').kind).toBe('number');
+    expect(metricDisplayName('custom_other')).toBe('custom_other');
+  });
+});
+
+describe('formatMetricValue', () => {
+  it('百分比指标数值与单位分开返回', () => {
+    expect(formatMetricValue('cpu_usage', 6.684)).toEqual({ text: '6.68', unit: '%' });
+  });
+
+  it('KB 指标按量级换算成 GB / MB', () => {
+    expect(formatMetricValue('mem_used_kb', 15581504)).toEqual({ text: '14.86', unit: 'GB' });
+    expect(formatMetricValue('mem_total_kb', 512)).toEqual({ text: '0.5', unit: 'MB' });
+  });
+
+  it('累计计数器按速率单位换算', () => {
+    expect(formatMetricValue('net_rx_bytes', 1024 * 1024)).toEqual({ text: '1.00', unit: 'MB/s' });
+  });
+
+  it('计数指标取整，时长指标转成可读文本', () => {
+    expect(formatMetricValue('cpu_count', 15.6)).toEqual({ text: '16', unit: '核' });
+    expect(formatMetricValue('uptime', 90061)).toEqual({ text: '1 天 1 小时', unit: '' });
+    expect(formatDurationText(3600)).toBe('1 小时 0 分钟');
+    expect(formatDurationText(120)).toBe('2 分钟');
+  });
+
+  it('非有限值展示为占位符', () => {
+    expect(formatMetricValue('cpu_usage', Number.NaN).text).toBe('-');
+  });
+});
+
+describe('scaleBytes', () => {
+  it('按量级切换单位', () => {
+    expect(scaleBytes(1024)).toEqual({ value: 1, unit: 'KB' });
+    expect(scaleBytes(1024 ** 3)).toEqual({ value: 1, unit: 'GB' });
+    expect(scaleBytes(2048, 'KB')).toEqual({ value: 2, unit: 'MB' });
+  });
+});
+
+describe('parseSourceTags / sourceLabel', () => {
+  it('标签顺序不影响解析结果', () => {
+    expect(parseSourceTags('boot_id=aaa,node=worker1')).toEqual({ bootId: 'aaa', node: 'worker1' });
+    expect(parseSourceTags('node=worker1,boot_id=aaa')).toEqual({ bootId: 'aaa', node: 'worker1' });
+  });
+
+  it('来源展示名优先用节点名，其次 boot_id 前缀', () => {
+    expect(sourceLabel('boot_id=abcdef123456,node=worker1')).toBe('worker1');
+    expect(sourceLabel('boot_id=abcdef123456')).toBe('abcdef12');
+    expect(sourceLabel('')).toBe('历史数据（无来源标记）');
+  });
+});
+
+describe('groupSeriesBySource / bucketSeriesBySource', () => {
+  const multi = (): MetricSample[] => {
+    // 两台克隆机的上报在时间轴上交织，量级差异明显
+    const rows: MetricSample[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      rows.push({ ...sample('disk_usage', 7.5, 1000 + i * 30), tags: 'boot_id=aaa,node=host-a' });
+      rows.push({ ...sample('disk_usage', 2.1, 1015 + i * 30), tags: 'boot_id=bbb,node=host-b' });
+    }
+    return rows;
+  };
+
+  it('按来源拆成多条序列，源内不再互相穿插', () => {
+    const series = groupSeriesBySource(multi());
+    expect(series).toHaveLength(2);
+    const hostA = series.find((item) => item.label === 'host-a')!;
+    const hostB = series.find((item) => item.label === 'host-b')!;
+    expect(hostA.points.every((point) => point.value === 7.5)).toBe(true);
+    expect(hostB.points.every((point) => point.value === 2.1)).toBe(true);
+  });
+
+  it('同一来源内单条曲线的极差不会被其它来源拉大', () => {
+    const series = groupSeriesBySource(multi());
+    const spread = series.map((item) => {
+      const values = item.points.map((point) => point.value);
+      return Math.max(...values) - Math.min(...values);
+    });
+    expect(Math.max(...spread)).toBe(0);
+  });
+
+  it('分桶降采样按来源分别求均值', () => {
+    const rows: MetricSample[] = [
+      { ...sample('cpu_usage', 10, 1000), tags: 'boot_id=aaa,node=host-a' },
+      { ...sample('cpu_usage', 20, 1010), tags: 'boot_id=aaa,node=host-a' },
+      { ...sample('cpu_usage', 99, 1005), tags: 'boot_id=bbb,node=host-b' },
+    ];
+    const series = bucketSeriesBySource(rows, 60);
+    expect(series).toHaveLength(2);
+    const hostA = series.find((item) => item.label === 'host-a')!;
+    expect(hostA.points).toHaveLength(1);
+    expect(hostA.points[0].value).toBe(15);
+    const hostB = series.find((item) => item.label === 'host-b')!;
+    expect(hostB.points[0].value).toBe(99);
+  });
+
+  it('没有来源标记的历史数据归为同一组', () => {
+    const series = groupSeriesBySource([
+      sample('cpu_usage', 5, 1000),
+      sample('cpu_usage', 6, 1030),
+    ]);
+    expect(series).toHaveLength(1);
+    expect(series[0].label).toBe('历史数据（无来源标记）');
+  });
+});
+
+describe('pickCurrentSource', () => {
+  it('取最后仍在上报的来源作为当前来源', () => {
+    const series = [
+      { key: 'a', label: 'host-a', points: [{ ts: 1000, value: 1 }, { ts: 1100, value: 2 }] },
+      { key: 'b', label: 'host-b', points: [{ ts: 1200, value: 3 }] },
+    ];
+    expect(pickCurrentSource(series)?.label).toBe('host-b');
+  });
+
+  it('空序列返回 null', () => {
+    expect(pickCurrentSource([])).toBeNull();
+  });
+});
+
+describe('summarizePoints', () => {
+  it('统计当前 / 最大 / 最小 / 平均', () => {
+    const stats = summarizePoints([
+      { ts: 1, value: 10 },
+      { ts: 2, value: 30 },
+      { ts: 3, value: 20 },
+    ]);
+    expect(stats.current).toBe(20);
+    expect(stats.max).toBe(30);
+    expect(stats.min).toBe(10);
+    expect(stats.avg).toBe(20);
+    expect(stats.count).toBe(3);
+  });
+
+  it('空序列返回 NaN 与 0', () => {
+    const stats = summarizePoints([]);
+    expect(stats.count).toBe(0);
+    expect(Number.isNaN(stats.current)).toBe(true);
+  });
+});
+
+describe('groupMetricsByCatalog', () => {
+  it('按目录分组并保持组内顺序', () => {
+    const groups = groupMetricsByCatalog(['net_rx_bytes', 'cpu_usage', 'mem_used_kb']);
+    expect(groups.map((item) => item.group)).toEqual(['CPU', '内存', '网络']);
+    expect(groups[0].metrics).toEqual(['cpu_usage']);
+    expect(groups[1].metrics).toEqual(['mem_used_kb']);
+  });
+
+  it('可由外部元数据覆盖分组', () => {
+    const groups = groupMetricsByCatalog(['cpu_usage', 'mem_used_kb'], () => '自定义');
+    expect(groups).toHaveLength(1);
+    expect(groups[0].group).toBe('自定义');
   });
 });
