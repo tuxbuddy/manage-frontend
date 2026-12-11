@@ -11,3 +11,6 @@ coverage/
 /test-results/
 /playwright-report/
 /blob-report/
+
+# 本地 git worktree 检出目录（worktree 不是源码，不入库）
+/.worktrees/
