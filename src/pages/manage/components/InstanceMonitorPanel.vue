@@ -605,10 +605,6 @@ const coverage = computed(() => {
 
 const rawMetricLabel = computed(() => metricDisplayName(rawMetric.value, metaByName.value[rawMetric.value]?.metrics_ch_name));
 
-function onMetricChange() {
-  load();
-}
-
 async function load() {
   loading.value = true;
   try {
