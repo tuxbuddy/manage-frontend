@@ -82,7 +82,7 @@
             <t-switch v-model="form.enabled" />
           </t-form-item>
         </div>
-        <t-form-item label="地址模板" help="{product_version} / {arch} 会被替换为实际值">
+        <t-form-item label="地址模板" help="必填；{product_version} / {arch} 会被替换为实际值">
           <t-input v-model="form.url_template" placeholder="https://mirrors.example.com/{product_version}/BaseOS/{arch}/os/" />
         </t-form-item>
         <t-form-item label="默认包含规则" help="每行一条，支持通配（如 kernel*）；留空表示全部包含">
@@ -238,6 +238,12 @@ function openEdit(row: UpstreamProfile) {
 async function submitForm() {
   if (!form.name.trim()) {
     MessagePlugin.warning('名称不能为空');
+    return;
+  }
+  // 地址模板后端必填，前端此前只标了「名称」必填，用户填完名称直接提交
+  // 只会看到一条英文的 400 报错，这里提前拦下来给出中文提示。
+  if (!form.url_template.trim()) {
+    MessagePlugin.warning('地址模板不能为空');
     return;
   }
   saving.value = true;
