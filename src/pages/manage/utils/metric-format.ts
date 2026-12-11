@@ -47,7 +47,95 @@ const COUNTER_OUTLIER_FACTOR = 1000;
 const COUNTER_OUTLIER_FLOOR = 1024 ** 3;
 
 /**
+ * 从 tags 字符串解析来源标识。
+ *
+ * 控制面把 agent 上报的 tags 原样落库（k=v,k=v，顺序由 map 遍历决定，不固定），
+ * 前端按「来源」把交织在同一条 agent 记录里的多台机器拆开：
+ * 优先用 boot_id（每次启动重新生成，克隆机之间互不相同），
+ * 没有 boot_id 时退回 node（节点名）。
+ *
+ * @param tags tags 字符串，例如 "boot_id=xxx,node=worker22622"。
+ * @returns 来源标识；没有可用来源时返回空串。
+ */
+export function parseCounterSource(tags: string): string {
+  if (!tags) return '';
+  let bootID = '';
+  let node = '';
+  tags.split(',').forEach((pair) => {
+    const sep = pair.indexOf('=');
+    if (sep <= 0) return;
+    const key = pair.slice(0, sep).trim();
+    const value = pair.slice(sep + 1).trim();
+    if (!value) return;
+    if (key === 'boot_id') bootID = value;
+    if (key === 'node') node = value;
+  });
+  return bootID || node;
+}
+
+/**
  * 累计计数器的速率序列（字节/秒）。
+ *
+ * 一条 agent 记录可能承载多台克隆机的上报（克隆虚拟机共用 machine-id，
+ * 注册到控制面的同一条 agent 记录）。这些物理机各自开机累计的字节数基线不同，
+ * 采样点在时间轴上交织到达；若按时间相邻差分，「从 A 机基线跳到 B 机基线」
+ * 会被当成一次流量爆发，算出数百 GB/s 的假速率（实测 agent 18 峰值 728 GB/s）。
+ *
+ * 因此按数据来源分两档处理：
+ *
+ * 1. **带来源标识**（agent 上报的 tags 里有 boot_id / node）：按来源分组后
+ *    各自做相邻差分。这是根治档——分组不依赖任何数值启发式，基线不同、值域重叠
+ *    都不会互相干扰。
+ * 2. **没有来源标识**（历史数据、尚未升级的 agent）：退回「同源前驱」配对，
+ *    见 counterRatesByPredecessor 的说明。
+ *
+ * 两档之间不做交叉差分，避免把带标签的采样点和历史采样点混在一起算。
+ *
+ * 只做展示层的速率换算，不改变落库的原始采样点。
+ */
+export function toCounterRates(samples: MetricSample[]): MetricSample[] {
+  const tagged: MetricSample[] = [];
+  const untagged: MetricSample[] = [];
+  samples.forEach((row) => {
+    if (parseCounterSource(row.tags)) tagged.push(row);
+    else untagged.push(row);
+  });
+  const out = [...counterRatesBySource(tagged), ...counterRatesByPredecessor(untagged)];
+  return out.sort((a, b) => a.ts - b.ts);
+}
+
+/**
+ * 来源明确（带 tag）的采样点：按来源分组后各自做相邻差分。
+ *
+ * 这是最精确的一档：分组靠 agent 上报的来源标识，不依赖任何数值启发式，
+ * 因此计数器基线不同、值域重叠都不会互相干扰。计数器回绕（差值为负）时丢弃该点。
+ */
+function counterRatesBySource(samples: MetricSample[]): MetricSample[] {
+  const groups = new Map<string, MetricSample[]>();
+  samples.forEach((row) => {
+    const key = parseCounterSource(row.tags);
+    const list = groups.get(key) || [];
+    list.push(row);
+    groups.set(key, list);
+  });
+  const out: MetricSample[] = [];
+  groups.forEach((rows) => {
+    const sorted = rows
+      .map((row) => ({ ...row, ts: toEpochSeconds(row.ts) }))
+      .sort((a, b) => a.ts - b.ts);
+    for (let i = 1; i < sorted.length; i += 1) {
+      const span = sorted[i].ts - sorted[i - 1].ts;
+      if (span <= 0) continue;
+      const delta = sorted[i].value - sorted[i - 1].value;
+      if (delta <= 0) continue;
+      out.push({ ...sorted[i], value: delta / span });
+    }
+  });
+  return out;
+}
+
+/**
+ * 没有来源标识的采样点（历史数据、尚未升级的 agent）：按「同源前驱」配对换算速率。
  *
  * 单机场景等价于「按时间相邻差分」：
  *   速率 = (当前值 - 前一个值) / (当前时间 - 前一个时间)，按真实时间戳间隔计算，
@@ -64,10 +152,8 @@ const COUNTER_OUTLIER_FLOOR = 1024 ** 3;
  *      与别的机器做差分。
  *   3. 仍可能残留少量跨源错配（比正常速率大几个数量级），用「正候选速率的下侧
  *      中位数 × 1000」作为剔除阈值（并设 1 GiB/s 绝对下限），把这些点丢掉。
- *
- * 只做展示层的速率换算，不改变落库的原始采样点。
  */
-export function toCounterRates(samples: MetricSample[]): MetricSample[] {
+function counterRatesByPredecessor(samples: MetricSample[]): MetricSample[] {
   const sorted = samples
     .map((row) => ({ ...row, ts: toEpochSeconds(row.ts) }))
     .sort((a, b) => a.ts - b.ts);

@@ -7,6 +7,7 @@ import {
   isCounterMetric,
   latestRowsFromSeries,
   metricUnit,
+  parseCounterSource,
   toCounterRates,
   toEpochSeconds,
 } from './metric-format';
@@ -128,6 +129,84 @@ describe('toCounterRates', () => {
     const rates = toCounterRates(samples);
     expect(rates).toHaveLength(2);
     expect(rates[1].value).toBeCloseTo((5e8 - 1e6) / 60, 3);
+  });
+});
+
+describe('parseCounterSource', () => {
+  it('优先用 boot_id，其次用 node', () => {
+    expect(parseCounterSource('boot_id=aaa-111,node=worker22622')).toBe('aaa-111');
+    expect(parseCounterSource('node=worker22622')).toBe('worker22622');
+  });
+
+  it('tag 顺序由服务端 map 遍历决定，解析结果不受影响', () => {
+    expect(parseCounterSource('node=worker22622,boot_id=aaa-111')).toBe('aaa-111');
+    expect(parseCounterSource('boot_id=aaa-111,node=worker22622')).toBe('aaa-111');
+  });
+
+  it('没有可用来源时返回空串', () => {
+    expect(parseCounterSource('')).toBe('');
+    expect(parseCounterSource('foo=bar')).toBe('');
+    expect(parseCounterSource('boot_id=')).toBe('');
+  });
+
+  it('值里带等号时按第一个等号切分', () => {
+    expect(parseCounterSource('node=a=b')).toBe('a=b');
+  });
+});
+
+describe('toCounterRates（按来源标识分源）', () => {
+  it('带来源标识时按来源分别差分，不产生跨源假尖峰', () => {
+    // 两台克隆机共用一条 agent 记录，累计基线相差 1e12，时间上交织上报。
+    const samples: MetricSample[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const ts = 1000 + i * 60;
+      samples.push({ ...sample('net_rx_bytes', 1e12 + i * 600, ts), tags: 'boot_id=aaa,node=host-a' });
+      samples.push({ ...sample('net_rx_bytes', 2e12 + i * 600, ts + 30), tags: 'boot_id=bbb,node=host-b' });
+    }
+    const rates = toCounterRates(samples);
+    // 每个来源各 8 个点，首点无前驱 → 各产出 7 个速率
+    expect(rates).toHaveLength(14);
+    rates.forEach((row) => {
+      expect(row.value).toBeCloseTo(600 / 60, 6);
+    });
+  });
+
+  it('两个来源的值域重叠时也各自独立差分', () => {
+    const samples: MetricSample[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const ts = 1000 + i * 60;
+      samples.push({ ...sample('net_rx_bytes', 1000 + i * 600, ts), tags: 'boot_id=aaa,node=host-a' });
+      samples.push({ ...sample('net_rx_bytes', 1005 + i * 600, ts + 30), tags: 'boot_id=bbb,node=host-b' });
+    }
+    const rates = toCounterRates(samples);
+    expect(rates).toHaveLength(6);
+    const max = Math.max(...rates.map((row) => row.value));
+    expect(max).toBeCloseTo(600 / 60, 6);
+  });
+
+  it('带标签与无标签的采样点分区处理，不跨区差分', () => {
+    const samples: MetricSample[] = [
+      { ...sample('net_rx_bytes', 1e12, 1000), tags: 'boot_id=aaa,node=host-a' },
+      { ...sample('net_rx_bytes', 1e12 + 600, 1060), tags: 'boot_id=aaa,node=host-a' },
+      { ...sample('net_rx_bytes', 5e12, 1000), tags: '' },
+      { ...sample('net_rx_bytes', 5e12 + 600, 1060), tags: '' },
+    ];
+    const rates = toCounterRates(samples);
+    expect(rates).toHaveLength(2);
+    rates.forEach((row) => {
+      expect(row.value).toBeCloseTo(600 / 60, 6);
+    });
+  });
+
+  it('来源内计数器回绕时丢弃该点', () => {
+    const samples: MetricSample[] = [
+      { ...sample('net_rx_bytes', 5000, 1000), tags: 'boot_id=aaa,node=host-a' },
+      { ...sample('net_rx_bytes', 10, 1060), tags: 'boot_id=aaa,node=host-a' },
+      { ...sample('net_rx_bytes', 610, 1120), tags: 'boot_id=aaa,node=host-a' },
+    ];
+    const rates = toCounterRates(samples);
+    expect(rates).toHaveLength(1);
+    expect(rates[0].value).toBeCloseTo(600 / 60, 6);
   });
 });
 
