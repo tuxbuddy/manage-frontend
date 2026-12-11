@@ -7,8 +7,8 @@ import {
   isCounterMetric,
   latestRowsFromSeries,
   metricUnit,
+  toCounterRates,
   toEpochSeconds,
-  toRateSamples,
 } from './metric-format';
 import type { MetricSample } from '@/manage/api';
 
@@ -30,14 +30,14 @@ describe('isCounterMetric', () => {
   });
 });
 
-describe('toRateSamples', () => {
+describe('toCounterRates', () => {
   it('按真实时间间隔差分成速率', () => {
     const samples = [
       sample('net_rx_bytes', 1000, 1000),
       sample('net_rx_bytes', 2000, 1060),
       sample('net_rx_bytes', 5000, 1120),
     ];
-    const rates = toRateSamples(samples);
+    const rates = toCounterRates(samples);
     expect(rates).toHaveLength(2);
     expect(rates[0].value).toBeCloseTo(1000 / 60, 6);
     expect(rates[1].value).toBeCloseTo(3000 / 60, 6);
@@ -45,32 +45,89 @@ describe('toRateSamples', () => {
   });
 
   it('缺桶（时间间隔变大）时速率仍按真实间隔计算', () => {
-    const rates = toRateSamples([sample('net_rx_bytes', 0, 1000), sample('net_rx_bytes', 600, 1060)]);
+    const rates = toCounterRates([sample('net_rx_bytes', 0, 1000), sample('net_rx_bytes', 600, 1060)]);
     expect(rates[0].value).toBeCloseTo(10, 6);
   });
 
   it('输入乱序时先按时间排序再差分', () => {
-    const rates = toRateSamples([sample('net_rx_bytes', 2000, 1060), sample('net_rx_bytes', 1000, 1000)]);
+    const rates = toCounterRates([sample('net_rx_bytes', 2000, 1060), sample('net_rx_bytes', 1000, 1000)]);
     expect(rates).toHaveLength(1);
     expect(rates[0].value).toBeCloseTo(1000 / 60, 6);
   });
 
-  it('计数器回绕（数值变小）时速率按 0 处理', () => {
-    const rates = toRateSamples([sample('net_rx_bytes', 5000, 1000), sample('net_rx_bytes', 10, 1060)]);
-    expect(rates[0].value).toBe(0);
+  it('计数器回绕（数值变小）时不产出速率', () => {
+    // 回绕后当前值低于此前所有采样点，找不到同源前驱，
+    // 宁可丢弃该点，也不能与别的物理机做差分。
+    const rates = toCounterRates([sample('net_rx_bytes', 5000, 1000), sample('net_rx_bytes', 10, 1060)]);
+    expect(rates).toHaveLength(0);
   });
 
-  it('时间戳相同的相邻点被跳过', () => {
-    const rates = toRateSamples([sample('net_rx_bytes', 1000, 1000), sample('net_rx_bytes', 2000, 1000)]);
+  it('时间戳相同的相邻点无法配对', () => {
+    const rates = toCounterRates([sample('net_rx_bytes', 1000, 1000), sample('net_rx_bytes', 2000, 1000)]);
     expect(rates).toHaveLength(0);
   });
 
   it('单个采样点无法差分，返回空序列', () => {
-    expect(toRateSamples([sample('net_rx_bytes', 1000, 1000)])).toHaveLength(0);
+    expect(toCounterRates([sample('net_rx_bytes', 1000, 1000)])).toHaveLength(0);
   });
 
   it('空序列返回空序列', () => {
-    expect(toRateSamples([])).toHaveLength(0);
+    expect(toCounterRates([])).toHaveLength(0);
+  });
+
+  it('多台克隆机交织上报时不产生基线级假尖峰', () => {
+    // 同一 agent 记录承载两台克隆机，累计基线相差 1e12（1 TB），时间上交织上报。
+    // 按时间相邻差分会把基线切换当成流量，产生 TB/s 级假尖峰。
+    const samples: MetricSample[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const ts = 1000 + i * 60;
+      samples.push(sample('net_rx_bytes', 1e12 + i * 600, ts));
+      samples.push(sample('net_rx_bytes', 2e12 + i * 600, ts + 30));
+    }
+    const rates = toCounterRates(samples);
+    expect(rates.length).toBeGreaterThan(0);
+    const max = Math.max(...rates.map((row) => row.value));
+    expect(max).toBeLessThan(600);
+  });
+
+  it('两台克隆机的值域在窗口内重叠时同样不产生假尖峰', () => {
+    // 基线差（500）小于窗口内单台的累计增长，两台机器的值域会重叠，
+    // 任何按值域切分的做法都会把它们混在一起。
+    const samples: MetricSample[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const ts = 1000 + i * 60;
+      samples.push(sample('net_rx_bytes', 1e12 + i * 600, ts));
+      samples.push(sample('net_rx_bytes', 1e12 + 500 + i * 600, ts + 30));
+    }
+    const rates = toCounterRates(samples);
+    expect(rates.length).toBeGreaterThan(0);
+    const max = Math.max(...rates.map((row) => row.value));
+    // 真实速率为 10 B/s，重叠场景允许少量错配，但不能出现基线级跳变
+    expect(max).toBeLessThan(1000);
+  });
+
+  it('样本极少时的跨源跳变被剔除', () => {
+    // 只有 3 个采样点：第 2 个点与第 1 个点不同源（基线相差 1e12），
+    // 该次差分是基线切换而不是流量，必须被剔除。
+    const samples = [
+      sample('net_rx_bytes', 1000, 1000),
+      sample('net_rx_bytes', 1e12, 1060),
+      sample('net_rx_bytes', 1e12 + 100, 1120),
+    ];
+    const rates = toCounterRates(samples);
+    expect(rates).toHaveLength(1);
+    expect(rates[0].value).toBeCloseTo(100 / 60, 6);
+  });
+
+  it('同一台机器的真实大流量不被误剔除', () => {
+    const samples = [
+      sample('net_rx_bytes', 0, 1000),
+      sample('net_rx_bytes', 1e6, 1060),
+      sample('net_rx_bytes', 5e8, 1120),
+    ];
+    const rates = toCounterRates(samples);
+    expect(rates).toHaveLength(2);
+    expect(rates[1].value).toBeCloseTo((5e8 - 1e6) / 60, 3);
   });
 });
 
@@ -195,6 +252,27 @@ describe('aggregateCounterRates', () => {
 
   it('空输入返回空序列', () => {
     expect(aggregateCounterRates([], 60)).toHaveLength(0);
+  });
+
+  it('克隆机交织上报聚合后不产生假尖峰', () => {
+    const samples: MetricSample[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const ts = 1000 + i * 60;
+      samples.push(sample('net_rx_bytes', 1e12 + i * 600, ts));
+      samples.push(sample('net_rx_bytes', 2e12 + i * 600, ts + 30));
+    }
+    const rates = aggregateCounterRates(samples, 60);
+    const max = Math.max(...rates.map((row) => row.value));
+    expect(max).toBeLessThan(600);
+  });
+
+  it('since 参数剔除预热窗口的速率', () => {
+    const samples = [
+      sample('net_rx_bytes', 1000, 1000),
+      sample('net_rx_bytes', 2000, 1060),
+      sample('net_rx_bytes', 3000, 1120),
+    ];
+    expect(aggregateCounterRates(samples, 60, 'net_rx_bytes', 1100)).toHaveLength(1);
   });
 });
 

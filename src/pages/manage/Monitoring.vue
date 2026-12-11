@@ -183,11 +183,12 @@ import { formatTime } from '@/manage/format';
 import { CHART_COLORS } from '@/manage/terms';
 import {
   aggregateCounterRates,
+  COUNTER_WARMUP_SECONDS,
   formatMetric,
   isCounterMetric,
   latestRowsFromSeries,
   metricUnit,
-  toRateSamples,
+  toCounterRates,
 } from '@/pages/manage/utils/metric-format';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
@@ -587,15 +588,7 @@ async function query() {
         ),
       ),
       Promise.all(
-        counterMetrics.map((metric) =>
-          metricApi.query(projectId.value, {
-            agent_id: agentId.value || undefined,
-            metric,
-            from,
-            to,
-            limit: 10000,
-          }),
-        ),
+        counterMetrics.map((metric) => fetchCounterSamples(metric, from, to)),
       ),
     ]);
     const next: Record<string, MetricSample[]> = {};
@@ -616,9 +609,10 @@ async function query() {
         }));
     });
     counterMetrics.forEach((metric, index) => {
-      const raw = rawResults[index].list || [];
+      const raw = rawResults[index] || [];
       counts[metric] = raw.length;
-      next[metric] = aggregateCounterRates(raw, step, metric);
+      // since=from：剔除预热窗口的数据，预热样本只用于给窗口起点配到同源前驱
+      next[metric] = aggregateCounterRates(raw, step, metric, from);
     });
     samplesByMetric.value = next;
     rawCounts.value = counts;
@@ -631,6 +625,41 @@ async function query() {
   }
 }
 
+// 原始采样点接口单次最多返回 10000 条（超出后按时间倒序截断，最早的数据会被丢掉），
+// 因此长窗口按时间切片分批拉取，保证 6h/24h 窗口能覆盖完整区间。
+const COUNTER_QUERY_LIMIT = 10000;
+// 每片时长（秒）：单片原始采样点控制在万条以内。
+const COUNTER_CHUNK_SECONDS = 7200;
+// 切片数量上限：更长的窗口不再继续切片，避免请求风暴（此时覆盖区间会被截断）。
+const COUNTER_MAX_CHUNKS = 12;
+
+async function fetchCounterSamples(metric: string, from: number, to: number): Promise<MetricSample[]> {
+  const span = Math.max(to - from, 1);
+  const chunkCount = Math.min(COUNTER_MAX_CHUNKS, Math.max(1, Math.ceil(span / COUNTER_CHUNK_SECONDS)));
+  const chunkSpan = span / chunkCount;
+  const tasks: Array<Promise<MetricSample[]>> = [];
+  for (let i = 0; i < chunkCount; i += 1) {
+    const start = Math.floor(from + i * chunkSpan);
+    const end = i === chunkCount - 1 ? to : Math.ceil(start + chunkSpan);
+    tasks.push(
+      metricApi
+        .query(projectId.value, {
+          agent_id: agentId.value || undefined,
+          metric,
+          // 每片额外向前取一段预热历史，保证片首的采样点也能配到同源前驱
+          from: start - COUNTER_WARMUP_SECONDS,
+          to: end,
+          limit: COUNTER_QUERY_LIMIT,
+        })
+        .then((result) => result.list || []),
+    );
+  }
+  const lists = await Promise.all(tasks);
+  const merged = new Map<number, MetricSample>();
+  lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
+  return Array.from(merged.values());
+}
+
 // 单节点模式下图表未选中的累计计数器没有序列可差分，按指标补一次窄窗口原始采样换算速率。
 async function fetchCounterRates(agentID: number, counterMetrics: string[], to: number) {
   const rates: Record<string, { value: number; ts: number }> = {};
@@ -641,14 +670,15 @@ async function fetchCounterRates(agentID: number, counterMetrics: string[], to: 
       metricApi.query(projectId.value, {
         agent_id: agentID,
         metric,
-        from,
+        // 额外向前取一段预热历史，让窗口起点也能配到同源前驱
+        from: from - COUNTER_WARMUP_SECONDS,
         to,
-        limit: 200,
+        limit: 2000,
       }),
     ),
   );
   results.forEach((result, index) => {
-    const samples = toRateSamples(result.list || []);
+    const samples = toCounterRates(result.list || []);
     const last = samples[samples.length - 1];
     if (last) rates[counterMetrics[index]] = { value: last.value, ts: last.ts };
   });
