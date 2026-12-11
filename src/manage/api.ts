@@ -676,8 +676,10 @@ export const instanceApi = {
     patch<{ cluster: Cluster }>(`/api/v1/clusters/${clusterId}`, data),
   deleteCluster: (clusterId: number) => del<{ ok: boolean }>(`/api/v1/clusters/${clusterId}`),
   overview: (projectId: number) => get<ProjectOverview>(`/api/v1/projects/${projectId}/overview`),
+  // 筛选维度彼此独立：status=准入状态(allowed/blocked)，online_state=设备在线状态(online/offline)，
+  // server_sub_type=设备类型(physical/virtual)，asset_id=固资编号，keyword=IP/主机名/MAC。
   listInstances: (projectId: number,
-    params: { page?: number; page_size?: number; status?: string; keyword?: string; cluster_id?: number; os_name?: string; os_kernel?: string }) =>
+    params: { page?: number; page_size?: number; status?: string; keyword?: string; cluster_id?: number; os_name?: string; os_kernel?: string; asset_id?: string; server_sub_type?: string; online_state?: string }) =>
     get<PageData<Agent>>(`/api/v1/projects/${projectId}/instances`, params as Record<string, unknown>),
   quickSearch: (keyword: string) =>
     get<{ list: Agent[] }>('/api/v1/instances/quick-search', { keyword }),

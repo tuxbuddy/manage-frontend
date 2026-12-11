@@ -55,6 +55,9 @@
       <t-form-item label="Agent 状态">
         <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 150px" @change="reload" />
       </t-form-item>
+      <t-form-item label="设备类型">
+        <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 150px" @change="reload" />
+      </t-form-item>
       <t-form-item label="IP / 关键字">
         <t-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @enter="reload" @clear="reload" />
       </t-form-item>
@@ -241,6 +244,7 @@ import {
 import { formatTime } from '@/manage/format';
 import { agentInstalledTag, agentStatusOf, deviceTypeLabel, TERMS } from '@/manage/terms';
 import { useProjectScope } from '@/manage/projectScope';
+import { buildInstanceQuery } from '@/pages/manage/utils/host-list-query';
 import { publishPageSelection } from '@/manage/pageContext';
 import StatCard from '@/manage/components/StatCard.vue';
 import ToolBox from '@/manage/components/ToolBox.vue';
@@ -258,9 +262,12 @@ const rows = ref<Agent[]>([]);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
-const clusterFilter = ref(Number(route.query.cluster_id || 0));
+// 未指定环境时保持 undefined：0 会被 t-select 当成一个不存在的选项渲染成「环境 0」。
+const clusterFilter = ref<number | undefined>(route.query.cluster_id ? Number(route.query.cluster_id) : undefined);
 const assetFilter = ref('');
 const statusFilter = ref('');
+// 设备类型是独立筛选维度（对应后端 server_sub_type），不能混进 keyword。
+const typeFilter = ref('');
 const keyword = ref('');
 const osFilter = ref('');
 const kernelFilter = ref('');
@@ -275,6 +282,7 @@ watchEffect(() => {
       project_id: projectId.value || undefined,
       cluster_id: clusterFilter.value || undefined,
       status: statusFilter.value || undefined,
+      server_sub_type: typeFilter.value || undefined,
       keyword: keyword.value || undefined,
       selected: selected.value.length,
       total: total.value,
@@ -283,10 +291,17 @@ watchEffect(() => {
   );
 });
 
+// 「Agent 状态」下拉：在线/离线属于在线状态维度（后端 online_state），
+// 已封禁属于准入状态维度（后端 status），下拉值在 loadInstances 里分派到对应参数。
 const statusOptions = [
   { label: '设备在线', value: 'online' },
   { label: '设备离线', value: 'offline' },
   { label: '已封禁', value: 'blocked' },
+];
+const typeOptions = [
+  { label: '物理机', value: 'physical' },
+  { label: '虚拟机', value: 'virtual' },
+  { label: '未知', value: 'unknown' },
 ];
 const clusterOptions = computed(() => clusters.value.map((item) => ({ value: item.id, label: item.name })));
 
@@ -393,18 +408,28 @@ const offlineTips = computed(() => {
 });
 const tipColor = computed(() => ((overview.value?.offline_count ?? 0) > 0 ? '#f5222d' : '#008858'));
 
+// 统计卡点击 = 切换独立筛选维度：设备类型走 server_sub_type，Agent 离线走 online_state。
+// 此前两者都被塞进 keyword/status：后端 keyword 只匹配主机名/IP/MAC（必然 0 条），
+// 而 status 只接受 allowed/blocked（准入状态），传 offline 会直接 400。
 function filterByType(type: string) {
-  keyword.value = type;
+  typeFilter.value = type;
+  keyword.value = '';
+  assetFilter.value = '';
+  statusFilter.value = '';
   reload();
 }
 function filterByOffline() {
+  typeFilter.value = '';
+  keyword.value = '';
+  assetFilter.value = '';
   statusFilter.value = 'offline';
   reload();
 }
 function clearFilters(refresh = true) {
-  clusterFilter.value = 0;
+  clusterFilter.value = undefined;
   assetFilter.value = '';
   statusFilter.value = '';
+  typeFilter.value = '';
   keyword.value = '';
   osFilter.value = '';
   kernelFilter.value = '';
@@ -425,15 +450,17 @@ async function loadInstances() {
   if (!projectId.value) return;
   loading.value = true;
   try {
-    const data = await instanceApi.listInstances(projectId.value, {
+    const data = await instanceApi.listInstances(projectId.value, buildInstanceQuery({
       page: page.value,
       page_size: pageSize.value,
-      status: statusFilter.value || undefined,
-      keyword: [keyword.value, assetFilter.value].filter(Boolean).join(' ').trim() || undefined,
-      cluster_id: clusterFilter.value || undefined,
-      os_name: osFilter.value || undefined,
-      os_kernel: kernelFilter.value || undefined,
-    });
+      status: statusFilter.value,
+      type: typeFilter.value,
+      keyword: keyword.value,
+      assetId: assetFilter.value,
+      clusterId: clusterFilter.value,
+      osName: osFilter.value,
+      osKernel: kernelFilter.value,
+    }));
     rows.value = data.list || [];
     total.value = data.total || 0;
   } catch (error: any) {
