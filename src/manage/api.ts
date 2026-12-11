@@ -876,7 +876,7 @@ export interface MenuItem {
 }
 
 export const auditApi = {
-  list: (params: { page?: number; page_size?: number; action?: string; path?: string; keyword?: string; user_id?: number }) =>
+  list: (params: { page?: number; page_size?: number; action?: string; path?: string; keyword?: string; user_id?: number; from?: string; to?: string }) =>
     get<PageData<AuditLog>>('/api/v1/audit/logs', params as Record<string, unknown>),
   browse: (path: string) => post<{ ok: boolean }>('/api/v1/audit/browse', { path }),
   menus: () => get<{ list: MenuItem[] }>('/api/v1/permissions/menus'),

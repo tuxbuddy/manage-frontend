@@ -28,6 +28,31 @@
       <t-form-item label="关键字">
         <t-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload" />
       </t-form-item>
+      <t-form-item label="时间范围">
+        <div class="audit-range">
+          <t-date-range-picker
+            v-model="dateRange"
+            enable-time-picker
+            allow-input
+            value-type="YYYY-MM-DD HH:mm:ss"
+            clearable
+            style="width: 340px"
+            placeholder="开始 - 结束"
+            :popup-props="{ onVisibleChange: onRangePopupVisibleChange }"
+            @pick="onRangePick"
+            @change="onRangeChange"
+          />
+          <div class="audit-range__quick">
+            <t-button size="small" variant="text" @click="applyQuickRange('1h')">最近1小时</t-button>
+            <t-button size="small" variant="text" @click="applyQuickRange('today')">今天</t-button>
+            <t-button size="small" variant="text" @click="applyQuickRange('7d')">近7天</t-button>
+            <t-button size="small" variant="text" @click="applyQuickRange('30d')">近30天</t-button>
+          </div>
+          <span class="audit-range__hint">
+            面板点选：先选开始日期 → 点面板「确定」→ 再选结束日期 → 点「确定」；也可直接键入日期时间
+          </span>
+        </div>
+      </t-form-item>
     </SearchBox>
 
     <t-loading :loading="loading">
@@ -60,6 +85,7 @@ import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { auditApi, type AuditLog } from '@/manage/api';
+import { buildQuickRange, toUnixSeconds, type AuditQuickRange } from '@/pages/manage/utils/audit-time-range';
 import { formatTime } from '@/manage/format';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
@@ -68,6 +94,11 @@ const loading = ref(false);
 const action = ref('');
 const path = ref('');
 const keyword = ref('');
+// 时间范围对齐原版操作记录页的「时间」筛选（后端 audit/logs 支持 from/to）。
+// 组件回填的是 "YYYY-MM-DD HH:mm:ss" 字符串，这里转成后端认的秒级 unix 时间。
+// 起止各自独立：只填一端时只按那一端过滤，不静默忽略用户的输入。
+const dateRange = ref<string[]>([]);
+
 const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
@@ -108,6 +139,7 @@ async function load() {
       page: page.value, page_size: pageSize.value,
       action: action.value || undefined, path: path.value || undefined,
       keyword: keyword.value || undefined,
+      from: toUnixSeconds(dateRange.value?.[0]), to: toUnixSeconds(dateRange.value?.[1]),
     });
     rows.value = data.list || [];
     total.value = data.total || 0;
@@ -122,10 +154,38 @@ function reload() {
   load();
 }
 
+// TDesign 的日期范围面板在 enable-time-picker 下是「两段式确认」：
+// 选开始日期 → 面板「确定」→ 选结束日期 → 面板「确定」。
+// 如果不点中间的「确定」就连点两个日期，第二次会静默覆盖开始日期，
+// 用户看到的是「选了两次只剩一个」而不知该点哪里，这里给出明确提示。
+let lastPickPartial = '';
+function onRangePick(_date: unknown, context: { partial?: string } = {}) {
+  const partial = context.partial || '';
+  if (partial === 'start' && lastPickPartial === 'start') {
+    MessagePlugin.info('已重选开始日期：面板点选需先点「确定」，再选结束日期');
+  }
+  lastPickPartial = partial;
+}
+function onRangeChange() {
+  lastPickPartial = '';
+}
+function onRangePopupVisibleChange(visible: boolean) {
+  // 面板关闭后重置，避免下次打开时把上一次的选择误判成「连续点了两次」。
+  if (!visible) lastPickPartial = '';
+}
+// 快捷范围：常见窗口一键命中，同时保留时分秒精度（最近1小时）。
+function applyQuickRange(kind: AuditQuickRange) {
+  const { from, to } = buildQuickRange(kind);
+  dateRange.value = [from, to];
+  lastPickPartial = '';
+  reload();
+}
+
 function clearFilters() {
   action.value = '';
   path.value = '';
   keyword.value = '';
+  dateRange.value = [];
   reload();
 }
 
@@ -137,5 +197,25 @@ onMounted(load);
 .audit-title {
   font-size: 18px;
   font-weight: 600;
+}
+
+.audit-range {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+
+  &__quick {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: -2px;
+  }
+
+  &__hint {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    line-height: 18px;
+  }
 }
 </style>
