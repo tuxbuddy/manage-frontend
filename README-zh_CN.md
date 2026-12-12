@@ -1,75 +1,118 @@
-# 旧系统 · Web 前端
+# manage-frontend · TuxBuddy 管理控制台前端
 
 简体中文 | [English](./README.md)
 
-[**旧系统**](../../README.md) 的 Web 控制台：基于 Vue 3 + Vite + TDesign 的单页应用，与
-`manager/backend/` 下的后端服务交互。
+`tuxbuddy` 三件套的 Web 前端：`manage-service`（控制面后端）+ `manage-agent`（受管节点 agent）+ 本仓（Vue 3 + Vite + TDesign 单页应用）。
 
-> 仓库总览见根目录 [`README.md`](../../README.md)；10 分钟上手见
-> [`docs/QUICKSTART.md`](../../docs/QUICKSTART.md)；
-> 前端在整体架构中的定位见
-> [`docs/architecture/frontend-app.md`](../../docs/architecture/frontend-app.md)。
+> **迁移现状（2026-12）**：旧控制面（tRPC / footstone / sysdiagnose 体系）页面已全部下线，路由表中所有旧路径（`/login`、`/instance`、`/repository` 等）仅做重定向。当前唯一在用的入口是 `/manage/*` 控制台，直接调用 `manage-service` API；AI 助手页经 `/api/v2/ai` 代理调用 ai-service。旧域源码仍在 `src/pages/` 下等待清理（见 issue #7）。
+
+## manage-service 控制台（/manage/*，已接入新 API）
+
+独立令牌（localStorage `manage_token`）、独立 API 客户端（`src/manage/api.ts`，`VITE_SERVICE_API` 指向后端）、独立布局（`ManageLayout.vue`）。
+
+| 路由 | 页面 |
+|---|---|
+| `/manage/login` | 登录（`/api/v1/auth/login`） |
+| `/manage/dashboard` | 部门总览 |
+| `/manage/instances`、`/manage/instances/by-ip/:ip`、`/manage/instances/:id` | 主机列表与详情 |
+| `/manage/clusters` | 环境 |
+| `/manage/plugins` | 插件管理 |
+| `/manage/monitoring` | 整机监控 |
+| `/manage/operations` | 运维任务 |
+| `/manage/artifacts` | 物料管理 |
+| `/manage/organization` | 组织架构 |
+| `/manage/audit` | 操作记录 |
+| `/manage/projects`、`/manage/projects/list`、`/manage/projects/:id` | 部门信息 |
+| `/manage/agents` | 节点准入 |
+| `/manage/repositories`、`/manage/repositories/:id` | 仓库管理 |
+| `/manage/repository-tasks`、`/manage/repository-nodes`、`/manage/repository-sources`、`/manage/repository-ops` | 仓库域子页 |
+| `/manage/commands` | 命令助手 |
+| `/manage/users` | 用户管理（仅超级管理员） |
+| `/manage/ai` | AI 智能助手（ai-service，SSE） |
+| `/manage/403` | 无权限页 |
+
+## `src/pages/` 各域现状
+
+| 域 | 状态 | 后端 |
+|---|---|---|
+| `manage/` | **在用**（新控制台全部页面） | manage-service |
+| `ai/` | **在用**（`/manage/ai`） | ai-service |
+| `repository/` | 旧控制面残留，不在路由表；单测仍在维护（`npm run test:repository`） | 旧 tRPC |
+| `instance/` `monitor/` `osportrait/` `permission_manage/` `plugin/` `project/` `setting/` `result/` `login/`（旧） | 旧控制面残留，不在路由表，等待清理 | 旧 tRPC |
 
 ## 技术栈
 
 | 模块 | 选型 |
 |------|------|
-| 框架 | Vue 3（Composition API） |
-| 构建 | Vite 6（需要 Node.js 20+） |
-| UI | TDesign for Vue 3 |
-| 状态 | Pinia |
-| 路由 | Vue Router 4 |
-| 图表 | ECharts 5 |
-| 规范 | ESLint 8 + Stylelint + Husky + commitlint |
+| 框架 | Vue 3.5（Composition API） |
+| 构建 | Vite 7（需要 Node.js 20+） |
+| UI | TDesign for Vue 3（版本锁定 1.10.7，见 vite.config.mts 内说明） |
+| 状态 | Pinia 4 + persistedstate |
+| 路由 | Vue Router 5（hash 模式） |
+| 图表 | 自研 SVG 图表组件（`MetricChart` 等），无 ECharts 依赖 |
+| 测试 | Vitest 4（单元）+ Playwright（e2e） |
+| 规范 | ESLint 9 + Stylelint 18 + Husky + commitlint |
 
-## 目录结构（`manager/frontend/` 内）
+## 目录结构
 
 ```
 src/
 ├── assets/          # 图片 / 字体 / svg
 ├── components/      # 公共组件
-├── config/          # 全局常量 / 主题 / host
-├── layouts/         # 布局骨架
-├── pages/           # 业务页面（按路由组织）
-├── router/          # 路由模块（自动装载）
-├── service/         # HTTP / TRPC 接口封装
+├── config/          # 环境变量 / 全局常量 / 主题
+├── hooks/           # 组合式函数
+├── layouts/         # 旧控制面布局骨架（仅残留页引用，等待清理）
+├── manage/          # manage-service API 客户端、格式化、通知、页面上下文
+├── pages/           # 业务页面（见上表各域现状）
+├── router/          # 路由表（旧路径集中重定向到 /manage/*）
+├── service/         # 旧控制面 HTTP / TRPC 接口封装（残留）
 ├── store/           # Pinia 数据
 ├── style/           # 全局 less / tokens
-└── utils/           # request / charts / color 工具
+└── utils/           # http / crypto / charts / color 工具
+scripts/             # 构建辅助、测试配置、README 一致性检查
 deploy/              # 容器镜像 Dockerfile 与 nginx.conf.tpl
-vite.config.mts      # dev server 将后端接口代理到 127.0.0.1
+vite.config.mts      # dev server 代理与构建分包
+vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 ```
 
 ## 脚本一览
 
 | 命令 | 说明 |
 |------|------|
-| `make deps` | `npm install`（沿用 `.npmrc` 中的 `legacy-peer-deps`） |
+| `make deps` | `npm install`（沿用 `.npmrc`） |
 | `make build` | 生产构建 → `dist/` |
 | `npm run dev` / `dev:linux` | 开发服务器，默认 `0.0.0.0:3070`，含后端代理 |
+| `npm test` | 全量单元测试（Vitest 统一入口，失败非零退出） |
+| `npm run test:operations` / `test:repository` | 按域运行单元测试 |
+| `npm run test:coverage` | 单元测试 + 覆盖率报告 |
+| `npm run test:e2e` | Playwright E2E（需浏览器环境，不随 `npm test` 运行） |
 | `npm run lint[:fix]` | ESLint（`--max-warnings 0`） |
 | `npm run stylelint[:fix]` | Stylelint 检查 .vue/.less |
+| `npm run typecheck` / `typecheck:manage` | vue-tsc 类型检查 |
+| `npm run check:docs` | README 页面清单/链接/scripts 与实现一致性检查 |
 | `npm run preview` | 预览已构建的 `dist/` |
 
 ## 本地开发
 
 ```bash
-cd manager/frontend
-nvm use 18         # 如使用 nvm
-make deps          # npm ci / npm install
-npm run dev:linux  # 开发服务器，浏览器打开 http://127.0.0.1:3070
+nvm use 20         # 需要 Node.js >= 20
+npm ci
+
+# 终端 1：后端（默认 admin / admin123，SQLite）
+cd ../manage-service && make run
+
+# 终端 2：前端
+npm run dev        # 浏览器打开 http://127.0.0.1:3070/#/manage/login
 ```
 
-Vite 开发服务器默认将 TRPC/HTTP 请求代理到 `127.0.0.1:21000`（footstone）与
-`127.0.0.1:21006`（sysdiagnose）。请先按
-[`docs/QUICKSTART.md`](../../docs/QUICKSTART.md) 启动对应后端服务。
+开发服务器代理（可在 `.env.development` 覆盖）：
 
-后端运行在其他地址时，可在 `.env.development` 中覆盖任一目标：
-
-```dotenv
-VITE_FOOTSTONE_TARGET=http://127.0.0.1:21000
-VITE_SYSDIAGNOSE_TARGET=http://127.0.0.1:21006
-```
+| 代理 | 默认目标 | 环境变量 |
+|---|---|---|
+| `/api/v1`（manage-service，经 `VITE_SERVICE_API` 直连） | `http://127.0.0.1:18080` | `VITE_SERVICE_API` |
+| `/api/v2/ai`（ai-service，SSE） | `http://127.0.0.1:8000` | `VITE_AI_TARGET` |
+| `/trpc`（旧控制面 footstone） | `http://127.0.0.1:21000` | `VITE_FOOTSTONE_TARGET` |
+| `/trpc.旧系统.sysdiagnose` | `http://127.0.0.1:21006` | `VITE_SYSDIAGNOSE_TARGET` |
 
 ## 浏览器兼容
 
@@ -77,5 +120,4 @@ Chromium 系（Chrome、Edge）≥ 84，Firefox ≥ 83，Safari ≥ 14.1，不�
 
 ## 许可
 
-前端子目录 **TDesign** 相关资源遵循 **MIT** 协议（见 [`LICENSE`](./LICENSE)）；本目录其余
-第一方代码继承仓库根目录的 GNU General Public License v2.0（见 [`../../LICENSE`](../../LICENSE)）。
+前端内嵌 **TDesign** 相关资源遵循 **MIT** 协议（见 [`LICENSE`](./LICENSE)）。

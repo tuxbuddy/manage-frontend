@@ -1,114 +1,123 @@
-# manage-frontend · 旧系统 Web 管理台
-
-> `tuxmanger` 三件套的前端：`manage-service`（控制面）+ `manage-agent`（受管节点 agent）+ `manage-frontend`（本仓）。
->
-> **迁移现状**：Vue 3 + Vite + TDesign 单页应用已整体迁入本仓，`npm ci && npm run build` 可构建通过。页面目前仍调用旧 `manager/backend` 的接口；第一阶段后端（`manage-service`）已提供受管节点资产域 API，前端页面到新 API 的逐页迁移还没开始。
->
-> - 新后端地址通过 `.env.development` 的 `VITE_SERVICE_API`（默认 `http://127.0.0.1:18080`）预留，页面迁移时接入。
-> - 原 README 描述的是旧仓目录结构，`../../README.md` 等相对链接在独立仓中不再适用，页面迁移时一并整理。
-
-## manage-service 控制台（已接入）
-
-`/manage/*` 是一套与旧控制面完全隔离的控制台页面（独立令牌、独立 API 客户端、独立布局）：
-
-| 路由 | 页面 | 说明 |
-|---|---|---|
-| `/manage/login` | 登录 | 调用 `manage-service` 的 `/api/v1/auth/login`；默认令牌存于 localStorage `manage_token`，`VITE_AUTH_MODE=cookie` 可切换 HttpOnly Cookie / BFF 会话（见 [`docs/auth-cookie-migration.md`](./docs/auth-cookie-migration.md)） |
-| `/manage/projects` | 项目 | 列表/新建/改名、成员查看与添加（按项目角色显示操作） |
-| `/manage/agents` | 节点 | 列表/过滤/封禁/解禁，15 秒自动刷新 |
-| `/manage/repositories` | 仓库 | 按项目查看/新建仓库（rpm/deb）、管理上游源、触发可达性检查与 RPM 同步、查看包索引 |
-| `/manage/users` | 用户 | 仅超级管理员可见，创建用户 |
-
-启动方式（两个进程）：
-
-```bash
-# 终端 1：后端（默认 admin / admin123，SQLite）
-cd ../manage-service && make run
-
-# 终端 2：前端（Vite，3070 端口）
-npm run dev
-# 打开 http://127.0.0.1:3070/#/manage/login
-```
-
-实现位置：`src/manage/api.ts`（axios 客户端 + 会话）、`src/manage/format.ts`、`src/pages/manage/*.vue`；路由在 `src/router/index.js` 注册，`src/permission.js` 对 `/manage/*` 提前放行以跳过旧控制面守卫。
+# manage-frontend · TuxBuddy 管理控制台前端
 
 [简体中文](./README-zh_CN.md) | English
 
-The web console of [**旧系统**](../../README.md): a Vue 3 + Vite + TDesign single-page
-application that talks to the backend services in `manager/backend/`.
+`tuxbuddy` 三件套的 Web 前端：`manage-service`（控制面后端）+ `manage-agent`（受管节点 agent）+ 本仓（Vue 3 + Vite + TDesign 单页应用）。
 
-> Looking for the repo overview? See the root [`README.md`](../../README.md).
-> First-run end-to-end walkthrough: [`docs/QUICKSTART.md`](../../docs/QUICKSTART.md).
-> Where the frontend fits in the system: [`docs/architecture/frontend-app.md`](../../docs/architecture/frontend-app.md).
+> **迁移现状（2026-12）**：旧控制面（tRPC / footstone / sysdiagnose 体系）页面已全部下线，路由表中所有旧路径（`/login`、`/instance`、`/repository` 等）仅做重定向。当前唯一在用的入口是 `/manage/*` 控制台，直接调用 `manage-service` API；AI 助手页经 `/api/v2/ai` 代理调用 ai-service。旧域源码仍在 `src/pages/` 下等待清理（见 issue #7）。
+
+## manage-service 控制台（/manage/*，已接入新 API）
+
+独立令牌（localStorage `manage_token`）、独立 API 客户端（`src/manage/api.ts`，`VITE_SERVICE_API` 指向后端）、独立布局（`ManageLayout.vue`）。
+
+| 路由 | 页面 |
+|---|---|
+| `/manage/login` | 登录（`/api/v1/auth/login`）；默认令牌存于 localStorage `manage_token`，`VITE_AUTH_MODE=cookie` 可切换 HttpOnly Cookie / BFF 会话（见 [`docs/auth-cookie-migration.md`](./docs/auth-cookie-migration.md)） |
+| `/manage/dashboard` | 部门总览 |
+| `/manage/instances`、`/manage/instances/by-ip/:ip`、`/manage/instances/:id` | 主机列表与详情 |
+| `/manage/clusters` | 环境 |
+| `/manage/plugins` | 插件管理 |
+| `/manage/monitoring` | 整机监控 |
+| `/manage/operations` | 运维任务 |
+| `/manage/artifacts` | 物料管理 |
+| `/manage/organization` | 组织架构 |
+| `/manage/audit` | 操作记录 |
+| `/manage/projects`、`/manage/projects/list`、`/manage/projects/:id` | 部门信息 |
+| `/manage/agents` | 节点准入 |
+| `/manage/repositories`、`/manage/repositories/:id` | 仓库管理 |
+| `/manage/repository-tasks`、`/manage/repository-nodes`、`/manage/repository-sources`、`/manage/repository-ops` | 仓库域子页 |
+| `/manage/commands` | 命令助手 |
+| `/manage/users` | 用户管理（仅超级管理员） |
+| `/manage/ai` | AI 智能助手（ai-service，SSE） |
+| `/manage/403` | 无权限页 |
+
+## `src/pages/` 各域现状
+
+| 域 | 状态 | 后端 |
+|---|---|---|
+| `manage/` | **在用**（新控制台全部页面） | manage-service |
+| `ai/` | **在用**（`/manage/ai`） | ai-service |
+| `repository/` | 旧控制面残留，不在路由表；单测仍在维护（`npm run test:repository`） | 旧 tRPC |
+| `instance/` `monitor/` `osportrait/` `permission_manage/` `plugin/` `project/` `setting/` `result/` `login/`（旧） | 旧控制面残留，不在路由表，等待清理 | 旧 tRPC |
 
 ## Tech stack
 
 | Area | Choice |
 |------|--------|
-| Framework | Vue 3 (Composition API) |
-| Build tool | Vite 6 (requires Node.js 20+) |
-| UI | TDesign for Vue 3 |
-| State | Pinia |
-| Router | Vue Router 4 |
-| Charts | ECharts 5 |
-| Lint / Style | ESLint 8 + Stylelint + Husky + commitlint |
+| Framework | Vue 3.5 (Composition API) |
+| Build | Vite 7 (Node.js 20+) |
+| UI | TDesign for Vue 3（版本锁定 1.10.7，见 vite.config.mts 内说明） |
+| State | Pinia 4 + persistedstate |
+| Router | Vue Router 5（hash 模式） |
+| Charts | 自研 SVG 图表组件（`MetricChart` 等），无 ECharts 依赖 |
+| Test | Vitest 4（单元）+ Playwright（e2e） |
+| Lint | ESLint 9 + Stylelint 18 + Husky + commitlint |
 
-## Directory layout (inside `manager/frontend/`)
+## Directory layout
 
 ```
 src/
 ├── assets/          # images / fonts / svg
 ├── components/      # shared components
-├── config/          # global / color / host / style constants
-├── layouts/         # layout skeletons
-├── pages/           # feature pages (routed)
-├── router/          # route modules (auto-loaded)
-├── service/         # HTTP/TRPC API wrappers
+├── config/          # env / global / style constants
+├── hooks/           # composables
+├── layouts/         # 旧控制面布局骨架（仅残留页引用，等待清理）
+├── manage/          # manage-service API 客户端、格式化、通知、页面上下文
+├── pages/           # feature pages（见上表各域现状）
+├── router/          # 路由表（旧路径集中重定向到 /manage/*）
+├── service/         # 旧控制面 HTTP/TRPC 封装（残留）
 ├── store/           # Pinia stores
 ├── style/           # global less / tokens
-└── utils/           # request, charts, color helpers
-deploy/              # Dockerfile + nginx.conf.tpl for container image
-vite.config.mts      # dev server proxies backend services to 127.0.0.1
+└── utils/           # http、crypto、charts、color helpers
+scripts/             # 构建辅助、测试配置、README 一致性检查
+deploy/              # Dockerfile + nginx.conf.tpl
+vite.config.mts      # dev server 代理与构建分包
+vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 ```
 
 ## Scripts
 
 | Command | Purpose |
 |---------|---------|
-| `make deps` | `npm install` (honours `.npmrc`, uses `legacy-peer-deps`) |
+| `make deps` | `npm install`（honours `.npmrc`） |
 | `make build` | Production build → `dist/` |
-| `npm run dev` / `dev:linux` | Dev server on `0.0.0.0:3070` with backend proxy |
+| `npm run dev` / `dev:linux` | Dev server on `0.0.0.0:3070` with backend proxies |
+| `npm test` | 全量单元测试（Vitest 统一入口，失败非零退出） |
+| `npm run test:operations` / `test:repository` | 按域运行单元测试 |
+| `npm run test:coverage` | 单元测试 + 覆盖率报告 |
+| `npm run test:e2e` | Playwright E2E（需浏览器环境，不随 `npm test` 运行） |
 | `npm run lint[:fix]` | ESLint with `--max-warnings 0` |
 | `npm run stylelint[:fix]` | Stylelint on .vue/.less |
+| `npm run typecheck` / `typecheck:manage` | vue-tsc 类型检查 |
+| `npm run check:docs` | README 页面清单/链接/scripts 与实现一致性检查 |
 | `npm run preview` | Preview a built `dist/` |
 
 ## Local development
 
 ```bash
-cd manager/frontend
-nvm use 18        # if using nvm
-make deps         # npm ci / npm install
-npm run dev:linux # dev server, opens http://127.0.0.1:3070
+nvm use 20         # Node.js >= 20 required
+npm ci
+
+# 终端 1：后端（默认 admin / admin123，SQLite）
+cd ../manage-service && make run
+
+# 终端 2：前端
+npm run dev        # 打开 http://127.0.0.1:3070/#/manage/login
 ```
 
-The Vite dev server proxies TRPC/HTTP to `127.0.0.1:21000` (footstone) and
-`127.0.0.1:21006` (sysdiagnose) by default — start the corresponding backend
-services first, see [`docs/QUICKSTART.md`](../../docs/QUICKSTART.md).
+Dev-server proxies (override in `.env.development`):
 
-Override either target in `.env.development` when the backend runs elsewhere:
-
-```dotenv
-VITE_FOOTSTONE_TARGET=http://127.0.0.1:21000
-VITE_SYSDIAGNOSE_TARGET=http://127.0.0.1:21006
-```
+| Proxy | Default target | Env var |
+|---|---|---|
+| `/api/v1`（manage-service，经 `VITE_SERVICE_API` 直连） | `http://127.0.0.1:18080` | `VITE_SERVICE_API` |
+| `/api/v2/ai`（ai-service，SSE） | `http://127.0.0.1:8000` | `VITE_AI_TARGET` |
+| `/trpc`（旧控制面 footstone） | `http://127.0.0.1:21000` | `VITE_FOOTSTONE_TARGET` |
+| `/trpc.旧系统.sysdiagnose` | `http://127.0.0.1:21006` | `VITE_SYSDIAGNOSE_TARGET` |
 
 ## Browser compatibility
 
-Chromium-based browsers (Chrome, Edge) ≥ 84, Firefox ≥ 83, Safari ≥ 14.1.
-Internet Explorer is not supported.
+Chromium-based browsers (Chrome, Edge) ≥ 84, Firefox ≥ 83, Safari ≥ 14.1. Internet Explorer is not supported.
 
 ## License
 
-The frontend subtree embeds **TDesign** artifacts under **MIT**
-(see [`LICENSE`](./LICENSE)). Other first-party code inherits the repo-root
-GNU General Public License v2.0 (see [`../../LICENSE`](../../LICENSE)).
+The frontend embeds **TDesign** artifacts under **MIT** (see [`LICENSE`](./LICENSE)).
