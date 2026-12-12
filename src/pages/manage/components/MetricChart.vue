@@ -397,6 +397,10 @@ function onMove(event: MouseEvent) {
     gap: 6px;
     align-items: center;
     min-width: 0;
+    /* 标题区占剩余宽度并裁切溢出：带「单位：%」时内容比无单位的图更宽，
+       没有 overflow:hidden 会直接画到右侧图例上，出现文字互相重叠。 */
+    flex: 1 1 auto;
+    overflow: hidden;
   }
 
   &__dot {
@@ -408,11 +412,17 @@ function onMove(event: MouseEvent) {
   &__name {
     font-weight: 600;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   &__en {
     color: var(--td-text-color-placeholder);
     font-size: 11px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__unit {
@@ -422,6 +432,7 @@ function onMove(event: MouseEvent) {
     white-space: nowrap;
     background: #f2f3ff;
     border-radius: 3px;
+    flex: 0 0 auto;
   }
 
   &__legend {
@@ -431,6 +442,8 @@ function onMove(event: MouseEvent) {
     justify-content: flex-end;
     color: var(--td-text-color-secondary);
     font-size: 11px;
+    /* 图例不被标题区挤压，宽不下时靠 flex-wrap 换行 */
+    flex: 0 0 auto;
   }
 
   &__legend-item {
