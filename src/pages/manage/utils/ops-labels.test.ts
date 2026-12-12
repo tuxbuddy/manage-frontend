@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_LABEL, actionLabel, failureReason, statusLabel, summaryLabel } from './ops-labels';
+import {
+  ACTION_LABEL,
+  actionLabel,
+  failureReason,
+  moduleStatusLabel,
+  nicStateLabel,
+  pciDeviceClassLabel,
+  pluginResultLabel,
+  statusLabel,
+  summaryLabel,
+} from './ops-labels';
 
 describe('actionLabel', () => {
   it('已知动作展示中文名与 code', () => {
@@ -16,6 +26,58 @@ describe('actionLabel', () => {
     expect(actionLabel('')).toBe('-');
     expect(actionLabel(undefined)).toBe('-');
     expect(actionLabel(null)).toBe('-');
+  });
+});
+
+describe('nicStateLabel（网卡链路状态）', () => {
+  it('up/down 翻成中文', () => {
+    expect(nicStateLabel('up')).toBe('已连接');
+    expect(nicStateLabel('down')).toBe('已断开');
+    expect(nicStateLabel('unknown')).toBe('未知');
+  });
+
+  it('空值展示占位符，未知值原样返回', () => {
+    expect(nicStateLabel('')).toBe('-');
+    expect(nicStateLabel(undefined)).toBe('-');
+    expect(nicStateLabel('testing')).toBe('testing');
+  });
+});
+
+describe('moduleStatusLabel（内核模块状态）', () => {
+  it('installed 翻成中文', () => {
+    expect(moduleStatusLabel('installed')).toBe('已安装');
+    expect(moduleStatusLabel('builtin')).toBe('内置模块');
+  });
+
+  it('空值展示占位符', () => {
+    expect(moduleStatusLabel('')).toBe('-');
+    expect(moduleStatusLabel(null)).toBe('-');
+  });
+});
+
+describe('pciDeviceClassLabel（PCI 设备类别）', () => {
+  it('常见类别给中文并保留原文', () => {
+    expect(pciDeviceClassLabel('Bridge')).toBe('网桥（Bridge）');
+    expect(pciDeviceClassLabel('Ethernet controller')).toBe('以太网卡（Ethernet controller）');
+  });
+
+  it('未知类别原样返回，空值展示占位符', () => {
+    expect(pciDeviceClassLabel('Something else')).toBe('Something else');
+    expect(pciDeviceClassLabel('')).toBe('-');
+  });
+});
+
+describe('pluginResultLabel（插件最近运行结果）', () => {
+  it('节点侧英文结果翻成中文', () => {
+    expect(pluginResultLabel('exit status 1')).toBe('退出码 1');
+    expect(pluginResultLabel('exited normally')).toBe('正常退出');
+    expect(pluginResultLabel('killed')).toBe('进程被终止');
+  });
+
+  it('认不出来的原文照旧展示，空值展示占位符', () => {
+    expect(pluginResultLabel('plugin crashed unexpectedly')).toBe('plugin crashed unexpectedly');
+    expect(pluginResultLabel('')).toBe('-');
+    expect(pluginResultLabel(undefined)).toBe('-');
   });
 });
 

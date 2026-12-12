@@ -77,7 +77,7 @@
           </div>
         </template>
         <template #last_message="{ row }">
-          <span class="plugin-muted">{{ row.last_message || '-' }}</span>
+          <span class="plugin-muted" :title="row.last_message || ''">{{ pluginResultLabel(row.last_message) }}</span>
         </template>
         <template #action="{ row }">
           <t-space size="small">
@@ -146,6 +146,7 @@ import {
   type ProjectPlugin,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { pluginResultLabel } from '@/pages/manage/utils/ops-labels';
 import { useProjectScope } from '@/manage/projectScope';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';

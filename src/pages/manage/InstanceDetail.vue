@@ -91,7 +91,7 @@
               <t-empty v-if="!inventory?.nics?.length" title="暂无网卡数据（agent 需为上报资产的新版本）" />
               <t-table v-else row-key="id" size="small" :data="inventory.nics" :columns="nicColumns" max-height="400">
                 <template #state="{ row }">
-                  <t-tag :theme="row.state === 'up' ? 'success' : 'default'" light>{{ row.state === 'up' ? 'up' : 'down' }}</t-tag>
+                  <t-tag :theme="row.state === 'up' ? 'success' : 'default'" light>{{ nicStateLabel(row.state) }}</t-tag>
                 </template>
                 <template #mac="{ row }">{{ row.mac || '-' }}</template>
                 <template #ips="{ row }">{{ row.ips || '-' }}</template>
@@ -103,7 +103,9 @@
                 <span class="detail-muted">共 {{ inventory?.pci?.length || 0 }} 个设备（无 lspci 时读 /sys/bus/pci，只显示类别与厂商:设备 ID）</span>
               </div>
               <t-empty v-if="!inventory?.pci?.length" title="暂无 PCI 数据（lspci 与 /sys/bus/pci 都取不到，或 agent 未上报）" />
-              <t-table v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400" />
+              <t-table v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400">
+                <template #type="{ row }">{{ pciDeviceClassLabel(row.type) }}</template>
+              </t-table>
             </CardInfo>
 
             <CardInfo card-title="磁盘" id="disks">
@@ -121,17 +123,29 @@
 
             <CardInfo card-title="软件包" id="packages">
               <div class="detail-toolbar">
-                <t-input v-model="packageKeyword" placeholder="请输入包名" clearable style="width: 240px" @enter="loadPackages" />
-                <t-button variant="outline" @click="loadPackages">查询</t-button>
-                <span class="detail-muted">共 {{ packages.length }} 个包</span>
+                <t-input v-model="packageKeyword" placeholder="搜索包名 / 版本 / 架构" clearable style="width: 260px" />
+                <span class="detail-muted">
+                  共 {{ packageTotal }} 个包<template v-if="filteredPackages.length !== packageTotal">，匹配 {{ filteredPackages.length }} 个</template>
+                </span>
               </div>
-              <t-table row-key="id" size="small" :data="packages" :columns="packageColumns" max-height="400" />
+              <t-empty v-if="!filteredPackages.length" title="没有匹配的软件包（换个关键字试试）" />
+              <t-table v-else row-key="id" size="small" :data="pagedPackages" :columns="packageColumns" />
+              <t-pagination
+                v-if="filteredPackages.length > packagePageSize"
+                v-model="packagePage"
+                v-model:page-size="packagePageSize"
+                :total="filteredPackages.length"
+                :page-size-options="[50, 100, 200]"
+                style="margin-top: 12px; justify-content: flex-end"
+              />
             </CardInfo>
 
             <CardInfo card-title="系统信息" id="sysinfo">
               <t-collapse default-value="mods">
                 <t-collapse-panel value="mods" :header="`内核模块（${inventory?.patches?.length || 0}）`">
-                  <t-table row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns" />
+                  <t-table row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns">
+                    <template #status="{ row }">{{ moduleStatusLabel(row.status) }}</template>
+                  </t-table>
                 </t-collapse-panel>
                 <t-collapse-panel value="args" :header="`内核参数（${inventory?.system_args?.length || 0}）`">
                   <t-table row-key="id" size="small" :data="inventory?.system_args || []" :columns="argColumns" />
@@ -198,16 +212,27 @@
 
       <t-tab-panel value="5" label="命令助手">
         <CardInfo card-title="执行记录">
-          <t-table row-key="id" size="small" :data="commandActions" :columns="commandColumns">
+          <div class="detail-toolbar">
+            <t-input v-model="commandKeyword" placeholder="搜索命令 / 命令行" clearable style="width: 240px" />
+            <t-select v-model="commandStatus" :options="commandStatusOptions" placeholder="全部状态" clearable style="width: 170px" />
+            <span class="detail-muted">共 {{ filteredCommandActions.length }} 条记录</span>
+          </div>
+          <t-empty v-if="!filteredCommandActions.length" title="暂无命令执行记录（下发命令后会出现在这里）" />
+          <t-table v-else row-key="id" size="small" :data="filteredCommandActions" :columns="commandColumns">
             <template #status="{ row }">
-              <t-tag :theme="opsStatusTheme(row.status)" light>{{ row.status }}</t-tag>
+              <t-tag :theme="opsStatusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</t-tag>
             </template>
+            <template #exit_code="{ row }">{{ actionExitCodeText(row.exit_code, row.started_at) }}</template>
           </t-table>
         </CardInfo>
         <CardInfo card-title="运维任务">
-          <t-table row-key="id" size="small" :data="opsTasks" :columns="opsColumns">
+          <div class="detail-toolbar">
+            <span class="detail-muted">共 {{ opsTasks.length }} 条任务</span>
+          </div>
+          <t-empty v-if="!opsTasks.length" title="暂无运维任务（在「插件管理」里下发运行/启停会生成任务）" />
+          <t-table v-else row-key="id" size="small" :data="opsTasks" :columns="opsColumns">
             <template #status="{ row }">
-              <t-tag :theme="opsStatusTheme(row.status)" light>{{ row.status }}</t-tag>
+              <t-tag :theme="opsStatusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
             </template>
           </t-table>
         </CardInfo>
@@ -222,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
@@ -243,6 +268,13 @@ import {
 } from '@/manage/api';
 import { formatBytes, formatTime } from '@/manage/format';
 import { TERMS, agentStatusOf, deviceTypeLabel } from '@/manage/terms';
+import {
+  moduleStatusLabel,
+  nicStateLabel,
+  pciDeviceClassLabel,
+  statusLabel,
+} from '@/pages/manage/utils/ops-labels';
+import { actionExitCodeText, actionStatusLabel } from '@/pages/manage/utils/command-action';
 import StatusText from '@/manage/components/StatusText.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
 import InstanceMonitorPanel from '@/pages/manage/components/InstanceMonitorPanel.vue';
@@ -268,15 +300,63 @@ usePublishSelection(() => {
 });
 const clusters = ref<Cluster[]>([]);
 // tab 与原 /ipDetail?tab= 口径一致：0=主机信息 1=整机监控 5=命令助手
-const tabValue = ref(['1', '4'].includes(String(route.query.tab)) ? '1' : String(route.query.tab) === '5' ? '5' : '0');
+function normalizeTab(value: unknown): string {
+  const raw = String(value ?? '');
+  if (['1', '4'].includes(raw)) return '1';
+  if (raw === '5') return '5';
+  return '0';
+}
+const tabValue = ref(normalizeTab(route.query.tab));
+// 从列表页点进详情、或在详情页之间跳转时，路由 query 变了但组件实例会被复用，
+// setup 不会重跑，页签因此不响应（必须刷新才对）。这里补一个 watch。
+watch(() => route.query.tab, (value) => {
+  const next = normalizeTab(value);
+  if (next !== tabValue.value) tabValue.value = next;
+});
 const loading = ref(false);
 const saving = ref(false);
 const inventory = ref<InventoryView | null>(null);
 const packages = ref<InventoryPackage[]>([]);
 const packageKeyword = ref('');
+const packagePage = ref(1);
+const packagePageSize = ref(50);
+const packageTotal = computed(() => packages.value.length);
+// 一台机器的已装包常有上千个，先在本地过滤再分页，避免一次渲染上千行。
+const filteredPackages = computed(() => {
+  const keyword = packageKeyword.value.trim().toLowerCase();
+  if (!keyword) return packages.value;
+  return packages.value.filter((item) =>
+    [item.name, item.version, item.release, item.arch].some((field) =>
+      String(field || '').toLowerCase().includes(keyword)));
+});
+const pagedPackages = computed(() => {
+  const start = (packagePage.value - 1) * packagePageSize.value;
+  return filteredPackages.value.slice(start, start + packagePageSize.value);
+});
+watch(packageKeyword, () => {
+  packagePage.value = 1;
+});
 const plugins = ref<InventoryPlugin[]>([]);
 const opsTasks = ref<OpsTask[]>([]);
 const commandActions = ref<CommandAction[]>([]);
+const commandKeyword = ref('');
+const commandStatus = ref('');
+const commandStatusOptions = [
+  { label: '等待执行', value: 'pending' },
+  { label: '执行中', value: 'running' },
+  { label: '已完成', value: 'success' },
+  { label: '执行失败', value: 'failed' },
+  { label: '执行超时', value: 'timeout' },
+];
+const filteredCommandActions = computed(() => {
+  const keyword = commandKeyword.value.trim().toLowerCase();
+  return commandActions.value.filter((row) => {
+    if (commandStatus.value && row.status !== commandStatus.value) return false;
+    if (!keyword) return true;
+    return [row.command_title, row.command_line, row.agent_hostname, row.agent_ip]
+      .some((field) => String(field || '').toLowerCase().includes(keyword));
+  });
+});
 const pluginGroups = ref<PluginGroup[]>([]);
 const pluginRowsRaw = ref<PluginDatum[]>([]);
 const pluginName = ref('');
@@ -350,7 +430,7 @@ function diskUsage(row: { total_bytes?: number; used_bytes?: number }): string {
 const packageColumns = [
   { colKey: 'name', title: '包名', width: 260 },
   { colKey: 'version', title: '版本', width: 160 },
-  { colKey: 'release', title: 'Release', width: 130 },
+  { colKey: 'release', title: '版本后缀', width: 130 },
   { colKey: 'arch', title: '架构', width: 100 },
   { colKey: 'summary', title: '摘要', ellipsis: true },
 ];
@@ -468,10 +548,6 @@ async function loadInventory() {
   inventory.value = await instanceApi.inventory(agentId);
   packages.value = inventory.value.packages || [];
   plugins.value = inventory.value.plugins || [];
-}
-async function loadPackages() {
-  const data = await instanceApi.packages(agentId, packageKeyword.value || undefined);
-  packages.value = data.list || [];
 }
 function formatPluginTags(raw: string) {
   if (!raw) return '-';

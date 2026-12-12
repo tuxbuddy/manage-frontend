@@ -92,3 +92,77 @@ export function failureReason(message?: string | null): string {
   if (unsupported) return `节点不支持该动作：${unsupported[1]}`;
   return text;
 }
+
+/* ==================== 主机清单（主机详情「主机信息」页签） ==================== */
+
+/**
+ * 网卡链路状态：agent 上报 up / down。
+ * 中文控制台里直接渲染 up 会让人误以为是未翻译的 bug，这里统一成中文。
+ */
+export function nicStateLabel(state?: string | null): string {
+  const code = (state || '').trim().toLowerCase();
+  if (!code) return '-';
+  if (code === 'up') return '已连接';
+  if (code === 'down') return '已断开';
+  if (code === 'unknown') return '未知';
+  return code;
+}
+
+/** 内核模块状态（modinfo 的 status 字段）。 */
+export function moduleStatusLabel(status?: string | null): string {
+  const code = (status || '').trim().toLowerCase();
+  if (!code) return '-';
+  if (code === 'installed') return '已安装';
+  if (code === 'builtin') return '内置模块';
+  if (code === 'live') return '已加载';
+  return code;
+}
+
+/** PCI 设备类别（lspci 的 class 名称，如 Bridge / Ethernet controller）。 */
+const PCI_CLASS_LABEL: Record<string, string> = {
+  bridge: '网桥',
+  ethernet: '以太网卡',
+  network: '网络设备',
+  display: '显示设备',
+  multimedia: '多媒体设备',
+  audio: '音频设备',
+  usb: 'USB 设备',
+  storage: '存储控制器',
+  raid: '磁盘阵列',
+  memory: '内存控制器',
+  processor: '处理器',
+  communication: '通信控制器',
+  system: '系统设备',
+  unknown: '未知设备',
+};
+
+/**
+ * PCI 设备类别展示：命中映射时给「中文（原文）」，保留原文便于排查硬件。
+ * 没命中就原样返回，不隐藏信息。
+ */
+export function pciDeviceClassLabel(type?: string | null): string {
+  const raw = (type || '').trim();
+  if (!raw) return '-';
+  const head = raw.split(/[\s,]/)[0].toLowerCase();
+  const label = PCI_CLASS_LABEL[head];
+  return label ? `${label}（${raw}）` : raw;
+}
+
+/**
+ * 插件最近一次运行结果：节点侧写的是英文（exit status 1 / exited normally）。
+ * 这里翻成中文，但保留退出码数字；认不出来的原文照旧展示。
+ */
+export function pluginResultLabel(message?: string | null): string {
+  const text = (message || '').trim();
+  if (!text) return '-';
+  const exit = text.match(/^exit status\s+(\d+)$/i);
+  if (exit) return `退出码 ${exit[1]}`;
+  const signal = text.match(/^signal:\s*(.+)$/i);
+  if (signal) return `被信号终止（${signal[1]}）`;
+  const lower = text.toLowerCase();
+  if (lower === 'exited normally' || lower === 'exit 0') return '正常退出';
+  if (lower === 'killed') return '进程被终止';
+  if (lower === 'timeout' || lower === 'timed out') return '执行超时';
+  if (lower === 'started' || lower === 'running') return '执行中';
+  return text;
+}
