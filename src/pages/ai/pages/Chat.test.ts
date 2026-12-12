@@ -17,6 +17,8 @@ vi.mock('@/service/ai', () => ({
   default: { cancelChat: cancelChatMock },
   AI_CHAT_STREAM_URL: '/api/v2/ai/chat',
   buildAiAuthHeaders: () => ({}),
+  // vitest v4 对 mock 未声明的导出直接抛错，组件新增引用必须同步补齐
+  AI_FETCH_CREDENTIALS: 'same-origin',
 }));
 
 vi.mock('@/pages/ai/utils/ChatToast', () => ({
