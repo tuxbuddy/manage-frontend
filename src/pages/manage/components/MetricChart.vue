@@ -414,6 +414,9 @@ function onMove(event: MouseEvent) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* 中文名优先完整显示，空间不足时先牺牲下面的英文标识 */
+    flex: 0 0 auto;
+    max-width: 100%;
   }
 
   &__en {
@@ -423,6 +426,8 @@ function onMove(event: MouseEvent) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* 可收缩：卡片窄时优先截断这里，保留中文标题与单位 */
+    flex: 1 1 auto;
   }
 
   &__unit {
