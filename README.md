@@ -13,7 +13,7 @@
 
 | 路由 | 页面 | 说明 |
 |---|---|---|
-| `/manage/login` | 登录 | 调用 `manage-service` 的 `/api/v1/auth/login`，令牌存于 localStorage `manage_token` |
+| `/manage/login` | 登录 | 调用 `manage-service` 的 `/api/v1/auth/login`；默认令牌存于 localStorage `manage_token`，`VITE_AUTH_MODE=cookie` 可切换 HttpOnly Cookie / BFF 会话（见 [`docs/auth-cookie-migration.md`](./docs/auth-cookie-migration.md)） |
 | `/manage/projects` | 项目 | 列表/新建/改名、成员查看与添加（按项目角色显示操作） |
 | `/manage/agents` | 节点 | 列表/过滤/封禁/解禁，15 秒自动刷新 |
 | `/manage/repositories` | 仓库 | 按项目查看/新建仓库（rpm/deb）、管理上游源、触发可达性检查与 RPM 同步、查看包索引 |

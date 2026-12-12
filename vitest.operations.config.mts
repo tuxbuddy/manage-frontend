@@ -15,6 +15,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./scripts/vitest.setup.storage.ts'],
     include: [
+      'src/manage/**/*.test.ts',
       'src/pages/monitor/commandHelper/rerun*.test.ts',
       'src/pages/osportrait/utils/disk-*.test.ts',
       'src/pages/manage/utils/metric-format.test.ts',

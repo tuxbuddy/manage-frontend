@@ -309,7 +309,7 @@ import { applyToolResult, normalizeToolOutcome } from '@/pages/ai/utils/toolResu
 import { chatPageContext } from '@/manage/pageContext';
 import '@/pages/ai/style/highlight.css';
 import { useRoute } from 'vue-router';
-import aiApi, { AI_CHAT_STREAM_URL, buildAiAuthHeaders } from '@/service/ai';
+import aiApi, { AI_CHAT_STREAM_URL, AI_FETCH_CREDENTIALS, buildAiAuthHeaders } from '@/service/ai';
 import { AiHttpError, formatAiChatError } from '@/pages/ai/utils/aiErrors';
 // setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
 // 单测/非路由上下文下 useRoute() 可能返回 undefined，取值统一走这个 helper。
@@ -2147,6 +2147,7 @@ const handleData = async (
         'Content-Type': 'application/json',
         ...buildAiAuthHeaders(),
       },
+      credentials: AI_FETCH_CREDENTIALS,
       body: JSON.stringify(requestParams),
       signal: controller.signal,
     });

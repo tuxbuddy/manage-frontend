@@ -1,9 +1,11 @@
 /**
  * ai-service v2 AI 客户端：路径保持相对（/api/v2/ai），dev 经 vite 代理转发
- * 到 ai-service（VITE_AI_TARGET，缺省 127.0.0.1:8000）；鉴权统一用 manage-service
- * 登录签发的 JWT（Authorization: Bearer），ai-service 以同密钥 HS256 校验。
+ * 到 ai-service（VITE_AI_TARGET，缺省 127.0.0.1:8000）；鉴权统一由
+ * src/manage/auth.ts 提供——storage 模式带 manage-service 登录 JWT
+ * （Authorization: Bearer，ai-service 以同密钥 HS256 校验）；cookie 模式
+ * 带 credentials: include + CSRF 回显头，由网关/BFF 转换成服务间凭据。
  */
-import { manageSession } from '@/manage/api';
+import { AUTH_FETCH_CREDENTIALS, authFetchOptions, buildAuthHeaders } from '@/manage/auth';
 
 /** v2 ai 接口前缀 */
 export const AI_V2_PREFIX = '/api/v2/ai';
@@ -38,17 +40,15 @@ async function call<T = unknown>(opts: {
   method: 'get' | 'post' | 'delete';
   params?: Record<string, unknown>;
 }): Promise<T> {
-  const token = manageSession.token();
   // 读写分离：ai-service 的 GET 从 query 取参，POST（delete/cancel/confirm）
   // 一律 json.Unmarshal 请求体。此前统一拼 query，导致三个写接口恒 400。
   const isRead = opts.method === 'get';
   const params = opts.params ?? {};
   const response = await fetch(isRead ? `${opts.url}${buildQuery(params)}` : opts.url, {
-    method: opts.method.toUpperCase(),
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    ...authFetchOptions({
+      method: opts.method.toUpperCase(),
+      headers: { 'Content-Type': 'application/json' },
+    }),
     ...(isRead ? {} : { body: JSON.stringify(params) }),
   });
   const body = await response.json().catch(() => null);
@@ -172,12 +172,10 @@ const aiApi = {
 
   /** 附件上传：multipart 走原生 fetch（axios/JSON 封装不适用） */
   async uploadAttachment(file: File): Promise<{ attachment: { id: string; name: string; size: number; kind: string; mime: string }; preview: string }> {
-    const token = manageSession.token();
     const form = new FormData();
     form.append('file', file);
     const response = await fetch(`${AI_V2_PREFIX}/attachments`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      ...authFetchOptions({ method: 'POST' }),
       body: form,
     });
     const body = await response.json().catch(() => null);
@@ -195,18 +193,20 @@ const aiApi = {
 
 /**
  * SSE 流式对话需要原生 fetch 直读 ReadableStream，无法走 axios。
- * 这里把 manage-service 登录 JWT 以 Authorization: Bearer 提供给 Chat.vue 拼 fetch 请求。
+ * 头部与 credentials 由 src/manage/auth.ts 按当前 AUTH_MODE 统一给出：
+ * storage 模式仍是 manage-service 登录 JWT 的 Authorization: Bearer；
+ * cookie 模式返回 CSRF 回显头，调用方需携带 credentials: AI_FETCH_CREDENTIALS。
  */
 export function buildAiAuthHeaders(): Record<string, string> {
   try {
-    const token = manageSession.token();
-    if (token) {
-      return { Authorization: `Bearer ${token}` };
-    }
+    return buildAuthHeaders();
   } catch {
     // manageSession 读取失败时按未登录处理，交由后端 401 兜底。
   }
   return {};
 }
+
+/** fetch credentials 取值随 AUTH_MODE 变化（cookie 模式必须 include 才带 HttpOnly 会话）。 */
+export const AI_FETCH_CREDENTIALS = AUTH_FETCH_CREDENTIALS;
 
 export default aiApi;

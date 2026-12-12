@@ -1,0 +1,156 @@
+/**
+ * manage 控制台会话模块（issue #3 迁移的第一阶段）。
+ *
+ * 目标：令牌访问全部收敛到本模块，并提供 feature flag 双模式：
+ *   - storage（默认，现状）：JWT 存 localStorage（manage_token），请求带
+ *     `Authorization: Bearer`。XSS 可直接读走令牌，仅作迁移期保留。
+ *   - cookie（BFF 会话）：令牌永不落地前端。登录由 manage-service 签发
+ *     HttpOnly + Secure + SameSite=Lax 会话 Cookie；浏览器自动携带
+ *     （fetch 需 credentials: 'include'），CSRF 用「双提交令牌」——服务端
+ *     另发一个非 HttpOnly 的 csrf_token Cookie，前端回显到 X-CSRF-Token。
+ *
+ * 后端（manage-service）需要配套的登录/登出/会话接口才能启用 cookie 模式，
+ * 详见 docs/auth-cookie-migration.md。默认 storage，现有登录流程零改动。
+ */
+
+export type AuthMode = 'storage' | 'cookie';
+
+/** 读取 VITE_AUTH_MODE；非法值一律回落 storage（不破坏现有流程）。 */
+export function resolveAuthMode(raw: unknown): AuthMode {
+  return raw === 'cookie' ? 'cookie' : 'storage';
+}
+
+/** 读取 VITE_AUTH_MODE 原始值：优先 Vite 注入的 import.meta.env，单测环境回落 process.env。 */
+function readRawAuthMode(): unknown {
+  const env = (import.meta as unknown as { env?: Record<string, string> }).env;
+  if (env && env.VITE_AUTH_MODE !== undefined) return env.VITE_AUTH_MODE;
+  // 浏览器包体没有 Node 的 process，经 globalThis 间接读取（无则返回 undefined）。
+  const proc = (globalThis as { process?: { env?: Record<string, string> } }).process;
+  return proc?.env?.VITE_AUTH_MODE;
+}
+
+export const AUTH_MODE: AuthMode = resolveAuthMode(readRawAuthMode());
+
+/** storage 模式专用键名（与旧控制面 token 完全隔离）。 */
+export const TOKEN_KEY = 'manage_token';
+export const USER_KEY = 'manage_user';
+
+/** cookie 模式 CSRF：服务端下发非 HttpOnly 的 csrf_token，前端回显到请求头。 */
+export const CSRF_COOKIE_NAME = 'csrf_token';
+export const CSRF_HEADER_NAME = 'X-CSRF-Token';
+
+export interface ManageUser {
+  id: number;
+  username: string;
+  display_name: string;
+  is_super_admin: boolean;
+  status: number;
+  created_at: number;
+}
+
+export interface ManageSession {
+  /** storage 模式返回 JWT；cookie 模式恒为 ''（令牌对 JS 不可见）。 */
+  token(): string;
+  user(): ManageUser | null;
+  /** 登录/会话恢复时调用。cookie 模式忽略 token（令牌只存在 HttpOnly Cookie）。 */
+  save(token: string | undefined, user: ManageUser): void;
+  /** 仅清理前端可读状态；cookie 模式的登出须经 manageApi.logout() 让服务端吊销会话。 */
+  clear(): void;
+  /** 前端可判断的“已登录”口径：storage 看 token，cookie 看内存中的用户。 */
+  isAuthenticated(): boolean;
+}
+
+// ---------------- storage 模式（现状行为，原样迁移自 api.ts） ----------------
+
+const storageSession: ManageSession = {
+  token: (): string => localStorage.getItem(TOKEN_KEY) || '',
+  user: (): ManageUser | null => {
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      return raw ? (JSON.parse(raw) as ManageUser) : null;
+    } catch {
+      return null;
+    }
+  },
+  save(token: string | undefined, user: ManageUser): void {
+    if (typeof token === 'string' && token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    }
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  },
+  clear(): void {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  },
+  isAuthenticated: (): boolean => !!localStorage.getItem(TOKEN_KEY),
+};
+
+// ---------------- cookie 模式（BFF 会话脚手架） ----------------
+
+// 内存缓存用户信息：仅运行期可读，不落 localStorage/sessionStorage。
+let cookieUser: ManageUser | null = null;
+
+const cookieSession: ManageSession = {
+  token: (): string => '',
+  user: (): ManageUser | null => cookieUser,
+  save(_token: string | undefined, user: ManageUser): void {
+    cookieUser = user;
+  },
+  clear(): void {
+    cookieUser = null;
+  },
+  isAuthenticated: (): boolean => cookieUser !== null,
+};
+
+export const manageSession: ManageSession = AUTH_MODE === 'cookie' ? cookieSession : storageSession;
+
+// ---------------- fetch/axios 共用的鉴权注入 ----------------
+
+/** 读取非 HttpOnly 的 CSRF Cookie（document.cookie 中不含 HttpOnly 项）。 */
+export function readCsrfToken(cookieStr: string = document.cookie): string {
+  const entry = cookieStr
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${CSRF_COOKIE_NAME}=`));
+  return entry ? decodeURIComponent(entry.slice(CSRF_COOKIE_NAME.length + 1)) : '';
+}
+
+/**
+ * 为原生 fetch 请求注入当前模式的鉴权配置：
+ *   - storage：Authorization: Bearer（无令牌时不注入，行为同 service/ai.ts 现状）；
+ *   - cookie：credentials: 'include' 让浏览器携带 HttpOnly 会话，
+ *     非 GET/HEAD 附加 X-CSRF-Token（双提交）。
+ */
+export function authFetchOptions(init: RequestInit = {}): RequestInit {
+  if (AUTH_MODE === 'cookie') {
+    const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
+    const method = (init.method || 'GET').toUpperCase();
+    const csrf = readCsrfToken();
+    if (csrf && method !== 'GET' && method !== 'HEAD') {
+      headers[CSRF_HEADER_NAME] = csrf;
+    }
+    return { ...init, credentials: 'include', headers };
+  }
+  const token = manageSession.token();
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return { ...init, headers };
+}
+
+/**
+ * SSE/手动 fetch 专用的请求头与 credentials 组合（供调用方自行展开）。
+ * storage 模式行为与 buildAiAuthHeaders 现状一致；cookie 模式返回 CSRF 头，
+ * 调用方还需设置 credentials: AUTH_FETCH_CREDENTIALS。
+ */
+export const AUTH_FETCH_CREDENTIALS: RequestCredentials = AUTH_MODE === 'cookie' ? 'include' : 'same-origin';
+
+export function buildAuthHeaders(): Record<string, string> {
+  if (AUTH_MODE === 'cookie') {
+    const csrf = readCsrfToken();
+    return csrf ? { [CSRF_HEADER_NAME]: csrf } : {};
+  }
+  const token = manageSession.token();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
