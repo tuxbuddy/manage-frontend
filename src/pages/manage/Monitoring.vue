@@ -67,6 +67,12 @@
         <span v-if="currentAgentLabel" class="portrait-ip">{{ currentAgentLabel }}</span>
         <span>查询范围：最近 {{ rangeLabel }} · {{ metrics.length }} 项指标</span>
         <span v-if="coverage">实际覆盖 {{ formatTime(coverage.from, 'm') }} ~ {{ formatTime(coverage.to, 'm') }}</span>
+        <span v-if="coverageShort" class="portrait-filter__warn">
+          服务端采样点上限，实际只覆盖最近 {{ coverageShortText }}
+        </span>
+        <span v-else-if="coverageGap" class="portrait-filter__warn">
+          服务端采样点上限，区间内部分时段数据缺失
+        </span>
         <span v-if="lastRefreshAt">最近刷新 {{ lastRefreshAt }}</span>
       </div>
     </div>
@@ -82,7 +88,12 @@
                 <span class="kpi-card__label">{{ item.label }}</span>
                 <t-tag :theme="item.badgeTheme" size="small" light>{{ item.badge }}</t-tag>
               </div>
-              <div class="kpi-card__num">{{ item.latest_display }}</div>
+              <div class="kpi-card__num">
+              {{ item.latest_display }}<span v-if="item.unit" class="kpi-card__unit">{{ item.unit }}</span>
+            </div>
+            <div v-if="item.hot" class="kpi-card__hot">
+              最高 {{ item.hot.display }} · {{ item.hot.host }}
+            </div>
               <svg class="kpi-card__spark" viewBox="0 0 88 36" preserveAspectRatio="none">
                 <polyline :points="item.spark" fill="none" :stroke="item.color" stroke-width="1.5" />
               </svg>
@@ -97,28 +108,22 @@
             <div v-for="group in groupedSeries" :key="group.name" class="chart-group" :id="`group-${group.id}`">
               <div class="chart-group__title">{{ group.name }}<span>（{{ group.items.length }}）</span></div>
               <div class="chart-grid">
-                <div v-for="item in group.items" :key="item.metric" class="chart-card" :id="`metric-${item.metric}`">
-                  <div class="chart-card__head">
-                    <span class="chart-card__dot" :class="item.level" />
-                    <span class="chart-card__name">{{ item.label }}</span>
-                    <code class="chart-card__en">{{ item.metric }}</code>
-                    <span v-if="item.unit" class="chart-card__unit">{{ item.unit }}</span>
-                  </div>
-                  <svg :viewBox="`0 0 ${chartWidth} ${chartHeight}`" preserveAspectRatio="none">
-                    <polyline :points="item.points" fill="none" :stroke="item.color" stroke-width="2" />
-                  </svg>
-                  <div class="chart-card__axis">
-                    <span>{{ item.samples[0] ? formatTime(item.samples[0].ts, 'm') : '' }}</span>
-                    <span>{{ item.samples[item.samples.length - 1] ? formatTime(item.samples[item.samples.length - 1].ts, 'm') : '' }}</span>
-                  </div>
-                  <div class="chart-card__stats">
-                    <span v-if="item.insufficient" class="chart-card__warn">采样点不足，速率需至少 2 个采样点</span>
-                    <span>当前 <b :class="item.level">{{ item.latest_display }}</b></span>
-                    <span>最大 <b>{{ item.max_display }}</b></span>
-                    <span>最小 <b>{{ item.min_display }}</b></span>
-                    <span>平均 <b>{{ item.avg_display }}</b></span>
-                  </div>
-                </div>
+                <MetricChart
+                  v-for="item in group.items"
+                  :key="item.metric"
+                  :id="`metric-${item.metric}`"
+                  :title="item.label"
+                  :metric="item.metric"
+                  :unit="item.unit"
+                  :series="item.chartSeries"
+                  :format="item.format"
+                  :stats="item.stats"
+                  :percent-axis="item.percentAxis"
+                >
+                  <template v-if="item.insufficient" #extra>
+                    <span class="chart-card__warn">采样点不足，速率需至少 2 个采样点</span>
+                  </template>
+                </MetricChart>
               </div>
             </div>
 
@@ -183,13 +188,21 @@ import { formatTime } from '@/manage/format';
 import { CHART_COLORS } from '@/manage/terms';
 import {
   aggregateCounterRates,
+  chartScale,
   COUNTER_WARMUP_SECONDS,
-  formatMetric,
+  formatChartValue,
+  formatMetricRawCell,
+  formatMetricValue,
   isCounterMetric,
   latestRowsFromSeries,
+  metricDisplayGroup,
+  metricDisplayName,
+  metricDisplayUnit,
   metricUnit,
+  summarizePoints,
   toCounterRates,
 } from '@/pages/manage/utils/metric-format';
+import MetricChart from '@/pages/manage/components/MetricChart.vue';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
@@ -222,8 +235,6 @@ const metaColumns = [
   { colKey: 'meta_action', title: '操作', width: 90 },
 ];
 const loading = ref(false);
-const chartWidth = 900;
-const chartHeight = 180;
 const autoRefresh = ref(false);
 const lastRefreshAt = ref('');
 // 本次查询的结束时间（秒），用于把「实际覆盖」终点收敛到当前时间。
@@ -231,6 +242,8 @@ const queryEnd = ref(0);
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 const metricKeyword = ref('');
 const activeGroup = ref('');
+// 各指标占用最高的主机（最近 1 小时）：项目平均值会掩盖单台高负载。
+const hotHosts = ref<Record<string, { host: string; value: number }>>({});
 
 const wholeMachineMetrics = [
   'cpu_usage', 'mem_used', 'mem_usage', 'disk_usage', 'load1', 'load5', 'load15',
@@ -247,30 +260,17 @@ const rangeOptions = [
 ];
 
 const latestColumns = [
-  { colKey: 'metric', title: '指标', width: 200 },
-  { colKey: 'label_display', title: '中文名', width: 180 },
-  { colKey: 'value_display', title: '最新值', width: 160 },
-  { colKey: 'ts_display', title: '时间', width: 190 },
+  { colKey: 'label_display', title: '指标名称', width: 180 },
+  { colKey: 'metric', title: '原始指标名', width: 150 },
+  { colKey: 'unit_display', title: '单位', width: 80 },
+  { colKey: 'value_display', title: '当前值', width: 150 },
+  { colKey: 'raw_display', title: '原始值', width: 170 },
+  { colKey: 'ts_display', title: '采集时间', width: 180 },
 ];
 
-// 指标中文名兜底：后端指标元数据缺失时，仍按原版话术展示中文名。
-const METRIC_NAME_FALLBACK: Record<string, string> = {
-  cpu_usage: 'CPU 使用率',
-  mem_usage: '内存使用率',
-  mem_used: '内存使用量',
-  disk_usage: '磁盘使用率',
-  load1: '1 分钟负载',
-  load5: '5 分钟负载',
-  load15: '15 分钟负载',
-  rx_bytes: '网络接收字节数',
-  tx_bytes: '网络发送字节数',
-  net_rx_bytes: '网络接收速率',
-  net_tx_bytes: '网络发送速率',
-};
-
+// 指标中文名：后端元数据优先，内置目录兜底（线上元数据通常只维护少数几条）。
 function metricLabel(metric: string): string {
-  const meta = metaByName.value[metric];
-  return meta?.metrics_ch_name || METRIC_NAME_FALLBACK[metric] || metric;
+  return metricDisplayName(metric, metaByName.value[metric]?.metrics_ch_name);
 }
 
 // 指标分组（按元数据 group_ch_name）
@@ -284,7 +284,7 @@ const metricGroups = computed(() => {
   const map = new Map<string, Array<{ name: string; label: string; description: string }>>();
   names.forEach((name) => {
     const meta = metaByName.value[name];
-    const group = meta?.group_ch_name || '其他';
+    const group = metricDisplayGroup(name, meta?.group_ch_name);
     if (!map.has(group)) map.set(group, []);
     map.get(group)!.push({
       name,
@@ -348,29 +348,30 @@ const series = computed(() => {
       const values = samples.map((item) => item.value);
       const max = values.length ? Math.max(...values) : 0;
       const min = values.length ? Math.min(...values) : 0;
-      const span = max - min || 1;
-      const points = samples
-        .map((item, sampleIndex) => {
-          const x = (sampleIndex / Math.max(samples.length - 1, 1)) * chartWidth;
-          const y = chartHeight - ((item.value - min) / span) * (chartHeight - 20) - 10;
-          return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ');
-      const sum = values.reduce((acc, value) => acc + value, 0);
       const meta = metaByName.value[metric];
+      // 图表单位与纵轴刻度必须同源，否则标题写 KB 而刻度是 GB 数值会读错量级。
+      const scale = chartScale(metric, values);
+      const stats = summarizePoints(samples.map((item) => ({ ts: item.ts, value: item.value })));
       return {
         metric,
         samples,
         insufficient: rawCount > 0 && samples.length === 0,
-        points,
         color: CHART_COLORS[index % CHART_COLORS.length],
         label: metricLabel(metric),
-        unit: metricUnit(metric, meta?.unit),
+        unit: scale.unit,
         level: metricLevel(metric, max),
-        latest_display: values.length ? formatMetric(metric, samples[samples.length - 1].value) : '-',
-        max_display: values.length ? formatMetric(metric, max) : '-',
-        min_display: values.length ? formatMetric(metric, min) : '-',
-        avg_display: values.length ? formatMetric(metric, sum / values.length) : '-',
+        percentAxis: metric.endsWith('_usage'),
+        // 图表序列（项目聚合口径）与统计
+        chartSeries: [{
+          key: metric,
+          label: agentId.value ? currentAgentLabel.value || metric : '项目聚合',
+          active: true,
+          points: samples.map((item) => ({ ts: item.ts, value: item.value })),
+        }],
+        format: (value: number): string => formatChartValue(metric, value, scale),
+        stats,
+        // KPI 卡的单位由模板里的 <span> 单独渲染，这里只给数值，否则会出现「7.66%%」。
+        latest_display: values.length ? formatChartValue(metric, samples[samples.length - 1].value, scale) : '-',
       };
     });
   return items;
@@ -381,23 +382,52 @@ const series = computed(() => {
 const coverage = computed(() => {
   let from = 0;
   let to = 0;
+  // 实际有数值的桶数：用来判断区间内是否存在缺口（服务端采样点上限会造成部分时段缺失）。
+  let filled = 0;
   series.value.forEach((item) => {
     item.samples.forEach((sample) => {
       if (!from || sample.ts < from) from = sample.ts;
       if (sample.ts > to) to = sample.ts;
     });
+    if (item.samples.length) filled += item.samples.length;
   });
   // 末桶追加一个桶宽才是覆盖终点，但不能越过本次查询的结束时间
   // （7d 的桶宽 42 分钟，直接相加会显示到未来时间）。
   const end = Math.min(to + bucketStep(), queryEnd.value || to + bucketStep());
-  return from && to ? { from, to: end } : null;
+  if (!from || !to) return null;
+  const span = end - from;
+  const step = bucketStep();
+  const expected = Math.max(1, Math.round(span / step));
+  // 单个指标的桶数 = 期望桶数；多指标时取平均覆盖率。
+  const metrics = series.value.filter((item) => item.samples.length).length || 1;
+  const ratio = Math.min(1, filled / metrics / expected);
+  return { from, to: end, ratio };
+});
+
+// 实际覆盖明显小于所选窗口时给出提示（服务端聚合单次最多读 10000 条采样点）。
+const coverageShort = computed(() => {
+  if (!coverage.value) return false;
+  return coverage.value.to - coverage.value.from < rangeSeconds() * 0.9;
+});
+
+const coverageShortText = computed(() => {
+  if (!coverage.value) return '';
+  const hours = (coverage.value.to - coverage.value.from) / 3600;
+  return hours >= 1 ? `${hours.toFixed(1)} 小时` : `${Math.round(hours * 60)} 分钟`;
+});
+
+// 首尾跨度够长但中间缺桶：数据不连续，需要如实提示，不能让用户误以为曲线是完整的。
+const coverageGap = computed(() => {
+  if (!coverage.value) return false;
+  if (coverageShort.value) return false;
+  return coverage.value.ratio < 0.9;
 });
 
 // 按 group_ch_name 分组
 const groupedSeries = computed(() => {
   const map = new Map<string, typeof series.value>();
   series.value.forEach((item) => {
-    const group = metaByName.value[item.metric]?.group_ch_name || '其他';
+    const group = metricDisplayGroup(item.metric, metaByName.value[item.metric]?.group_ch_name);
     if (!map.has(group)) map.set(group, []);
     map.get(group)!.push(item);
   });
@@ -436,23 +466,38 @@ const kpiCards = computed(() => {
     const spark = thin
       .map((value, index) => `${(index / Math.max(thin.length - 1, 1)) * 88},${32 - ((value - min) / span) * 28}`)
       .join(' ');
+    // 最热主机：项目平均值会掩盖单台高负载，这里标出占用最高的那台。
+    const hot = hotHosts.value[item.metric];
     return {
       ...item,
       badge,
       badgeTheme,
       spark,
+      hot: hot
+        ? (() => {
+          const view = formatMetricValue(item.metric, hot.value);
+          return { host: hot.host, display: view.unit ? `${view.text} ${view.unit}` : view.text };
+        })()
+        : null,
     };
   });
 });
 
 const latestRows = computed(() =>
-  latestRaw.value.map((row) => ({
-    ...row,
-    row_key: row.metric,
-    label_display: metricLabel(row.metric),
-    value_display: formatMetric(row.metric, row.value),
-    ts_display: formatTime(row.ts),
-  })),
+  latestRaw.value.map((row) => {
+    // 单位列与「当前值」同口径；原始值保留基础单位，便于核对。
+    const view = formatMetricValue(row.metric, row.value);
+    return {
+      ...row,
+      row_key: row.metric,
+      label_display: metricLabel(row.metric),
+      unit_display: view.unit,
+      // 单位单独占一列，当前值里不再重复单位。
+      value_display: view.text,
+      raw_display: formatMetricRawCell(row.metric, row.value, view.unit),
+      ts_display: formatTime(row.ts),
+    };
+  }),
 );
 
 // 服务端降采样时间桶宽度（与查询参数一致）。
@@ -576,16 +621,7 @@ async function query() {
     const counterMetrics = metrics.value.filter((metric) => isCounterMetric(metric));
     const [seriesResults, rawResults] = await Promise.all([
       Promise.all(
-        gaugeMetrics.map((metric) =>
-          metricMetaApi.series(projectId.value, {
-            agent_id: agentId.value || undefined,
-            metric,
-            from,
-            to,
-            step,
-            agg: 'avg',
-          }),
-        ),
+        gaugeMetrics.map((metric) => fetchGaugeSeries(metric, from, to, step)),
       ),
       Promise.all(
         counterMetrics.map((metric) => fetchCounterSamples(metric, from, to)),
@@ -594,11 +630,9 @@ async function query() {
     const next: Record<string, MetricSample[]> = {};
     const counts: Record<string, number> = {};
     gaugeMetrics.forEach((metric, index) => {
-      const points = seriesResults[index].list || [];
+      const points = seriesResults[index] || [];
       counts[metric] = points.length;
       next[metric] = points
-        .slice()
-        .sort((a, b) => a.bucket - b.bucket)
         .map((point) => ({
           id: 0,
           agent_id: agentId.value || 0,
@@ -617,7 +651,7 @@ async function query() {
     samplesByMetric.value = next;
     rawCounts.value = counts;
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
-    await refreshLatest(agentId.value, to);
+    await Promise.all([refreshLatest(agentId.value, to), loadHotHosts(to)]);
   } catch (error: any) {
     notifyError(error, '加载指标失败');
   } finally {
@@ -632,6 +666,51 @@ const COUNTER_QUERY_LIMIT = 10000;
 const COUNTER_CHUNK_SECONDS = 7200;
 // 切片数量上限：更长的窗口不再继续切片，避免请求风暴（此时覆盖区间会被截断）。
 const COUNTER_MAX_CHUNKS = 12;
+
+// 服务端聚合接口（/metrics/series）单次最多读取 10000 条原始采样点，
+// 而聚合结果覆盖不到整个窗口。项目级查询会同时扫描所有主机，
+// 10000 条只够覆盖 4~5 小时，6h/24h 窗口因此只剩最近一段。
+// 这里把窗口切成若干片分别聚合再合并，让 6h/24h 能覆盖完整区间。
+const SERIES_CHUNK_SECONDS = 7200;
+// 分片数量上限：更长的窗口不再继续切分，避免请求风暴。
+const SERIES_MAX_CHUNKS = 12;
+
+async function fetchGaugeSeries(
+  metric: string,
+  from: number,
+  to: number,
+  step: number,
+): Promise<Array<{ bucket: number; avg: number }>> {
+  const span = Math.max(to - from, 1);
+  const chunkCount = Math.min(
+    SERIES_MAX_CHUNKS,
+    Math.max(1, Math.ceil(span / SERIES_CHUNK_SECONDS)),
+  );
+  const chunkSpan = span / chunkCount;
+  const jobs: Array<Promise<Array<{ bucket: number; avg: number }>>> = [];
+  for (let i = 0; i < chunkCount; i += 1) {
+    const start = Math.floor(from + i * chunkSpan);
+    const end = i === chunkCount - 1 ? to : Math.ceil(start + chunkSpan);
+    jobs.push(
+      metricMetaApi
+        .series(projectId.value, {
+          agent_id: agentId.value || undefined,
+          metric,
+          from: start,
+          to: end,
+          step,
+          agg: 'avg',
+        })
+        .then((result) => result.list || []),
+    );
+  }
+  const lists = await Promise.all(jobs);
+  const merged = new Map<number, number>();
+  lists.forEach((list) => list.forEach((point) => merged.set(point.bucket, point.avg)));
+  return Array.from(merged.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([bucket, avg]) => ({ bucket, avg }));
+}
 
 async function fetchCounterSamples(metric: string, from: number, to: number): Promise<MetricSample[]> {
   const span = Math.max(to - from, 1);
@@ -683,6 +762,43 @@ async function fetchCounterRates(agentID: number, counterMetrics: string[], to: 
     if (last) rates[counterMetrics[index]] = { value: last.value, ts: last.ts };
   });
   return rates;
+}
+
+// 最热主机：一次拉取全项目最近一小时的原始点（带 agent_id），
+// 按主机聚合出占用最高的那台，避免为每台主机各发一次请求。
+const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
+
+async function loadHotHosts(to: number): Promise<void> {
+  const from = to - 3600;
+  try {
+    const results = await Promise.all(
+      HOT_METRICS.map((metric) =>
+        metricApi.query(projectId.value, { metric, from, to, limit: 10000 }).then((r) => r.list || []),
+      ),
+    );
+    const out: Record<string, { host: string; value: number }> = {};
+    results.forEach((list, index) => {
+      const metric = HOT_METRICS[index];
+      const byAgent = new Map<number, number[]>();
+      list.forEach((row) => {
+        const values = byAgent.get(row.agent_id) || [];
+        values.push(row.value);
+        byAgent.set(row.agent_id, values);
+      });
+      let best: { host: string; value: number } | null = null;
+      byAgent.forEach((values, agentID) => {
+        const value = values.length ? Math.max(...values) : 0;
+        if (!best || value > best.value) {
+          const agent = agents.value.find((item) => item.id === agentID);
+          best = { host: agent ? agent.hostname || agent.ip : `#${agentID}`, value };
+        }
+      });
+      if (best) out[metric] = best;
+    });
+    hotHosts.value = out;
+  } catch {
+    hotHosts.value = {};
+  }
 }
 
 async function refreshLatest(agentID: number | undefined, to: number) {
@@ -804,6 +920,14 @@ onMounted(async () => {
     color: var(--td-text-color-placeholder);
   }
 
+  &__warn {
+    padding: 1px 8px;
+    color: #a8500b;
+    font-size: 12px;
+    background: #fff3e0;
+    border-radius: 3px;
+  }
+
   &__summary {
     display: flex;
     gap: 16px;
@@ -908,6 +1032,21 @@ onMounted(async () => {
     margin: 4px 0;
     font-size: 24px;
     font-weight: 600;
+  }
+
+  &__unit {
+    margin-left: 3px;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  &__hot {
+    overflow: hidden;
+    color: #ed7b2f;
+    font-size: 11px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   &__spark {

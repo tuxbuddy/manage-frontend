@@ -138,7 +138,11 @@ import { metricApi, metricMetaApi, type MetricMeta, type MetricSample } from '@/
 import { formatTime } from '@/manage/format';
 import { CHART_COLORS } from '@/manage/terms';
 import {
+  chartScale,
   COUNTER_WARMUP_SECONDS,
+  formatChartValue,
+  formatMetricRaw,
+  formatMetricRawCell,
   formatMetricValue,
   groupMetricsByCatalog,
   isCounterMetric,
@@ -147,7 +151,6 @@ import {
   metricDisplayUnit,
   parseSourceTags,
   pickCurrentSource,
-  scaleBytes,
   summarizePoints,
   toCounterRates,
   bucketSeriesBySource,
@@ -332,10 +335,12 @@ function seriesOf(metric: string): SourceSeries[] {
   return current ? [current] : [];
 }
 
-function formatterOf(metric: string) {
-  return (value: number): string => {
-    const view = formatMetricValue(metric, value);
-    return view.text;
+function formatterOf(metric: string, values: number[]) {
+  // 图表单位必须与纵轴刻度同源：标题写 GB 时，刻度也必须是 GB 数值。
+  const scale = chartScale(metric, values);
+  return {
+    scale,
+    format: (value: number): string => formatChartValue(metric, value, scale),
   };
 }
 
@@ -351,10 +356,11 @@ const chartGroups = computed(() => {
       const primary = list[0];
       const stats = summarizePoints(primary.points);
       const meta = metaByName.value[metric];
+      const { scale, format } = formatterOf(metric, primary.points.map((point) => point.value));
       return {
         metric,
         label: metricDisplayName(metric, meta?.metrics_ch_name),
-        unit: unitOf(metric),
+        unit: scale.unit,
         group: metricDisplayGroup(metric, meta?.group_ch_name),
         series: list.map((item, index) => ({
           key: item.key,
@@ -364,7 +370,7 @@ const chartGroups = computed(() => {
         })),
         primaryKey: primary.key,
         stats,
-        format: formatterOf(metric),
+        format,
         percentAxis: metric.endsWith('_usage'),
       };
     })
@@ -556,24 +562,16 @@ const tableGroups = computed(() => {
       return (bootId || node || '') === primaryKey;
     });
     const rawLast = sameSource.length ? sameSource[sameSource.length - 1] : (raw.length ? raw[raw.length - 1] : latest);
-    // 累计计数器的原始值是累计字节数，与展示的速率不是同一量纲，单独按字节展示。
-    const rawText = rawLast
-      ? (isCounterMetric(metric)
-        ? (() => {
-            const scaled = scaleBytes(rawLast.value, 'B');
-            return `${scaled.value.toFixed(scaled.value >= 100 ? 1 : 2)} ${scaled.unit}（累计）`;
-          })()
-        : (() => {
-            const rawView = formatMetricValue(metric, rawLast.value);
-            return `${rawView.text} ${rawView.unit}`;
-          })())
-      : '-';
+    // 原始值保留基础单位（KB / B / %…），与「当前值」的换算单位对照更直观；
+    // 单位与展示单位一致时不再重复（百分比指标的原始值就是同一个百分比）。
+    const rawText = rawLast ? formatMetricRawCell(metric, rawLast.value, view.unit) : '-';
     return {
       row_key: metric,
       metric,
       label_display: metricDisplayName(metric, meta?.metrics_ch_name),
-      unit_display: unitOf(metric),
-      value_display: Number.isFinite(currentValue) ? `${view.text} ${view.unit}` : '-',
+      unit_display: Number.isFinite(currentValue) ? view.unit : unitOf(metric),
+      // 单位单独占一列，当前值里不再重复单位。
+      value_display: Number.isFinite(currentValue) ? view.text : '-',
       raw_display: rawText,
       ts_display: rawLast ? formatTime(rawLast.ts) : '-',
     };
@@ -661,11 +659,12 @@ function openRaw(row: { metric: string }) {
   rawMetric.value = row.metric;
   const list = rawByMetric.value[row.metric] || [];
   rawRows.value = list.slice(-200).reverse().map((item) => {
-    const view = formatMetricValue(row.metric, item.value);
+    // 原始采样点弹窗展示落库的原始量（KB / B / %…），不做换算。
+    const view = formatMetricRaw(row.metric, item.value);
     const tags = item.tags ? item.tags.split(',').map((pair) => pair.split('=')[1] || pair).join(' / ') : '-';
     return {
       ...item,
-      value_display: `${view.text} ${view.unit}`,
+      value_display: view.unit ? `${view.text} ${view.unit}` : view.text,
       ts_display: formatTime(item.ts),
       source_display: tags,
     };

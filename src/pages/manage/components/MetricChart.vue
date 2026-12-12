@@ -16,7 +16,7 @@
       </div>
     </div>
 
-    <div class="monitor-chart__body" @mousemove="onMove" @mouseleave="hover = null">
+    <div ref="bodyRef" class="monitor-chart__body" @mousemove="onMove" @mouseleave="hover = null">
       <svg
         class="monitor-chart__svg"
         :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
@@ -90,6 +90,11 @@
       <span v-for="tick in xTicks" :key="`x-${tick.ts}`">{{ tick.label }}</span>
     </div>
 
+    <!-- 额外提示（如采样点不足） -->
+    <div v-if="$slots.extra" class="monitor-chart__extra">
+      <slot name="extra" />
+    </div>
+
     <!-- 统计脚注 -->
     <div v-if="showStats" class="monitor-chart__stats">
       <span>当前 <b :class="levelClass">{{ currentText }}</b></span>
@@ -102,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { formatTime } from '@/manage/format';
 import { CHART_COLORS } from '@/manage/terms';
 import type { SeriesPoint } from '@/pages/manage/utils/metric-format';
@@ -147,12 +152,42 @@ const props = withDefaults(defineProps<{
   percentAxis: false,
 });
 
-const chartWidth = 900;
-const chartHeight = 200;
-const paddingLeft = 62;
+// 图表按容器的真实像素宽度作图（viewBox 与 CSS 像素 1:1）。
+// 之前固定 900 宽 + preserveAspectRatio="none"，横向会被压缩，
+// 纵轴刻度文字被压扁到几乎认不出。
+const bodyRef = ref<HTMLElement | null>(null);
+const chartWidth = ref(900);
+const chartHeight = 190;
 const paddingRight = 12;
 const paddingTop = 10;
 const paddingBottom = 10;
+
+// 左侧留白按最宽的纵轴刻度动态计算，保证长数值不会被裁掉。
+const paddingLeft = computed(() => {
+  const labels = yTickValues.value.map((value) => props.format(value));
+  const maxLen = labels.reduce((max, label) => Math.max(max, label.length), 3);
+  return Math.min(96, Math.max(36, Math.ceil(maxLen * 6.4) + 10));
+});
+
+let resizeObserver: ResizeObserver | null = null;
+
+onMounted(() => {
+  const el = bodyRef.value;
+  if (!el) return;
+  const update = () => {
+    chartWidth.value = Math.max(280, Math.round(el.clientWidth));
+  };
+  update();
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(update);
+    resizeObserver.observe(el);
+  }
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
 
 const hover = ref<{ x: number; time: string; rows: Array<{ label: string; color: string; text: string }> } | null>(null);
 
@@ -195,20 +230,20 @@ const bounds = computed(() => {
   return { min: min - span * 0.08, max: max + span * 0.12 };
 });
 
-const plotWidth = chartWidth - paddingLeft - paddingRight;
+const plotWidth = computed(() => chartWidth.value - paddingLeft.value - paddingRight);
 const plotHeight = chartHeight - paddingTop - paddingBottom;
 
 function xOf(ts: number): number {
   const points = allPoints.value;
-  if (!points.length) return paddingLeft;
+  if (!points.length) return paddingLeft.value;
   let minTs = Infinity;
   let maxTs = -Infinity;
   points.forEach((point) => {
     if (point.ts < minTs) minTs = point.ts;
     if (point.ts > maxTs) maxTs = point.ts;
   });
-  if (maxTs <= minTs) return paddingLeft + plotWidth / 2;
-  return paddingLeft + ((ts - minTs) / (maxTs - minTs)) * plotWidth;
+  if (maxTs <= minTs) return paddingLeft.value + plotWidth.value / 2;
+  return paddingLeft.value + ((ts - minTs) / (maxTs - minTs)) * plotWidth.value;
 }
 
 function yOf(value: number): number {
@@ -226,19 +261,19 @@ const lines = computed(() => props.series.map((item, index) => ({
     .join(' '),
 })));
 
-const yTicks = computed(() => {
+// 纵轴刻度取值（不含位置与文案），左侧留白需要先知道最宽标签有多长。
+const yTickValues = computed(() => {
   const { min, max } = bounds.value;
   const count = 4;
   const step = (max - min) / count;
-  return Array.from({ length: count + 1 }, (_, index) => {
-    const value = min + step * index;
-    return {
-      value,
-      y: yOf(value),
-      label: props.format(value),
-    };
-  });
+  return Array.from({ length: count + 1 }, (_, index) => min + step * index);
 });
+
+const yTicks = computed(() => yTickValues.value.map((value) => ({
+  value,
+  y: yOf(value),
+  label: props.format(value),
+})));
 
 const xTicks = computed(() => {
   const points = allPoints.value;
@@ -297,7 +332,7 @@ const hoverRows = computed(() => (hover.value ? hover.value.rows : []));
 const tooltipLeft = computed(() => {
   if (!hover.value) return 0;
   // 贴近右边界时把气泡翻到左侧，避免溢出卡片。
-  const ratio = (hover.value.x - paddingLeft) / plotWidth;
+  const ratio = (hover.value.x - paddingLeft.value) / plotWidth.value;
   return ratio > 0.6 ? Math.max(hover.value.x - 190, 4) : hover.value.x + 12;
 });
 
@@ -321,7 +356,7 @@ function onMove(event: MouseEvent) {
   if (!rect.width) return;
   // SVG 内部是 viewBox 坐标，外部是像素坐标，换算后再定位。
   const ratio = (event.clientX - rect.left) / rect.width;
-  const x = ratio * chartWidth;
+  const x = ratio * chartWidth.value;
   const rows: Array<{ label: string; color: string; text: string }> = [];
   let time = '';
   props.series.forEach((item, index) => {
@@ -486,6 +521,11 @@ function onMove(event: MouseEvent) {
     padding-top: 2px;
     color: var(--td-text-color-placeholder);
     font-size: 11px;
+  }
+
+  &__extra {
+    color: #ed7b2f;
+    font-size: 12px;
   }
 
   &__stats {

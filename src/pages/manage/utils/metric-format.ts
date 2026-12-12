@@ -480,6 +480,82 @@ export function formatMetricValue(metric: string, value: number): MetricValueVie
   return { text: value.toFixed(2), unit: item.unit };
 }
 
+/**
+ * 图表展示口径：固定换算单位 + 除数。
+ *
+ * 背景：指标原始单位（如 KB）与实际绘制的数值（换算后的 GB）不是一回事。
+ * 若标题写「单位：KB」而纵轴刻度是 12.43（实际是 12.43 GB），用户会把
+ * 容量读错一个量级。因此图表按数据量级选定一个固定单位，整条曲线共用，
+ * 标题单位与坐标刻度严格一致。
+ */
+export interface ChartScale {
+  /** 换算除数。 */
+  divisor: number;
+  /** 换算后的单位。 */
+  unit: string;
+}
+
+/** 按数据量级为指标选定图表展示单位。 */
+export function chartScale(metric: string, values: number[]): ChartScale {
+  const item = metricCatalogItem(metric);
+  const max = values.length ? Math.max(...values.map((value) => Math.abs(value))) : 0;
+  if (item.kind === 'kilobytes') {
+    if (max >= 1024 * 1024) return { divisor: 1024 * 1024, unit: 'GB' };
+    return { divisor: 1024, unit: 'MB' };
+  }
+  if (item.kind === 'bytes') {
+    if (max >= 1024 ** 3) return { divisor: 1024 ** 3, unit: 'GB' };
+    if (max >= 1024 ** 2) return { divisor: 1024 ** 2, unit: 'MB' };
+    if (max >= 1024) return { divisor: 1024, unit: 'KB' };
+    return { divisor: 1, unit: 'B' };
+  }
+  if (item.kind === 'rate') {
+    if (max >= 1024 ** 3) return { divisor: 1024 ** 3, unit: 'GB/s' };
+    if (max >= 1024 ** 2) return { divisor: 1024 ** 2, unit: 'MB/s' };
+    if (max >= 1024) return { divisor: 1024, unit: 'KB/s' };
+    return { divisor: 1, unit: 'B/s' };
+  }
+  if (item.kind === 'percent') return { divisor: 1, unit: '%' };
+  return { divisor: 1, unit: item.unit };
+}
+
+/** 按图表口径格式化数值（只返回数值文本，单位由图表标题给出）。 */
+export function formatChartValue(metric: string, value: number, scale: ChartScale): string {
+  if (!Number.isFinite(value)) return '-';
+  const scaled = value / (scale.divisor || 1);
+  const abs = Math.abs(scaled);
+  const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
+  return scaled.toFixed(digits);
+}
+
+/**
+ * 原始值展示：保留指标的基础单位，不做换算。
+ *
+ * 表格里「当前值」是换算后的值（GB），「原始值」应给出落库的原始量（KB），
+ * 两者单位不同但都要写清楚，否则无法核对。
+ */
+export function formatMetricRaw(metric: string, value: number): MetricValueView {
+  if (!Number.isFinite(value)) return { text: '-', unit: metricDisplayUnit(metric) };
+  const item = metricCatalogItem(metric);
+  // 累计计数器的原始值是字节数（展示值是速率）。
+  const unit = item.kind === 'rate' ? 'B' : item.unit;
+  const digits = Math.abs(value) >= 100 ? 0 : 2;
+  return { text: value.toFixed(digits), unit };
+}
+
+/**
+ * 明细表「原始值」单元格文本。
+ *
+ * 单位列已经单独给出展示单位，原始值只有在单位与展示单位不一致时才追加单位，
+ * 避免出现「单位 % / 当前值 7.66 / 原始值 7.66 %」这种重复。
+ */
+export function formatMetricRawCell(metric: string, value: number, displayUnit?: string): string {
+  const raw = formatMetricRaw(metric, value);
+  if (!raw.unit) return raw.text;
+  if (displayUnit && raw.unit === displayUnit) return raw.text;
+  return `${raw.text} ${raw.unit}`;
+}
+
 // ==================== 多来源拆分与降采样 ====================
 
 /** 图表序列上的一个点。 */

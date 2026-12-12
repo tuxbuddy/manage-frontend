@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregateCounterRates,
   bucketSeriesBySource,
+  chartScale,
   COUNTER_METRICS,
+  formatChartValue,
   formatDurationText,
   formatMetric,
+  formatMetricRaw,
+  formatMetricRawCell,
   formatMetricValue,
   formatRate,
   groupMetricsByCatalog,
@@ -564,5 +568,63 @@ describe('groupMetricsByCatalog', () => {
     const groups = groupMetricsByCatalog(['cpu_usage', 'mem_used_kb'], () => '自定义');
     expect(groups).toHaveLength(1);
     expect(groups[0].group).toBe('自定义');
+  });
+});
+
+
+describe('chartScale / formatChartValue（图表单位与刻度必须同源）', () => {
+  it('KB 指标按量级固定换算单位，整条曲线共用一个单位', () => {
+    const scale = chartScale('mem_used_kb', [15581504]);
+    expect(scale).toEqual({ divisor: 1024 * 1024, unit: 'GB' });
+    // 坐标轴刻度用紧凑位数：>=10 保留 1 位小数
+    expect(formatChartValue('mem_used_kb', 15581504, scale)).toBe('14.9');
+  });
+
+  it('容量不足 1 GB 时统一用 MB，避免同图内混用单位', () => {
+    const scale = chartScale('mem_used_kb', [512 * 1024]);
+    expect(scale.unit).toBe('MB');
+    expect(formatChartValue('mem_used_kb', 512 * 1024, scale)).toBe('512');
+  });
+
+  it('速率指标按量级选 B/s ~ GB/s', () => {
+    expect(chartScale('net_rx_bytes', [1024]).unit).toBe('KB/s');
+    expect(chartScale('net_rx_bytes', [1024 ** 2 * 5]).unit).toBe('MB/s');
+    expect(chartScale('net_rx_bytes', [1024 ** 3 * 2]).unit).toBe('GB/s');
+  });
+
+  it('百分比与普通指标不做换算', () => {
+    expect(chartScale('cpu_usage', [6.68])).toEqual({ divisor: 1, unit: '%' });
+    expect(chartScale('load1', [1.2])).toEqual({ divisor: 1, unit: '' });
+  });
+});
+
+describe('formatMetricRaw（原始值保留基础单位）', () => {
+  it('KB 指标保留 KB，不做换算', () => {
+    expect(formatMetricRaw('mem_used_kb', 15581504)).toEqual({ text: '15581504', unit: 'KB' });
+  });
+
+  it('累计计数器的原始值是字节数', () => {
+    expect(formatMetricRaw('net_rx_bytes', 300244691712)).toEqual({ text: '300244691712', unit: 'B' });
+  });
+
+  it('百分比保留百分号', () => {
+    expect(formatMetricRaw('cpu_usage', 6.684)).toEqual({ text: '6.68', unit: '%' });
+  });
+});
+
+describe('formatMetricRawCell（明细表原始值单元格）', () => {
+  it('原始单位与展示单位不同才追加单位', () => {
+    // KB → GB：展示单位是 GB，原始值必须带 KB 才能核对量级。
+    expect(formatMetricRawCell('mem_used_kb', 13804864, 'GB')).toBe('13804864 KB');
+    // 展示单位是 B/s，原始值是字节数。
+    expect(formatMetricRawCell('net_rx_bytes', 300244691712, 'MB/s')).toBe('300244691712 B');
+  });
+
+  it('原始单位与展示单位一致时不重复单位', () => {
+    expect(formatMetricRawCell('cpu_usage', 6.684, '%')).toBe('6.68');
+  });
+
+  it('无单位指标只给数值', () => {
+    expect(formatMetricRawCell('load1', 1.234, '')).toBe('1.23');
   });
 });
