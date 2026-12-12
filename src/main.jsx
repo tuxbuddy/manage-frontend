@@ -9,7 +9,6 @@ import { pinia } from './store';
 // （此前 app.use(TDesign) 把 ~90 个组件全部打进 entry）。
 import 'tdesign-vue-next/es/style/index.css';
 import '@/style/index.less';
-import './permission';
 import { initVersionCheck } from '@/utils/versionCheck';
 
 const app = createApp(App);
