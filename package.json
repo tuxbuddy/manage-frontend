@@ -28,6 +28,7 @@
     "test:e2e": "playwright test",
     "smoke": "node scripts/e2e/smoke.mjs",
     "test:e2e:report": "playwright show-report",
+    "check:docs": "node scripts/check-readme-pages.mjs",
     "typecheck:manage": "vue-tsc --noEmit -p tsconfig.manage.json"
   },
   "dependencies": {
@@ -124,5 +125,5 @@
       "npm run stylelint:fix"
     ]
   },
-  "description": "Base on tdesign-starter-cli"
+  "description": "TuxBuddy 管理控制台前端（manage-service Web console）"
 }
