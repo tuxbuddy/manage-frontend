@@ -25,6 +25,27 @@ const NOT_PICKED_UP_RE =
 // 列表里给一列「原因」，只用一句话说明；详细解释留给详情的 alert。
 const NOT_PICKED_UP_REASON = '节点未领取（未开启 execute_commands 或节点离线）';
 
+// 节点侧回传的执行失败原因形如 "command exited with code 127"，这里翻成中文。
+const EXIT_CODE_PATTERN = /^command exited with code (\d+)$/i;
+
+/** 英文失败原因本地化；认不出来的原样返回，不丢信息。 */
+export function commandErrorLabel(error?: string | null): string {
+  const text = (error || '').trim();
+  if (!text) return '';
+  const matched = text.match(EXIT_CODE_PATTERN);
+  return matched ? `命令退出码 ${matched[1]}` : text;
+}
+
+/**
+ * 详情提示里的失败原因：中文在前、原文在后。
+ * 排查时要能看到服务端原文，但排在前面的是中文结论。
+ */
+function exitCodeNotice(error: string): string {
+  const text = error.trim();
+  const matched = text.match(EXIT_CODE_PATTERN);
+  return matched ? `命令退出码 ${matched[1]}（${text}）` : text;
+}
+
 
 const STATUS_LABELS: Record<string, string> = {
   pending: '等待执行',
@@ -43,7 +64,7 @@ export function isNotPickedUp(error?: string): boolean {
 export function actionReasonShort(status: string, error?: string): string {
   if (isNotPickedUp(error)) return NOT_PICKED_UP_REASON;
   const text = (error || '').trim();
-  if (text) return text;
+  if (text) return commandErrorLabel(text);
   if (status === 'timeout') return '节点已领取但未回传结果';
   if (status === 'running') return '执行中';
   if (status === 'pending') return '等待节点领取';
@@ -112,7 +133,7 @@ export function actionNotice(
     };
   }
   if (status === 'failed' && error) {
-    return { theme: 'error', title: '执行失败', text: error };
+    return { theme: 'error', title: '执行失败', text: exitCodeNotice(error) };
   }
   return null;
 }

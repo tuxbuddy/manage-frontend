@@ -7,6 +7,7 @@ import {
   actionStatusLabel,
   isNotPickedUp,
   actionReasonShort,
+  commandErrorLabel,
 } from './command-action';
 
 const NOT_PICKED_UP = 'timed out waiting for an agent to pick up the command';
@@ -76,5 +77,16 @@ describe('command-action', () => {
     expect(actionReasonShort('timeout', '别的错误')).toBe('别的错误');
     expect(actionReasonShort('timeout')).toBe('节点已领取但未回传结果');
     expect(actionReasonShort('pending')).toBe('等待节点领取');
+  });
+
+  it('节点侧英文失败原因翻成中文', () => {
+    expect(commandErrorLabel('command exited with code 127')).toBe('命令退出码 127');
+    expect(actionReasonShort('failed', 'command exited with code 127')).toBe('命令退出码 127');
+  });
+
+  it('认不出来的失败原因原样保留，空值返回空串', () => {
+    expect(commandErrorLabel('bash: x: command not found')).toBe('bash: x: command not found');
+    expect(commandErrorLabel('')).toBe('');
+    expect(commandErrorLabel(undefined)).toBe('');
   });
 });

@@ -41,7 +41,13 @@
               新增
             </t-button>
           </div>
-          <t-table row-key="id" size="small" :data="business" :columns="businessColumns">
+          <t-table
+            row-key="id"
+            size="small"
+            :data="business"
+            :columns="businessColumns"
+            :empty="'还没有业务层级：用上方输入框新增（名称 / 负责人 / 上级），层级会按上级自动推导'"
+          >
             <template #level="{ row }">
               <t-tag theme="primary" light variant="light-outline">业务{{ row.level }}</t-tag>
             </template>
@@ -88,7 +94,13 @@
               新增
             </t-button>
           </div>
-          <t-table row-key="id" size="small" :data="departments" :columns="departmentColumns">
+          <t-table
+            row-key="id"
+            size="small"
+            :data="departments"
+            :columns="departmentColumns"
+            :empty="'还没有部门：用上方输入框新增部门名称，之后可在主机资产信息里选择归属'"
+          >
             <template #level="{ row }">
               <t-tag theme="default" variant="light-outline">{{ row.level }}</t-tag>
             </template>

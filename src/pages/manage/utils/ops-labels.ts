@@ -93,6 +93,22 @@ export function failureReason(message?: string | null): string {
   return text;
 }
 
+/* ==================== 审计（操作记录） ==================== */
+
+/** 审计动作类型：与页面筛选下拉的口径保持一致（写操作 / 浏览）。 */
+const AUDIT_ACTION_LABEL: Record<string, string> = {
+  write: '写操作',
+  browse: '浏览',
+  read: '读取',
+};
+
+/** 审计动作中文名；未知动作原样返回，不丢信息。 */
+export function auditActionLabel(action?: string | null): string {
+  const code = (action || '').trim();
+  if (!code) return '-';
+  return AUDIT_ACTION_LABEL[code] || code;
+}
+
 /* ==================== 主机清单（主机详情「主机信息」页签） ==================== */
 
 /**

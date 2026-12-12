@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTION_LABEL,
   actionLabel,
+  auditActionLabel,
   failureReason,
   moduleStatusLabel,
   nicStateLabel,
@@ -26,6 +27,18 @@ describe('actionLabel', () => {
     expect(actionLabel('')).toBe('-');
     expect(actionLabel(undefined)).toBe('-');
     expect(actionLabel(null)).toBe('-');
+  });
+});
+
+describe('auditActionLabel（审计动作类型）', () => {
+  it('写操作/浏览翻成中文', () => {
+    expect(auditActionLabel('write')).toBe('写操作');
+    expect(auditActionLabel('browse')).toBe('浏览');
+  });
+
+  it('未知动作原样返回，空值展示占位符', () => {
+    expect(auditActionLabel('brand_new')).toBe('brand_new');
+    expect(auditActionLabel('')).toBe('-');
   });
 });
 

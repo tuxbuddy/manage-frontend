@@ -59,7 +59,7 @@
       <t-empty v-if="!loading && rows.length === 0" title="暂无记录" />
       <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
         <template #action_tag="{ row }">
-          <t-tag :theme="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" variant="light">{{ row.action }}</t-tag>
+          <t-tag :theme="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" variant="light">{{ auditActionLabel(row.action) }}</t-tag>
         </template>
         <template #status_tag="{ row }">
           <t-tag :theme="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" variant="light">
@@ -86,6 +86,7 @@ import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { auditApi, type AuditLog } from '@/manage/api';
 import { buildQuickRange, toUnixSeconds, type AuditQuickRange } from '@/pages/manage/utils/audit-time-range';
+import { auditActionLabel } from '@/pages/manage/utils/ops-labels';
 import { formatTime } from '@/manage/format';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';

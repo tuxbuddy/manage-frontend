@@ -48,9 +48,9 @@
       </template>
     </t-table>
 
-    <template v-if="kernels.length">
+    <template v-if="visibleKernels.length">
       <CardInfo card-title="内核分布">
-        <t-table row-key="kernel" size="small" :data="kernels" :columns="kernelColumns" />
+        <t-table row-key="key" size="small" :data="visibleKernels" :columns="kernelColumns" />
       </CardInfo>
     </template>
 
@@ -158,6 +158,7 @@ usePublishSelection(() => {
 });
 const overview = ref<ProjectOverview | null>(null);
 const kernels = ref<KernelStat[]>([]);
+const kernelStats = ref<Array<{ key: string; cluster: string; kernel: string; count: number }>>([]);
 const keyword = ref('');
 const loading = ref(false);
 
@@ -183,6 +184,11 @@ const filteredRows = computed(() => {
   return rows.value.filter((item) => item.name.toLowerCase().includes(kw));
 });
 
+// 内核分布跟随上面的名称过滤，避免筛选后还挂着别的环境数据。
+const visibleKernels = computed(() => {
+  const names = new Set(filteredRows.value.map((item) => item.name));
+  return kernelStats.value.filter((item) => names.has(item.cluster));
+});
 const totalAgents = computed(() => overview.value?.machine_count ?? 0);
 const unassigned = computed(() => {
   const assigned = rows.value.reduce((sum, item) => sum + (item.agent_count || 0), 0);
@@ -198,14 +204,27 @@ async function reload() {
   if (!projectId.value) return;
   loading.value = true;
   try {
-    const [clusterData, overviewData, kernelData] = await Promise.all([
+    const [clusterData, overviewData] = await Promise.all([
       instanceApi.listClusters(projectId.value),
       instanceApi.overview(projectId.value),
-      instanceStatsApi.kernelStats(projectId.value, {}),
     ]);
     rows.value = clusterData.list || [];
     overview.value = overviewData;
-    kernels.value = kernelData.list || [];
+    // 服务端的内核聚合只返回 {kernel, count}，不带环境名，
+    // 直接渲染会让「环境」列永远是空的；这里按环境分别查一次再拼装。
+    const perCluster = await Promise.all(
+      rows.value.map(async (cluster) => {
+        const data = await instanceStatsApi.kernelStats(projectId.value, { cluster_id: cluster.id });
+        return (data.list || []).map((item) => ({
+          key: `${cluster.id}::${item.kernel}`,
+          cluster: cluster.name,
+          kernel: item.kernel,
+          count: item.count,
+        }));
+      }),
+    );
+    kernelStats.value = perCluster.flat();
+    kernels.value = kernelStats.value;
   } catch (error: any) {
     notifyError(error, `加载${TERMS.CLUSTER}失败`);
   } finally {
