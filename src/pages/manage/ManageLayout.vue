@@ -175,7 +175,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { manageApi, manageSession } from '@/manage/api';
+import { AUTH_MODE, manageApi, manageSession } from '@/manage/api';
 import { TERMS } from '@/manage/terms';
 import { resetProjectScope } from '@/manage/projectScope';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
@@ -210,11 +210,22 @@ const MIN_POINT = 991;
 function autoCollapse() {
   collapsed.value = window.innerWidth <= MIN_POINT;
 }
-onMounted(() => {
+onMounted(async () => {
   autoCollapse();
   window.addEventListener('resize', autoCollapse);
-  if (!manageSession.token()) {
-    router.replace('/manage/login');
+  if (!manageSession.isAuthenticated()) {
+    if (AUTH_MODE !== 'cookie') {
+      router.replace('/manage/login');
+      return;
+    }
+    // cookie 模式：HttpOnly 会话前端不可读，刷新后用 /auth/me 恢复用户；
+    // 401 会话失效由 api.ts 拦截器统一清理并跳登录。
+    try {
+      const data = await manageApi.me();
+      manageSession.save(undefined, data.user);
+    } catch {
+      router.replace('/manage/login');
+    }
   }
 });
 onBeforeUnmount(() => window.removeEventListener('resize', autoCollapse));
@@ -256,6 +267,8 @@ async function submitPassword() {
 }
 
 function logout() {
+  // cookie 模式必须让服务端吊销会话（否则复制的 Cookie 依然有效）；storage 模式为本地清理。
+  void manageApi.logout().catch(() => {});
   manageSession.clear();
   // 退出时一并清掉部门列表缓存与 LAST_PROJECT_ID，避免下一个账号继承作用域。
   resetProjectScope();

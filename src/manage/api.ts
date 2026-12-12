@@ -1,25 +1,27 @@
-// manage-service API 客户端：独立于旧控制面的请求封装与令牌存储。
+// manage-service API 客户端：独立于旧控制面的请求封装与会话管理。
 //
 // 约定：
 //   - 后端响应统一为 { code, message, data }；code === 0 成功；
-//   - 令牌放在 localStorage，键名 manage_token（与旧控制面 token 完全隔离）；
-//   - 401 / code 1002 时清理令牌并跳转 /manage/login。
+//   - 会话由 src/manage/auth.ts 统一管理（issue #3）：默认 storage 模式沿用
+//     localStorage manage_token + Bearer 头；VITE_AUTH_MODE=cookie 切换为
+//     HttpOnly Cookie / BFF 会话（credentials + CSRF 双提交），令牌不再落地前端；
+//   - 401 / code 1002 时清理会话并跳转 /manage/login。
 import axios from 'axios';
 import { MessagePlugin } from 'tdesign-vue-next';
+import {
+  AUTH_MODE,
+  CSRF_HEADER_NAME,
+  authFetchOptions,
+  manageSession,
+  readCsrfToken,
+  type ManageUser,
+} from './auth';
 
-const TOKEN_KEY = 'manage_token';
-const USER_KEY = 'manage_user';
+// 会话能力对外统一从 api.ts 出口（历史调用方 import 自这里），实现收敛到 auth.ts。
+export { manageSession, AUTH_MODE, authFetchOptions, buildAuthHeaders, AUTH_FETCH_CREDENTIALS } from './auth';
+export type { ManageUser } from './auth';
 
 const BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SERVICE_API ?? '').replace(/\/$/, '');
-
-export interface ManageUser {
-  id: number;
-  username: string;
-  display_name: string;
-  is_super_admin: boolean;
-  status: number;
-  created_at: number;
-}
 
 export interface Project {
   id: number;
@@ -92,33 +94,19 @@ interface Envelope<T> {
   trace_id?: string;
 }
 
-export const manageSession = {
-  token: (): string => localStorage.getItem(TOKEN_KEY) || '',
-  user: (): ManageUser | null => {
-    try {
-      const raw = localStorage.getItem(USER_KEY);
-      return raw ? (JSON.parse(raw) as ManageUser) : null;
-    } catch {
-      return null;
-    }
-  },
-  save(token: string, user: ManageUser): void {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
-  },
-  clear(): void {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-  },
-};
-
 function redirectToLogin(): void {
   if (!window.location.hash.startsWith('#/manage/login')) {
     window.location.hash = '#/manage/login';
   }
 }
 
-const http = axios.create({ baseURL: BASE_URL, timeout: 20000 });
+const http = axios.create({
+  baseURL: BASE_URL,
+  timeout: 20000,
+  // cookie 模式：会话在 HttpOnly Cookie 里，跨域访问 manage-service 时必须携带。
+  // 同源（BFF）部署下该开关无副作用；storage 模式保持 axios 默认。
+  withCredentials: AUTH_MODE === 'cookie',
+});
 
 /** 同一错误在 2 秒内只弹一次：一个页面常并发拉多个列表，5xx 会同时失败。 */
 let lastToast = { text: '', at: 0 };
@@ -131,6 +119,15 @@ function toastOnce(text: string): boolean {
 }
 
 http.interceptors.request.use((config) => {
+  if (AUTH_MODE === 'cookie') {
+    // CSRF 双提交：回显非 HttpOnly 的 csrf_token Cookie（GET/HEAD 不需要）。
+    const method = (config.method || 'get').toLowerCase();
+    const csrf = readCsrfToken();
+    if (csrf && method !== 'get' && method !== 'head') {
+      config.headers[CSRF_HEADER_NAME] = csrf;
+    }
+    return config;
+  }
   const token = manageSession.token();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -200,7 +197,8 @@ function del<T>(url: string): Promise<T> {
   return http.delete(url) as unknown as Promise<T>;
 }
 
-// downloadFile 用带 JWT 的请求下载文件，避免 <a href> 直链丢失 Authorization。
+// downloadFile 用带鉴权的请求下载文件，避免 <a href> 直链丢失凭据
+// （storage 模式为 Authorization 头，cookie 模式为 HttpOnly Cookie）。
 export async function downloadFile(url: string, filename: string): Promise<void> {
   const blob = (await http.get(url, { responseType: 'blob' })) as unknown as Blob;
   const objectURL = URL.createObjectURL(blob);
@@ -215,7 +213,12 @@ export async function downloadFile(url: string, filename: string): Promise<void>
 
 export const manageApi = {
   login: (username: string, password: string) =>
-    post<{ token: string; user: ManageUser }>('/api/v1/auth/login', { username, password }),
+    // storage 模式返回 { token, user }；cookie 模式令牌经 Set-Cookie 下发，
+    // data.token 为空，前端不得持久化。
+    post<{ token?: string; user: ManageUser }>('/api/v1/auth/login', { username, password }),
+  /** 登出：cookie 模式必须调服务端吊销会话（否则复制的 Cookie 仍有效）；storage 模式仅本地清理。 */
+  logout: (): Promise<{ ok: boolean }> =>
+    AUTH_MODE === 'cookie' ? post<{ ok: boolean }>('/api/v1/auth/logout', {}) : Promise.resolve({ ok: true }),
   me: () => get<{ user: ManageUser }>('/api/v1/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
     post<{ ok: boolean }>('/api/v1/auth/password', { old_password: oldPassword, new_password: newPassword }),
@@ -1012,11 +1015,10 @@ export const aiLegacyApi = {
     },
   ) => {
     const response = await fetch(`${BASE_URL}/api/v1/ai/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${manageSession.token()}`,
-      },
+      ...authFetchOptions({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      }),
       body: JSON.stringify(payload),
     });
     if (!response.ok || !response.body) {
@@ -1472,12 +1474,13 @@ const AI_BASE = `${BASE_URL}/ai/api/v2/ai`;
 
 async function aiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${AI_BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${manageSession.token()}`,
-      ...(init?.headers || {}),
-    },
+    ...authFetchOptions({
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers || {}),
+      },
+    }),
   });
   const text = await response.text();
   let parsed: { code?: number; msg?: string; data?: T } = {};
@@ -1533,11 +1536,10 @@ export const aiApi = {
     new Promise<void>((resolve) => {
       void (async () => {
         const response = await fetch(`${AI_BASE}/chat`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${manageSession.token()}`,
-          },
+          ...authFetchOptions({
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+          }),
           body: JSON.stringify(payload),
         });
         if (!response.ok || !response.body) {
