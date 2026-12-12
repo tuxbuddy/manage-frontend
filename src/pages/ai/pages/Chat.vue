@@ -782,7 +782,7 @@ interface ApiSuggestedQuestion {
 }
 
 const WELCOME_ASSISTANT_TEXT =
-  '欢迎使用 AI 智能助手，我可以回答包括但不局限于 OpenCloudOS 相关的内容，请问有什么可以帮您？';
+  '欢迎使用 AI 智能助手，我可以回答包括但不局限于 TuxBuddy 平台相关的内容，请问有什么可以帮您？';
 
 const cachedSuggestions = ref<SuggestionItem[]>([]);
 
