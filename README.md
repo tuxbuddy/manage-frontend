@@ -4,6 +4,8 @@
 
 `tuxbuddy` 三件套的 Web 前端：`manage-service`（控制面后端）+ `manage-agent`（受管节点 agent）+ 本仓（Vue 3 + Vite + TDesign 单页应用）。
 
+> **产品定位**：**系统观测与诊断工作台**（TuxBuddy Manage 产品线交互面）。组织定位见 [TuxBuddy#8](https://github.com/TuxBuddy/TuxBuddy/issues/8)。
+
 > **迁移现状（2026-12）**：旧控制面（tRPC / footstone / sysdiagnose 体系）页面已全部下线，路由表中所有旧路径（`/login`、`/instance`、`/repository` 等）仅做重定向。当前唯一在用的入口是 `/manage/*` 控制台，直接调用 `manage-service` API；AI 助手页经 `/api/v2/ai` 代理调用 ai-service。旧域源码仍在 `src/pages/` 下等待清理（见 issue #7）。
 
 ## manage-service 控制台（/manage/*，已接入新 API）
