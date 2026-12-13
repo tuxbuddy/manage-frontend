@@ -1,0 +1,127 @@
+/**
+ * API barrel 出口兼容基线（issue #1）。
+ *
+ * src/manage/api.ts 拆分为 src/manage/api/* 领域模块后，页面的
+ * `import ... from '@/manage/api'` 必须拿到与拆分前完全一致的出口名单：
+ *   - 运行时出口（会话再导出 / downloadFile / 20 个领域 API 对象）在本测试锁定；
+ *   - 类型出口在下方 ApiTypeSurface 里逐一引用，任何缺失/改名都会让
+ *     vue-tsc（npm run typecheck / typecheck:manage）直接编译报错。
+ *
+ * 基线来源：拆分前 src/manage/api.ts（1592 行，最后版本 55b15b2）的完整导出面。
+ * 有意新增/删除出口时必须同步更新这里，并在 commit message 里说明影响面。
+ */
+import { describe, expect, it } from 'vitest';
+import * as api from '@/manage/api';
+
+// 拆分前的运行时出口名单（排序后逐字对照）。
+const RUNTIME_SURFACE_BASELINE = [
+  'AUTH_FETCH_CREDENTIALS',
+  'AUTH_MODE',
+  'aiApi',
+  'aiLegacyApi',
+  'artifactApi',
+  'auditApi',
+  'authFetchOptions',
+  'buildAuthHeaders',
+  'commandApi',
+  'downloadFile',
+  'favoriteApi',
+  'instanceApi',
+  'instanceStatsApi',
+  'manageApi',
+  'manageSession',
+  'metricApi',
+  'metricMetaApi',
+  'opsApi',
+  'orgApi',
+  'repositoryAIApi',
+  'repositoryApi',
+  'repositoryContentApi',
+  'repositoryExtraApi',
+  'repositoryProfileApi',
+  'storageNodeApi',
+  'userPermissionApi',
+].sort();
+
+describe('manage api barrel 出口兼容基线', () => {
+  it('运行时出口与拆分前的 api.ts 完全一致（不多不少）', () => {
+    expect(Object.keys(api).sort()).toEqual(RUNTIME_SURFACE_BASELINE);
+  });
+
+  it('会话能力仍从 api 出口（历史调用方 import 自这里）', async () => {
+    // 与 src/manage/auth.ts 的实现同一引用，而不是复制出来的第二份。
+    const auth = await import('@/manage/auth');
+    expect(api.manageSession).toBe(auth.manageSession);
+    expect(api.AUTH_MODE).toBe(auth.AUTH_MODE);
+    expect(api.authFetchOptions).toBe(auth.authFetchOptions);
+    expect(api.buildAuthHeaders).toBe(auth.buildAuthHeaders);
+    expect(api.AUTH_FETCH_CREDENTIALS).toBe(auth.AUTH_FETCH_CREDENTIALS);
+  });
+});
+
+/**
+ * 类型出口基线：只存在于编译期（vitest 运行时会擦掉），
+ * 供 vue-tsc 校验 barrel 的类型出口完整。
+ */
+export type ApiTypeSurface = {
+  ManageUser: api.ManageUser;
+  Project: api.Project;
+  ProjectMember: api.ProjectMember;
+  Agent: api.Agent;
+  PageData: api.PageData<unknown>;
+  Repository: api.Repository;
+  UpstreamSource: api.UpstreamSource;
+  RepositoryPackage: api.RepositoryPackage;
+  RepositoryTask: api.RepositoryTask;
+  RepositoryRevision: api.RepositoryRevision;
+  NodeConfigFile: api.NodeConfigFile;
+  NodeConfig: api.NodeConfig;
+  RepositoryDistribution: api.RepositoryDistribution;
+  CommandParam: api.CommandParam;
+  Command: api.Command;
+  CommandAction: api.CommandAction;
+  CommandPayload: api.CommandPayload;
+  Cluster: api.Cluster;
+  ProjectOverview: api.ProjectOverview;
+  InventoryPackage: api.InventoryPackage;
+  InventoryPlugin: api.InventoryPlugin;
+  ProjectPlugin: api.ProjectPlugin;
+  InventoryPatch: api.InventoryPatch;
+  InventoryView: api.InventoryView;
+  InventoryUser: api.InventoryUser;
+  InventoryNIC: api.InventoryNIC;
+  InventoryDisk: api.InventoryDisk;
+  InventoryPCIDevice: api.InventoryPCIDevice;
+  PluginDatum: api.PluginDatum;
+  PluginGroup: api.PluginGroup;
+  OpsTarget: api.OpsTarget;
+  OpsTask: api.OpsTask;
+  CleanupPayload: api.CleanupPayload;
+  CleanupResult: api.CleanupResult;
+  Artifact: api.Artifact;
+  ArtifactUpload: api.ArtifactUpload;
+  MetricSample: api.MetricSample;
+  AuditLog: api.AuditLog;
+  MenuItem: api.MenuItem;
+  RepositoryTaskLog: api.RepositoryTaskLog;
+  LegacyAISession: api.LegacyAISession;
+  LegacyAIAttachment: api.LegacyAIAttachment;
+  LegacyAIMessage: api.LegacyAIMessage;
+  StorageNode: api.StorageNode;
+  StorageNodeAccess: api.StorageNodeAccess;
+  StorageNodeOverview: api.StorageNodeOverview;
+  BusinessNode: api.BusinessNode;
+  DepartmentNode: api.DepartmentNode;
+  MetricMeta: api.MetricMeta;
+  MetricSeriesPoint: api.MetricSeriesPoint;
+  MetricTagMeta: api.MetricTagMeta;
+  KernelStat: api.KernelStat;
+  BusinessCount: api.BusinessCount;
+  RepositoryUpload: api.RepositoryUpload;
+  RepositoryAIAnalysis: api.RepositoryAIAnalysis;
+  NodeArtifact: api.NodeArtifact;
+  UpstreamProfile: api.UpstreamProfile;
+  UserPermission: api.UserPermission;
+  AISession: api.AISession;
+  AIMessage: api.AIMessage;
+};

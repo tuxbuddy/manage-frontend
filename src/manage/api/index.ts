@@ -1,0 +1,119 @@
+/**
+ * manage-service API 客户端出口（issue #1 拆分后的 barrel）。
+ *
+ * 原 src/manage/api.ts（1592 行）已按领域拆到本目录：
+ *   client.ts     HTTP 底层（axios 实例/拦截器/downloadFile）
+ *   types.ts      跨领域公共契约（PageData）
+ *   account.ts    账号 / 项目 / 成员 / 节点准入 / 收藏
+ *   instances.ts  主机 / 集群 / 清单 / 插件数据 / 实例统计
+ *   commands.ts   命令助手
+ *   ops.ts        运维任务（含归档清理契约）
+ *   repository.ts 软件仓库（仓库/上游源/任务/包/物料/AI 分析/上游模板）
+ *   artifacts.ts  物料
+ *   metrics.ts    指标原始样本
+ *   aggregates.ts 指标聚合 / 元数据
+ *   audit.ts      审计 / 菜单权限 / 用户权限覆盖
+ *   ai.ts         AI（manage-service 内置 + ai-service v2）
+ *   storage.ts    存储节点 / 分发
+ *   org.ts        组织 / 业务层级
+ *
+ * 对外约束：
+ *   - 页面一律 `import { xxxApi } from '@/manage/api'`（本 barrel），
+ *     不要深入到领域文件，保证后续「按 IDL 生成客户端」可以整体替换实现
+ *     （见 scripts/gen-api-client.mjs 的迁移路径说明）；
+ *   - 出口名单与拆分前的 api.ts 完全一致，由 src/manage/api/api.surface.test.ts
+ *     基线锁定，新增导出必须同步更新该测试。
+ */
+
+// 会话能力对外统一从 api 出口（历史调用方 import 自这里），实现收敛到 auth.ts。
+export { manageSession, AUTH_MODE, authFetchOptions, buildAuthHeaders, AUTH_FETCH_CREDENTIALS } from '../auth';
+export type { ManageUser } from '../auth';
+
+// 公共底层
+export { downloadFile } from './client';
+export type { PageData } from './types';
+
+// 账号 / 项目
+export { manageApi, favoriteApi } from './account';
+export type { Project, ProjectMember } from './account';
+
+// 主机 / 集群 / 清单 / 实例统计
+export { instanceApi, instanceStatsApi } from './instances';
+export type {
+  Agent,
+  Cluster,
+  ProjectOverview,
+  InventoryPackage,
+  InventoryPlugin,
+  ProjectPlugin,
+  InventoryPatch,
+  InventoryView,
+  InventoryUser,
+  InventoryNIC,
+  InventoryDisk,
+  InventoryPCIDevice,
+  PluginDatum,
+  PluginGroup,
+  KernelStat,
+  BusinessCount,
+} from './instances';
+
+// 命令助手
+export { commandApi } from './commands';
+export type { CommandParam, Command, CommandAction, CommandPayload } from './commands';
+
+// 运维任务
+export { opsApi } from './ops';
+export type { OpsTarget, OpsTask, CleanupPayload, CleanupResult } from './ops';
+
+// 软件仓库
+export {
+  repositoryApi,
+  repositoryExtraApi,
+  repositoryAIApi,
+  repositoryContentApi,
+  repositoryProfileApi,
+} from './repository';
+export type {
+  Repository,
+  UpstreamSource,
+  RepositoryPackage,
+  RepositoryTask,
+  RepositoryRevision,
+  NodeConfigFile,
+  NodeConfig,
+  RepositoryDistribution,
+  RepositoryTaskLog,
+  RepositoryUpload,
+  RepositoryAIAnalysis,
+  NodeArtifact,
+  UpstreamProfile,
+} from './repository';
+
+// 物料 / 指标
+export { artifactApi } from './artifacts';
+export type { Artifact, ArtifactUpload } from './artifacts';
+export { metricApi } from './metrics';
+export type { MetricSample } from './metrics';
+export { metricMetaApi } from './aggregates';
+export type { MetricMeta, MetricSeriesPoint, MetricTagMeta } from './aggregates';
+
+// 审计 / 权限
+export { auditApi, userPermissionApi } from './audit';
+export type { AuditLog, MenuItem, UserPermission } from './audit';
+
+// AI（legacy + ai-service）
+export { aiLegacyApi, aiApi } from './ai';
+export type {
+  LegacyAISession,
+  LegacyAIAttachment,
+  LegacyAIMessage,
+  AISession,
+  AIMessage,
+} from './ai';
+
+// 存储节点 / 组织
+export { storageNodeApi } from './storage';
+export type { StorageNode, StorageNodeAccess, StorageNodeOverview } from './storage';
+export { orgApi } from './org';
+export type { BusinessNode, DepartmentNode } from './org';
