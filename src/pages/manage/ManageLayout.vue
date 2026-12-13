@@ -59,6 +59,11 @@
           :collapsed="collapsed"
           expand-mutually
         >
+          <!-- 工作台置顶（issue #6）：运维以任务/事件为入口，CRUD 页面保留 -->
+          <t-menu-item value="/manage/workbench" @click="go('/manage/workbench')">
+            <template #icon><t-icon name="app" /></template>
+            工作台
+          </t-menu-item>
           <t-menu-item value="/manage/dashboard" @click="go('/manage/dashboard')">
             <template #icon><t-icon name="dashboard" /></template>
             {{ TERMS.PROJECT }}总览

@@ -46,6 +46,13 @@ const defaultRouterList = [
     redirect: '/manage/dashboard',
     children: [
       {
+        // 任务与事件工作台（issue #6）：统一任务视图 + 操作记录 + 内核事件区。
+        path: 'workbench',
+        name: 'ManageWorkbench',
+        meta: { title: '任务与事件工作台' },
+        component: () => import('@/pages/manage/Workbench.vue'),
+      },
+      {
         path: 'dashboard',
         name: 'ManageDashboard',
         meta: { title: '部门总览' },

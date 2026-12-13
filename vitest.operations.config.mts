@@ -23,6 +23,9 @@ export default defineConfig({
       'src/pages/manage/utils/command-action.test.ts',
       'src/pages/manage/utils/audit-time-range.test.ts',
       'src/pages/manage/utils/host-list-query.test.ts',
+      // 任务与事件工作台（issue #6）
+      'src/pages/manage/utils/workbench-tasks.test.ts',
+      'src/pages/manage/utils/kernel-events.test.ts',
     ],
   },
 });
