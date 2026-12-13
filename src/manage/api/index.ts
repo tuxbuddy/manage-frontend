@@ -12,6 +12,7 @@
  *   artifacts.ts  物料
  *   metrics.ts    指标原始样本
  *   aggregates.ts 指标聚合 / 元数据
+ *   bpf.ts        BPF 遥测（直方图 / 内核事件，issue #5/#6）
  *   audit.ts      审计 / 菜单权限 / 用户权限覆盖
  *   ai.ts         AI（manage-service 内置 + ai-service v2）
  *   storage.ts    存储节点 / 分发
@@ -100,6 +101,15 @@ export { metricApi } from './metrics';
 export type { MetricSample } from './metrics';
 export { metricMetaApi } from './aggregates';
 export type { MetricMeta, MetricSeriesPoint, MetricTagMeta } from './aggregates';
+
+// BPF 遥测（直方图 / 内核事件，issue #5/#6；manage-service#8 查询面）
+export { bpfApi } from './bpf';
+export type {
+  BPFHistogramBucketPoint,
+  BPFHistogramDistribution,
+  BPFKernelEvent,
+  BPFHistogramSample,
+} from './bpf';
 
 // 审计 / 权限
 export { auditApi, userPermissionApi } from './audit';

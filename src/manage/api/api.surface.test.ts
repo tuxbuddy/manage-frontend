@@ -22,6 +22,7 @@ const RUNTIME_SURFACE_BASELINE = [
   'artifactApi',
   'auditApi',
   'authFetchOptions',
+  'bpfApi',
   'buildAuthHeaders',
   'commandApi',
   'downloadFile',
@@ -124,4 +125,9 @@ export type ApiTypeSurface = {
   UserPermission: api.UserPermission;
   AISession: api.AISession;
   AIMessage: api.AIMessage;
+  // issue #5/#6：BPF 遥测（manage-service#8 查询面）
+  BPFHistogramBucketPoint: api.BPFHistogramBucketPoint;
+  BPFHistogramDistribution: api.BPFHistogramDistribution;
+  BPFKernelEvent: api.BPFKernelEvent;
+  BPFHistogramSample: api.BPFHistogramSample;
 };

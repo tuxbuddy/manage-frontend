@@ -1,7 +1,8 @@
 <template>
   <!-- 任务与事件工作台（issue #6）：把运维任务 / 仓库任务 / 命令执行记录拉平成
        一张统一任务表（状态/资源/时间检索 + 失败重试 + 在途取消），下方给出
-       操作记录流与内核事件区。现有 CRUD 页面保留，本页只做入口层聚合。 -->
+       操作记录流与内核事件区（bpfApi.kernelEvents 实时数据）。现有 CRUD 页面
+       保留，本页只做入口层聚合。 -->
   <div class="page-container">
     <ToolBox>
       <template #left>
@@ -111,36 +112,84 @@
       <section class="workbench-panel">
         <div class="workbench-panel__header">
           <span class="workbench-panel__title">内核事件</span>
-          <t-tag theme="warning" variant="light">等待后端</t-tag>
+          <t-space size="8px">
+            <t-select
+              v-model="eventSeverity"
+              size="small"
+              style="width: 104px"
+              :options="EVENT_SEVERITY_OPTIONS"
+              @change="loadKernelEvents()"
+            />
+            <t-select
+              v-model="eventKind"
+              size="small"
+              style="width: 168px"
+              :options="EVENT_KIND_OPTIONS"
+              filterable
+              @change="loadKernelEvents()"
+            />
+            <t-select
+              v-model="eventWindow"
+              size="small"
+              style="width: 118px"
+              :options="EVENT_WINDOW_OPTIONS"
+              @change="loadKernelEvents()"
+            />
+            <t-tooltip content="立即刷新内核事件">
+              <t-button size="small" variant="outline" :loading="kernelLoading" @click="loadKernelEvents()">
+                <template #icon><t-icon name="refresh" /></template>
+              </t-button>
+            </t-tooltip>
+          </t-space>
         </div>
         <t-alert
-          :theme="kernelEventsOn ? 'info' : 'warning'"
+          v-if="kernelQualityNotice"
+          theme="warning"
           class="workbench-event-alert"
-          :message="
-            kernelEventsOn
-              ? '功能开关已开启（VITE_KERNEL_EVENTS=1）。内核事件的摄取与查询接口由 manage-service#8 交付中，路径未定，接入前本区不会发起任何请求。'
-              : '内核事件（OOM Kill / 进程异常退出 / TCP Reset / 慢 IO）依赖 manage-service#8 的摄取与查询接口，该 issue 尚未约定 REST 路径，因此这里不虚构接口地址，仅展示规划契约。'
-          "
+          :message="kernelQualityNotice"
         />
-        <t-table row-key="field" size="small" :data="EVENT_CONTRACT_ROWS" :columns="contractColumns" hover>
-          <template #field="{ row }"><code class="workbench-code">{{ row.field }}</code></template>
-        </t-table>
-        <div class="workbench-demo">
-          <span class="workbench-demo__tag">示例数据（规划契约演示，非真实事件）</span>
-          <t-table row-key="event_id" size="small" :data="EVENT_DEMO_ROWS" :columns="eventColumns" hover>
-            <template #kind="{ row }">{{ EVENT_KIND_LABEL[row.kind] || row.kind }}</template>
-            <template #severity="{ row }">
-              <t-tag :theme="row.severity === 'critical' ? 'danger' : 'warning'" variant="light">
-                {{ EVENT_SEVERITY_LABEL[row.severity] || row.severity }}
+        <!-- 内核事件（issue #6）：bpfApi.kernelEvents 实时数据，observed_at（发生）与
+             ingested_at（入库）分列展示；stale / unsupported 质量必须如实标注。 -->
+        <t-table
+          row-key="id"
+          size="small"
+          :data="kernelEvents"
+          :columns="eventColumns"
+          hover
+          :loading="kernelLoading"
+          :row-class-name="eventRowClass"
+          @row-click="onEventClick"
+        >
+          <template #kind="{ row }">
+            <span :title="row.kind">{{ kernelKindLabel(row.kind) }}</span>
+          </template>
+          <template #severity="{ row }">
+            <t-tag :theme="severityTagTheme(row.severity)" variant="light">
+              {{ KERNEL_SEVERITY_LABEL[row.severity] || row.severity }}
+            </t-tag>
+          </template>
+          <template #observed_at="{ row }">{{ formatTime(row.observed_at) }}</template>
+          <template #ingested_at="{ row }">{{ formatTime(row.ingested_at) }}</template>
+          <template #quality="{ row }">
+            <t-tooltip :content="KERNEL_QUALITY_HINT[row.quality] || ''" :disabled="!KERNEL_QUALITY_HINT[row.quality]">
+              <t-tag :theme="qualityTagTheme(row.quality)" variant="light">
+                {{ KERNEL_QUALITY_LABEL[row.quality] || row.quality }}
               </t-tag>
-            </template>
-            <template #observed_at="{ row }">{{ formatTime(row.observed_at) }}</template>
-            <template #ingested_at="{ row }">{{ formatTime(row.ingested_at) }}</template>
-            <template #quality="{ row }">{{ EVENT_QUALITY_LABEL[row.quality] || row.quality }}</template>
-          </t-table>
-        </div>
+            </t-tooltip>
+          </template>
+          <template #empty>
+            <div class="workbench-event-empty">
+              <template v-if="kernelError">内核事件加载失败，请稍后重试或检查节点 bpf-sensor 状态。</template>
+              <template v-else>
+                窗口内暂无内核事件上报。无事件不代表无异常——仅表示该时段没有事件进入摄取链路。
+              </template>
+            </div>
+          </template>
+        </t-table>
       </section>
     </div>
+
+    <KernelEventDrawer v-model:visible="eventDrawerVisible" :event="currentEvent" />
   </div>
 </template>
 
@@ -151,11 +200,13 @@ import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   auditApi,
+  bpfApi,
   commandApi,
   opsApi,
   repositoryApi,
   repositoryExtraApi,
   type AuditLog,
+  type BPFKernelEvent,
 } from '@/manage/api';
 import { formatDuration, formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
@@ -163,6 +214,7 @@ import { usePublishSelection } from '@/manage/pageContext';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import StatCard from '@/manage/components/StatCard.vue';
+import KernelEventDrawer from '@/pages/manage/components/KernelEventDrawer.vue';
 import {
   filterWorkbenchTasks,
   fromCommandAction,
@@ -176,12 +228,13 @@ import {
   type WorkbenchTaskRow,
 } from '@/pages/manage/utils/workbench-tasks';
 import {
-  KERNEL_EVENT_CONTRACT_ROWS as EVENT_CONTRACT_ROWS,
-  KERNEL_EVENT_PLACEHOLDER_ROWS as EVENT_DEMO_ROWS,
-  KERNEL_EVENT_KIND_LABEL as EVENT_KIND_LABEL,
-  KERNEL_EVENT_QUALITY_LABEL as EVENT_QUALITY_LABEL,
-  KERNEL_EVENT_SEVERITY_LABEL as EVENT_SEVERITY_LABEL,
-  kernelEventsEnabled,
+  KERNEL_KIND_CATALOG,
+  KERNEL_QUALITY_HINT,
+  KERNEL_QUALITY_LABEL,
+  KERNEL_SEVERITY_LABEL,
+  kernelKindLabel,
+  qualityTagTheme,
+  severityTagTheme,
 } from '@/pages/manage/utils/kernel-events';
 
 const router = useRouter();
@@ -319,6 +372,7 @@ async function load(silent = false) {
 function reload() {
   page.value = 1;
   load(false);
+  loadKernelEvents();
 }
 
 // ==================== 重试 / 取消 / 跳转 ====================
@@ -422,20 +476,95 @@ async function loadAudit() {
   }
 }
 
-const kernelEventsOn = kernelEventsEnabled();
-const contractColumns = [
-  { colKey: 'field', title: '字段', width: 170 },
-  { colKey: 'label', title: '说明（manage-service#8 存储模型）' },
-  { colKey: 'sample', title: '示例', width: 170, ellipsis: true },
+const kernelEvents = ref<BPFKernelEvent[]>([]);
+const kernelLoading = ref(false);
+// 请求失败标记：空表格据此区分「没有数据」和「加载失败」。
+const kernelError = ref(false);
+const eventSeverity = ref('all');
+const eventKind = ref('all');
+const eventWindow = ref<'1h' | '24h' | '3d' | '7d'>('24h');
+const eventDrawerVisible = ref(false);
+const currentEvent = ref<BPFKernelEvent | null>(null);
+
+const EVENT_SEVERITY_OPTIONS = [
+  { value: 'all', label: '全部级别' },
+  { value: 'critical', label: '严重' },
+  { value: 'warning', label: '警告' },
+  { value: 'info', label: '提示' },
 ];
+const EVENT_KIND_OPTIONS = [
+  { value: 'all', label: '全部类型' },
+  ...KERNEL_KIND_CATALOG.map((item) => ({ value: item.kind, label: item.label })),
+];
+const EVENT_WINDOW_OPTIONS = [
+  { value: '1h', label: '近 1 小时' },
+  { value: '24h', label: '近 24 小时' },
+  { value: '3d', label: '近 3 天' },
+  { value: '7d', label: '近 7 天' },
+];
+const EVENT_WINDOW_SECONDS: Record<string, number> = {
+  '1h': 3600,
+  '24h': 86400,
+  '3d': 3 * 86400,
+  '7d': 7 * 86400,
+};
+
 const eventColumns = [
-  { colKey: 'kind', title: '类型', width: 120 },
-  { colKey: 'severity', title: '级别', width: 80 },
-  { colKey: 'agent_id', title: '节点', width: 70 },
-  { colKey: 'observed_at', title: '发生时间', width: 160 },
-  { colKey: 'ingested_at', title: '入库时间', width: 160 },
-  { colKey: 'quality', title: '质量', width: 170, ellipsis: true },
+  { colKey: 'kind', title: '类型', width: 130 },
+  { colKey: 'severity', title: '级别', width: 70 },
+  { colKey: 'agent_id', title: '节点', width: 60 },
+  { colKey: 'resource_id', title: '资源', ellipsis: true },
+  { colKey: 'observed_at', title: '发生时间', width: 155 },
+  { colKey: 'ingested_at', title: '入库时间', width: 155 },
+  { colKey: 'quality', title: '质量', width: 90 },
 ];
+
+// 内核事件行可点击打开详情抽屉。
+function eventRowClass(): string {
+  return 'workbench-event-row';
+}
+function onEventClick({ row }: { row: BPFKernelEvent }) {
+  currentEvent.value = row;
+  eventDrawerVisible.value = true;
+}
+
+// 质量降级提示：stale / unsupported / error 不当 0 值，明确告诉用户数据可信度。
+const kernelQualityNotice = computed(() => {
+  const counts = { stale: 0, unsupported: 0, error: 0 };
+  kernelEvents.value.forEach((event) => {
+    if (event.quality in counts) counts[event.quality as keyof typeof counts] += 1;
+  });
+  const parts: string[] = [];
+  if (counts.stale) parts.push(`${counts.stale} 条过期补发（节点断链期间的数据，仅供参考）`);
+  if (counts.unsupported) parts.push(`${counts.unsupported} 条不支持样本（节点内核未启用该探针）`);
+  if (counts.error) parts.push(`${counts.error} 条采集异常`);
+  return parts.length ? `本窗口包含${parts.join('、')}，不代表指标为 0。` : '';
+});
+
+async function loadKernelEvents(silent = false) {
+  if (!projectId.value) return;
+  if (!silent) kernelLoading.value = true;
+  try {
+    const to = Math.floor(Date.now() / 1000);
+    const from = to - (EVENT_WINDOW_SECONDS[eventWindow.value] || 86400);
+    const data = await bpfApi.kernelEvents(projectId.value, {
+      severity: eventSeverity.value === 'all' ? undefined : eventSeverity.value,
+      kind: eventKind.value === 'all' ? undefined : eventKind.value,
+      from,
+      to,
+      limit: 100,
+    });
+    kernelEvents.value = data.list || [];
+    kernelError.value = false;
+  } catch (error: any) {
+    kernelError.value = true;
+    kernelEvents.value = [];
+    // 静默轮询失败只标记状态，不重复弹错（由空表格文案提示）。
+    if (!silent) notifyError(error, '加载内核事件失败');
+  } finally {
+    if (!silent) kernelLoading.value = false;
+  }
+}
 
 // ==================== 生命周期 ====================
 
@@ -444,12 +573,14 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(async () => {
   try {
     await bindScope();
-    await Promise.all([load(false), loadAudit()]);
+    await Promise.all([load(false), loadAudit(), loadKernelEvents()]);
     // 任务领取/执行由 agent 异步完成，与运维任务页一致的 15s 静默刷新。
     refreshTimer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         load(true);
         loadAudit();
+        // 内核事件与页面同一节奏静默轮询，不打断筛选与抽屉。
+        loadKernelEvents(true);
       }
     }, 15000);
   } catch (error: any) {
@@ -525,19 +656,17 @@ onBeforeUnmount(() => {
   margin-bottom: 10px;
 }
 
-.workbench-code {
+.workbench-event-empty {
+  padding: 18px 12px;
+  color: var(--td-text-color-secondary);
   font-size: 12px;
+  line-height: 1.8;
+  text-align: center;
 }
 
-.workbench-demo {
-  margin-top: 12px;
-
-  &__tag {
-    display: inline-block;
-    margin-bottom: 6px;
-    color: var(--td-text-color-placeholder);
-    font-size: 12px;
-  }
+// 内核事件行可点击打开详情抽屉。
+:deep(.workbench-event-row) {
+  cursor: pointer;
 }
 
 .workbench-row--selected {
