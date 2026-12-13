@@ -95,7 +95,7 @@ const payloadText = computed(() => {
 });
 
 const valueText = computed(() => {
-  const event = props.event;
+  const { event } = props;
   if (!event || !Number.isFinite(event.value) || event.value === 0) return '-';
   return `${event.value} ${event.unit}`.trim();
 });

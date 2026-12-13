@@ -26,6 +26,8 @@ export default defineConfig({
       // 任务与事件工作台（issue #6）
       'src/pages/manage/utils/workbench-tasks.test.ts',
       'src/pages/manage/utils/kernel-events.test.ts',
+      // 内核可观测看板（issue #5）
+      'src/pages/manage/utils/kernel-observability.test.ts',
     ],
   },
 });

@@ -329,6 +329,98 @@ function resetFilters() {
   page.value = 1;
 }
 
+// ==================== 内核事件（issue #6：bpfApi.kernelEvents 实时数据） ====================
+
+const kernelEvents = ref<BPFKernelEvent[]>([]);
+const kernelLoading = ref(false);
+// 请求失败标记：空表格据此区分「没有数据」和「加载失败」。
+const kernelError = ref(false);
+const eventSeverity = ref('all');
+const eventKind = ref('all');
+const eventWindow = ref<'1h' | '24h' | '3d' | '7d'>('24h');
+const eventDrawerVisible = ref(false);
+const currentEvent = ref<BPFKernelEvent | null>(null);
+
+const EVENT_SEVERITY_OPTIONS = [
+  { value: 'all', label: '全部级别' },
+  { value: 'critical', label: '严重' },
+  { value: 'warning', label: '警告' },
+  { value: 'info', label: '提示' },
+];
+const EVENT_KIND_OPTIONS = [
+  { value: 'all', label: '全部类型' },
+  ...KERNEL_KIND_CATALOG.map((item) => ({ value: item.kind, label: item.label })),
+];
+const EVENT_WINDOW_OPTIONS = [
+  { value: '1h', label: '近 1 小时' },
+  { value: '24h', label: '近 24 小时' },
+  { value: '3d', label: '近 3 天' },
+  { value: '7d', label: '近 7 天' },
+];
+const EVENT_WINDOW_SECONDS: Record<string, number> = {
+  '1h': 3600,
+  '24h': 86400,
+  '3d': 3 * 86400,
+  '7d': 7 * 86400,
+};
+
+const eventColumns = [
+  { colKey: 'kind', title: '类型', width: 130 },
+  { colKey: 'severity', title: '级别', width: 70 },
+  { colKey: 'agent_id', title: '节点', width: 60 },
+  { colKey: 'resource_id', title: '资源', ellipsis: true },
+  { colKey: 'observed_at', title: '发生时间', width: 155 },
+  { colKey: 'ingested_at', title: '入库时间', width: 155 },
+  { colKey: 'quality', title: '质量', width: 90 },
+];
+
+// 内核事件行可点击打开详情抽屉。
+function eventRowClass(): string {
+  return 'workbench-event-row';
+}
+function onEventClick({ row }: { row: BPFKernelEvent }) {
+  currentEvent.value = row;
+  eventDrawerVisible.value = true;
+}
+
+// 质量降级提示：stale / unsupported / error 不当 0 值，明确告诉用户数据可信度。
+const kernelQualityNotice = computed(() => {
+  const counts = { stale: 0, unsupported: 0, error: 0 };
+  kernelEvents.value.forEach((event) => {
+    if (event.quality in counts) counts[event.quality as keyof typeof counts] += 1;
+  });
+  const parts: string[] = [];
+  if (counts.stale) parts.push(`${counts.stale} 条过期补发（节点断链期间的数据，仅供参考）`);
+  if (counts.unsupported) parts.push(`${counts.unsupported} 条不支持样本（节点内核未启用该探针）`);
+  if (counts.error) parts.push(`${counts.error} 条采集异常`);
+  return parts.length ? `本窗口包含${parts.join('、')}，不代表指标为 0。` : '';
+});
+
+async function loadKernelEvents(silent = false) {
+  if (!projectId.value) return;
+  if (!silent) kernelLoading.value = true;
+  try {
+    const to = Math.floor(Date.now() / 1000);
+    const from = to - (EVENT_WINDOW_SECONDS[eventWindow.value] || 86400);
+    const data = await bpfApi.kernelEvents(projectId.value, {
+      severity: eventSeverity.value === 'all' ? undefined : eventSeverity.value,
+      kind: eventKind.value === 'all' ? undefined : eventKind.value,
+      from,
+      to,
+      limit: 100,
+    });
+    kernelEvents.value = data.list || [];
+    kernelError.value = false;
+  } catch (error: any) {
+    kernelError.value = true;
+    kernelEvents.value = [];
+    // 静默轮询失败只标记状态，不重复弹错（由空表格文案提示）。
+    if (!silent) notifyError(error, '加载内核事件失败');
+  } finally {
+    if (!silent) kernelLoading.value = false;
+  }
+}
+
 // ==================== 数据加载（轮询复用同一入口） ====================
 
 // 仓库任务没有全局列表接口，按仓库聚合（同任务总览页口径，规模收紧到 100 仓库 × 20 条）。
@@ -473,96 +565,6 @@ async function loadAudit() {
     auditDenied.value = false;
   } catch {
     auditDenied.value = true;
-  }
-}
-
-const kernelEvents = ref<BPFKernelEvent[]>([]);
-const kernelLoading = ref(false);
-// 请求失败标记：空表格据此区分「没有数据」和「加载失败」。
-const kernelError = ref(false);
-const eventSeverity = ref('all');
-const eventKind = ref('all');
-const eventWindow = ref<'1h' | '24h' | '3d' | '7d'>('24h');
-const eventDrawerVisible = ref(false);
-const currentEvent = ref<BPFKernelEvent | null>(null);
-
-const EVENT_SEVERITY_OPTIONS = [
-  { value: 'all', label: '全部级别' },
-  { value: 'critical', label: '严重' },
-  { value: 'warning', label: '警告' },
-  { value: 'info', label: '提示' },
-];
-const EVENT_KIND_OPTIONS = [
-  { value: 'all', label: '全部类型' },
-  ...KERNEL_KIND_CATALOG.map((item) => ({ value: item.kind, label: item.label })),
-];
-const EVENT_WINDOW_OPTIONS = [
-  { value: '1h', label: '近 1 小时' },
-  { value: '24h', label: '近 24 小时' },
-  { value: '3d', label: '近 3 天' },
-  { value: '7d', label: '近 7 天' },
-];
-const EVENT_WINDOW_SECONDS: Record<string, number> = {
-  '1h': 3600,
-  '24h': 86400,
-  '3d': 3 * 86400,
-  '7d': 7 * 86400,
-};
-
-const eventColumns = [
-  { colKey: 'kind', title: '类型', width: 130 },
-  { colKey: 'severity', title: '级别', width: 70 },
-  { colKey: 'agent_id', title: '节点', width: 60 },
-  { colKey: 'resource_id', title: '资源', ellipsis: true },
-  { colKey: 'observed_at', title: '发生时间', width: 155 },
-  { colKey: 'ingested_at', title: '入库时间', width: 155 },
-  { colKey: 'quality', title: '质量', width: 90 },
-];
-
-// 内核事件行可点击打开详情抽屉。
-function eventRowClass(): string {
-  return 'workbench-event-row';
-}
-function onEventClick({ row }: { row: BPFKernelEvent }) {
-  currentEvent.value = row;
-  eventDrawerVisible.value = true;
-}
-
-// 质量降级提示：stale / unsupported / error 不当 0 值，明确告诉用户数据可信度。
-const kernelQualityNotice = computed(() => {
-  const counts = { stale: 0, unsupported: 0, error: 0 };
-  kernelEvents.value.forEach((event) => {
-    if (event.quality in counts) counts[event.quality as keyof typeof counts] += 1;
-  });
-  const parts: string[] = [];
-  if (counts.stale) parts.push(`${counts.stale} 条过期补发（节点断链期间的数据，仅供参考）`);
-  if (counts.unsupported) parts.push(`${counts.unsupported} 条不支持样本（节点内核未启用该探针）`);
-  if (counts.error) parts.push(`${counts.error} 条采集异常`);
-  return parts.length ? `本窗口包含${parts.join('、')}，不代表指标为 0。` : '';
-});
-
-async function loadKernelEvents(silent = false) {
-  if (!projectId.value) return;
-  if (!silent) kernelLoading.value = true;
-  try {
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - (EVENT_WINDOW_SECONDS[eventWindow.value] || 86400);
-    const data = await bpfApi.kernelEvents(projectId.value, {
-      severity: eventSeverity.value === 'all' ? undefined : eventSeverity.value,
-      kind: eventKind.value === 'all' ? undefined : eventKind.value,
-      from,
-      to,
-      limit: 100,
-    });
-    kernelEvents.value = data.list || [];
-    kernelError.value = false;
-  } catch (error: any) {
-    kernelError.value = true;
-    kernelEvents.value = [];
-    // 静默轮询失败只标记状态，不重复弹错（由空表格文案提示）。
-    if (!silent) notifyError(error, '加载内核事件失败');
-  } finally {
-    if (!silent) kernelLoading.value = false;
   }
 }
 

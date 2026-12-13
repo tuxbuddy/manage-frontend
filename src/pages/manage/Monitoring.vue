@@ -1,6 +1,7 @@
 <template>
   <!-- 整机监控：复刻原版 osportrait（吸顶筛选 + KPI 概览条 + 分组图卡 + 右侧锚点导航 +
-       指标选择弹层 + 30s 自动刷新 + 指标元数据维护）。 -->
+       指标选择弹层 + 30s 自动刷新 + 指标元数据维护），issue #5 扩展内核观测区
+       （延迟直方图 + 内核事件时间线 + 按需诊断入口），与全局时间选择器联动。 -->
   <div class="page-container portrait-page">
     <!-- 吸顶筛选区 -->
     <div class="portrait-filter">
@@ -135,18 +136,178 @@
             </CardInfo>
           </template>
         </t-loading>
+
+        <!-- 内核观测（issue #5）：延迟直方图 + 内核事件时间线 + 按需诊断入口。
+             时间窗与节点复用页面全局筛选（range / agent），与整机指标联动；
+             证据质量对齐 Evidence Contract——无数据 / 不支持 / 过期补发必须
+             如实标注，绝不渲染成 0 值柱或 0 值平线。 -->
+        <div class="chart-group" id="group-kernel-hist">
+          <div class="chart-group__title">
+            延迟直方图<span>（{{ kernelDistributions.length }}）</span>
+            <t-input
+              v-model="kernelLabelFilter"
+              size="small"
+              clearable
+              class="kernel-label-filter"
+              placeholder="标签过滤 k=v,k2=v2"
+              @enter="query"
+              @clear="query"
+            >
+              <template #suffix><t-icon name="filter" /></template>
+            </t-input>
+          </div>
+          <t-alert
+            v-if="kernelError"
+            theme="error"
+            class="kernel-alert"
+            message="延迟直方图加载失败，请稍后重试或检查节点 bpf-sensor 状态。"
+          />
+          <t-alert
+            v-else-if="!kernelLoading && kernelDistributions.length === 0"
+            class="kernel-alert"
+            message="窗口内暂无直方图数据——节点可能未启用 eBPF 采集或内核不支持对应探针；这不代表延迟为 0。"
+          />
+          <div v-else class="chart-grid">
+            <HistogramChart
+              v-for="card in kernelCards"
+              :key="card.kind"
+              :title="card.title"
+              :kind="card.kind"
+              :unit="card.unit"
+              :bars="card.bars"
+              :p50="card.p50"
+              :p95="card.p95"
+              :p99="card.p99"
+              :sample-count="card.sampleCount"
+              :total-count="card.totalCount"
+              :quality="card.quality"
+            />
+          </div>
+        </div>
+
+        <div class="chart-group" id="group-kernel-events">
+          <div class="chart-group__title">
+            内核事件时间线<span>（{{ kernelEvents.length }}）</span>
+          </div>
+          <div class="kernel-events-toolbar">
+            <t-select
+              v-model="kernelEventSeverity"
+              size="small"
+              style="width: 110px"
+              :options="KERNEL_EVENT_SEVERITY_OPTIONS"
+              @change="loadKernel()"
+            />
+            <t-select
+              v-model="kernelEventKind"
+              size="small"
+              style="width: 172px"
+              :options="KERNEL_EVENT_KIND_OPTIONS"
+              filterable
+              @change="loadKernel()"
+            />
+            <t-select
+              v-model="kernelEventQuality"
+              size="small"
+              style="width: 128px"
+              :options="KERNEL_EVENT_QUALITY_OPTIONS"
+              @change="loadKernel()"
+            />
+            <span class="kernel-events-toolbar__hint">时间窗跟随页面全局时间范围（{{ rangeLabel }}），随整机监控 30s 自动刷新</span>
+          </div>
+          <t-alert
+            v-if="kernelEventsError"
+            theme="error"
+            class="kernel-alert"
+            message="内核事件加载失败，请稍后重试或检查节点 bpf-sensor 状态。"
+          />
+          <template v-else>
+            <t-alert
+              v-if="kernelDegradedNotice"
+              theme="warning"
+              class="kernel-alert"
+              :message="kernelDegradedNotice"
+            />
+            <t-alert
+              v-else-if="!kernelLoading && kernelEvents.length === 0"
+              class="kernel-alert"
+              message="窗口内暂无内核事件上报。无事件不代表无异常——仅表示该时段没有事件进入摄取链路。"
+            />
+            <div v-if="kernelEventGroups.length" class="kernel-timeline">
+              <div v-for="group in kernelEventGroups" :key="group.day" class="kernel-timeline__day">
+                <div class="kernel-timeline__date">{{ group.label }}</div>
+                <div
+                  v-for="row in group.events"
+                  :key="row.id"
+                  class="kernel-timeline__item"
+                  @click="openKernelEvent(row)"
+                >
+                  <span class="kernel-timeline__icon" :class="`kernel-sev--${row.severity}`">
+                    <t-icon :name="severityIcon(row.severity)" />
+                  </span>
+                  <div class="kernel-timeline__body">
+                    <div class="kernel-timeline__head">
+                      <t-icon :name="kindIcon(row.kind)" class="kernel-timeline__kind-icon" />
+                      <span class="kernel-timeline__kind">{{ kernelKindLabel(row.kind) }}</span>
+                      <code class="kernel-timeline__raw">{{ row.kind }}</code>
+                      <t-tag :theme="severityTagTheme(row.severity)" variant="light" size="small">
+                        {{ KERNEL_SEVERITY_LABEL[row.severity] || row.severity }}
+                      </t-tag>
+                      <t-tag v-if="row.quality !== 'valid'" :theme="qualityTagTheme(row.quality)" variant="light" size="small">
+                        {{ KERNEL_QUALITY_LABEL[row.quality] || row.quality }}
+                      </t-tag>
+                    </div>
+                    <div class="kernel-timeline__sub">
+                      <span>#{{ row.agent_id }}<template v-if="row.resource_id"> · {{ row.resource_id }}</template></span>
+                      <span v-if="eventSummary(row)"> · {{ eventSummary(row) }}</span>
+                    </div>
+                  </div>
+                  <span class="kernel-timeline__time">
+                    {{ formatTime(row.observed_at) }}
+                    <span v-if="row.ingested_at !== row.observed_at" class="kernel-timeline__ingested">
+                      入库 {{ formatTime(row.ingested_at, 'm') }}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- 按需诊断入口（issue #5c）：诊断任务 API（选择模板/目标 PID/时长、审批、
+             进度与取消、火焰图制品）由 manage-service#9 交付，路径未定，先置灰占位；
+             当前引导用户到运维任务页手动下发诊断命令，不虚构接口。 -->
+        <div class="kernel-diag">
+          <div class="kernel-diag__text">
+            <span class="kernel-diag__title">按需诊断</span>
+            <span class="kernel-diag__hint">
+              限时火焰图采集 / Top 阻塞栈依赖 manage-service#9 的诊断任务接口（建设中），交付后可在此选择模板、
+              目标与时长发起，并跟踪审批、进度与取消；当前可先到运维任务页手动下发诊断命令。
+            </span>
+          </div>
+          <t-space size="8px">
+            <t-tooltip content="诊断任务接口（manage-service#9）建设中，交付后开放">
+              <span>
+                <t-button size="small" variant="outline" disabled>
+                  <template #icon><t-icon name="precise-monitor" /></template>
+                  发起诊断
+                </t-button>
+              </span>
+            </t-tooltip>
+            <t-button size="small" variant="text" theme="primary" @click="goOperations">前往运维任务</t-button>
+          </t-space>
+        </div>
       </div>
 
-      <!-- 右侧锚点导航 -->
-      <div v-if="groupedSeries.length" class="portrait-anchor">
+      <!-- 右侧锚点导航（指标分组 + 内核观测分组） -->
+      <div class="portrait-anchor">
         <div
-          v-for="group in groupedSeries"
-          :key="group.name"
+          v-for="group in anchorItems"
+          :key="group.id"
           class="portrait-anchor__item"
           :class="{ active: activeGroup === group.id }"
           @click="scrollToGroup(group.id)"
         >
-          {{ group.name }}<span>{{ group.items.length }}</span>
+          {{ group.name }}<span>{{ group.count }}</span>
         </div>
       </div>
     </div>
@@ -166,21 +327,28 @@
         </template>
       </t-table>
     </t-dialog>
+
+    <!-- 内核事件详情抽屉（与工作台共用一套实现） -->
+    <KernelEventDrawer v-model:visible="kernelEventDrawerVisible" :event="currentKernelEvent" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue';
+import { useRouter } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { publishPageSelection } from '@/manage/pageContext';
 import {
+  bpfApi,
   favoriteApi,
   manageApi,
   manageSession,
   metricApi,
   metricMetaApi,
   type Agent,
+  type BPFHistogramDistribution,
+  type BPFKernelEvent,
   type MetricMeta,
   type MetricSample,
 } from '@/manage/api';
@@ -202,10 +370,29 @@ import {
   summarizePoints,
   toCounterRates,
 } from '@/pages/manage/utils/metric-format';
+import {
+  KERNEL_KIND_CATALOG,
+  KERNEL_QUALITY_LABEL,
+  KERNEL_SEVERITY_LABEL,
+  kindIcon,
+  kernelKindLabel,
+  qualityTagTheme,
+  severityIcon,
+  severityTagTheme,
+} from '@/pages/manage/utils/kernel-events';
+import {
+  bucketBars,
+  eventSummary,
+  groupEventsByDay,
+  qualityChips,
+} from '@/pages/manage/utils/kernel-observability';
 import MetricChart from '@/pages/manage/components/MetricChart.vue';
+import HistogramChart from '@/pages/manage/components/HistogramChart.vue';
+import KernelEventDrawer from '@/pages/manage/components/KernelEventDrawer.vue';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
+const router = useRouter();
 const { projectId, bindScope } = useProjectScope();
 
 const agents = ref<Agent[]>([]);
@@ -244,6 +431,83 @@ const metricKeyword = ref('');
 const activeGroup = ref('');
 // 各指标占用最高的主机（最近 1 小时）：项目平均值会掩盖单台高负载。
 const hotHosts = ref<Record<string, { host: string; value: number }>>({});
+
+// ==================== 内核可观测（issue #5） ====================
+
+// 延迟直方图分布（窗口内按 kind 归并）与内核事件流。
+const kernelDistributions = ref<BPFHistogramDistribution[]>([]);
+const kernelEvents = ref<BPFKernelEvent[]>([]);
+const kernelLoading = ref(false);
+const kernelError = ref(false);
+const kernelEventsError = ref(false);
+// 标签过滤（k=v,k2=v2，作用于直方图摘要行）；时间窗复用页面全局 range。
+const kernelLabelFilter = ref('');
+const kernelEventSeverity = ref('all');
+const kernelEventKind = ref('all');
+const kernelEventQuality = ref('all');
+const kernelEventDrawerVisible = ref(false);
+const currentKernelEvent = ref<BPFKernelEvent | null>(null);
+
+const KERNEL_EVENT_SEVERITY_OPTIONS = [
+  { value: 'all', label: '全部级别' },
+  { value: 'critical', label: '严重' },
+  { value: 'warning', label: '警告' },
+  { value: 'info', label: '提示' },
+];
+const KERNEL_EVENT_KIND_OPTIONS = [
+  { value: 'all', label: '全部类型' },
+  ...KERNEL_KIND_CATALOG.map((item) => ({ value: item.kind, label: item.label })),
+];
+const KERNEL_EVENT_QUALITY_OPTIONS = [
+  { value: 'all', label: '全部质量' },
+  { value: 'valid', label: '有效' },
+  { value: 'stale', label: '过期补发' },
+  { value: 'unsupported', label: '不支持' },
+  { value: 'error', label: '采集异常' },
+];
+
+// 直方图卡数据：桶分布差分（累计 LE 计数 → 桶区间频次）+ 分位数 + 质量徽标。
+const kernelCards = computed(() =>
+  kernelDistributions.value.map((dist) => ({
+    kind: dist.kind,
+    title: kernelKindLabel(dist.kind),
+    unit: dist.unit,
+    bars: bucketBars(dist.buckets, dist.unit),
+    p50: dist.p50,
+    p95: dist.p95,
+    p99: dist.p99,
+    sampleCount: dist.sample_count,
+    totalCount: dist.total_count,
+    quality: qualityChips(dist.quality_counts),
+  })),
+);
+
+// 事件时间线按天分组（组内倒序）。
+const kernelEventGroups = computed(() => groupEventsByDay(kernelEvents.value));
+
+// 事件流质量降级提示：stale / unsupported / error 明确标注，不当 0 值。
+const kernelDegradedNotice = computed(() => {
+  const counts = { stale: 0, unsupported: 0, error: 0 };
+  kernelEvents.value.forEach((event) => {
+    if (event.quality in counts) counts[event.quality as keyof typeof counts] += 1;
+  });
+  const parts: string[] = [];
+  if (counts.stale) parts.push(`${counts.stale} 条过期补发`);
+  if (counts.unsupported) parts.push(`${counts.unsupported} 条不支持样本`);
+  if (counts.error) parts.push(`${counts.error} 条采集异常`);
+  return parts.length ? `事件流包含${parts.join('、')}，均保留原始发生时间（observed_at），仅供参考、不代表指标为 0。` : '';
+});
+
+function openKernelEvent(row: BPFKernelEvent) {
+  currentKernelEvent.value = row;
+  kernelEventDrawerVisible.value = true;
+}
+
+// 按需诊断（manage-service#9 建设中）暂无可发起入口，先引导到运维任务页手动下发。
+function goOperations() {
+  const pid = projectId.value;
+  router.push(pid ? { path: '/manage/operations', query: { project_id: String(pid) } } : '/manage/operations');
+}
 
 const wholeMachineMetrics = [
   'cpu_usage', 'mem_used', 'mem_usage', 'disk_usage', 'load1', 'load5', 'load15',
@@ -438,6 +702,13 @@ const groupedSeries = computed(() => {
   }));
 });
 
+// 右侧锚点导航：指标分组 + 内核观测分组（issue #5）。
+const anchorItems = computed(() => [
+  ...groupedSeries.value.map((group) => ({ name: group.name, id: group.id, count: group.items.length })),
+  { name: '延迟直方图', id: 'kernel-hist', count: kernelDistributions.value.length },
+  { name: '内核事件时间线', id: 'kernel-events', count: kernelEvents.value.length },
+]);
+
 // KPI 概览条（固定 4 卡）
 const kpiCards = computed(() => {
   const cards = series.value.filter((item) => KPI_METRICS.includes(item.metric));
@@ -514,6 +785,52 @@ function rangeSeconds() {
     case '7d': return 604800;
     default: return 3600;
   }
+}
+
+// 直方图 + 事件一次拉取；时间窗复用页面 range，节点复用 agent 筛选。
+async function loadKernel(silent = false) {
+  if (!projectId.value) return;
+  if (!silent) kernelLoading.value = true;
+  const to = Math.floor(Date.now() / 1000);
+  const from = to - rangeSeconds();
+  const label = kernelLabelFilter.value.trim();
+  const results = await Promise.allSettled([
+    bpfApi.histograms(projectId.value, {
+      agent_id: agentId.value || undefined,
+      label: label || undefined,
+      from,
+      to,
+      limit: 500,
+    }),
+    bpfApi.kernelEvents(projectId.value, {
+      agent_id: agentId.value || undefined,
+      severity: kernelEventSeverity.value === 'all' ? undefined : kernelEventSeverity.value,
+      kind: kernelEventKind.value === 'all' ? undefined : kernelEventKind.value,
+      quality: kernelEventQuality.value === 'all' ? undefined : kernelEventQuality.value,
+      from,
+      to,
+      limit: 200,
+    }),
+  ]);
+  const histResult = results[0];
+  const eventResult = results[1];
+  if (histResult.status === 'fulfilled') {
+    kernelDistributions.value = histResult.value.list || [];
+    kernelError.value = false;
+  } else {
+    kernelError.value = true;
+    kernelDistributions.value = [];
+    if (!silent) notifyError(histResult.reason, '加载延迟直方图失败');
+  }
+  if (eventResult.status === 'fulfilled') {
+    kernelEvents.value = eventResult.value.list || [];
+    kernelEventsError.value = false;
+  } else {
+    kernelEventsError.value = true;
+    kernelEvents.value = [];
+    if (!silent) notifyError(eventResult.reason, '加载内核事件失败');
+  }
+  if (!silent) kernelLoading.value = false;
 }
 
 function pickDefaultMetrics() {
@@ -601,7 +918,14 @@ async function loadAgents() {
   await query();
 }
 
+// 全局查询入口：整机指标与内核观测共用（时间范围 / 节点筛选 / 查询按钮 /
+// 自动刷新都走这里），保证「时间范围切换与全局时间选择器联动」。
 async function query() {
+  if (!projectId.value) return;
+  await Promise.all([loadMetrics(), loadKernel()]);
+}
+
+async function loadMetrics() {
   if (!projectId.value) return;
   if (metrics.value.length === 0) {
     samplesByMetric.value = {};
@@ -1076,6 +1400,158 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+// 内核观测（issue #5）：直方图标签过滤、事件工具栏、时间线与按需诊断占位。
+.kernel-label-filter {
+  width: 210px;
+  margin-left: 12px;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.kernel-alert {
+  margin-bottom: 12px;
+}
+
+.kernel-events-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+
+  &__hint {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+  }
+}
+
+.kernel-timeline {
+  max-height: 560px;
+  padding: 2px 0 6px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+
+  &__day:not(:first-child) {
+    border-top: 1px solid var(--td-component-border);
+  }
+
+  &__date {
+    padding: 8px 12px 2px;
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  &__item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 12px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--td-gray-color-1);
+    }
+  }
+
+  &__icon {
+    display: inline-flex;
+    font-size: 18px;
+    line-height: 20px;
+
+    &.kernel-sev--critical {
+      color: #d54941;
+    }
+
+    &.kernel-sev--warning {
+      color: #ed7b2f;
+    }
+
+    &.kernel-sev--info {
+      color: var(--td-brand-color);
+    }
+  }
+
+  &__body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__head {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  &__kind-icon {
+    color: var(--td-text-color-secondary);
+    font-size: 14px;
+  }
+
+  &__kind {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  &__raw {
+    color: var(--td-text-color-placeholder);
+    font-size: 11px;
+  }
+
+  &__sub {
+    margin-top: 2px;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    word-break: break-all;
+  }
+
+  &__time {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+  }
+
+  &__ingested {
+    color: var(--td-text-color-placeholder);
+    font-size: 11px;
+  }
+}
+
+.kernel-diag {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  background: #fff;
+  border: 1px dashed var(--td-component-border);
+  border-radius: 6px;
+
+  &__text {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  &__title {
+    flex-shrink: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  &__hint {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+  }
 }
 
 .chart-card {
