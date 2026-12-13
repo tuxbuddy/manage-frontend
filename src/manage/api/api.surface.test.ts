@@ -40,6 +40,8 @@ const RUNTIME_SURFACE_BASELINE = [
   'repositoryContentApi',
   'repositoryExtraApi',
   'repositoryProfileApi',
+  // issue #3 cookie 会话收尾：会话恢复入口随 auth.ts 新增对外出口。
+  'restoreSession',
   'storageNodeApi',
   'userPermissionApi',
 ].sort();

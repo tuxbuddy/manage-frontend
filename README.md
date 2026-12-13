@@ -12,7 +12,7 @@
 
 | 路由 | 页面 |
 |---|---|
-| `/manage/login` | 登录（`/api/v1/auth/login`）；默认令牌存于 localStorage `manage_token`，`VITE_AUTH_MODE=cookie` 可切换 HttpOnly Cookie / BFF 会话（见 [`docs/auth-cookie-migration.md`](./docs/auth-cookie-migration.md)） |
+| `/manage/login` | 登录（`/api/v1/auth/login`）；生产默认 HttpOnly Cookie 会话（`.env.release` 的 `VITE_AUTH_MODE=cookie`，刷新经 `/api/v1/auth/me` 恢复），开发默认 localStorage `manage_token` + Bearer，可按模式切换（见 [`docs/auth-cookie-migration.md`](./docs/auth-cookie-migration.md)） |
 | `/manage/dashboard` | 部门总览 |
 | `/manage/instances`、`/manage/instances/by-ip/:ip`、`/manage/instances/:id` | 主机列表与详情 |
 | `/manage/clusters` | 环境 |

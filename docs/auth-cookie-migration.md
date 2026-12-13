@@ -68,6 +68,14 @@
 3. 观察 `POST /api/v1/auth/logout` 调用率与 `/auth/me` 401 率确认会话生命周期正常；
 4. 全量稳定一个迭代后，进入清理阶段。
 
+> **默认值现状（manage-service c86c20c 落地后）**：生产构建（`.env.release`，
+> `npm run build`）已把 `VITE_AUTH_MODE=cookie` 作为默认值，`VITE_SERVICE_API`
+> 置空走同源；开发环境（`.env.development`）保持 `storage`，便于本地直连未开
+> `AUTH_COOKIE_ENABLED` 的后端。切换仍是 env 治理：服务端开关
+> `AUTH_COOKIE_ENABLED` 默认关闭，未开启前须以 `VITE_AUTH_MODE=storage` 覆盖
+> 构建（Vite 中 process env 优先于 .env 文件），否则登录拿不到会话 Cookie 会
+> 循环 401。
+
 清理阶段（切换完成后单独提交）：
 
 - 删除 `src/manage/auth.ts` 中 `storageSession` 分支与 `TOKEN_KEY`/`USER_KEY` 常量；
@@ -76,7 +84,7 @@
 
 ## 5. 回滚
 
-`VITE_AUTH_MODE` 改回 `storage` 重新构建即可回到现状流程；服务端保留 Bearer 兼容期内两种模式可并存。
+`VITE_AUTH_MODE` 改回 `storage` 重新构建（以 process env 覆盖 `.env.release` 的 cookie 默认值）即可回到现状流程；服务端保留 Bearer 兼容期内两种模式可并存。
 
 ## 6. 验收对照（issue #3）
 

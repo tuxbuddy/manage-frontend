@@ -10,10 +10,19 @@
 //     不各自 axios.create，保证拦截器与会话行为全站一致。
 import axios from 'axios';
 import { MessagePlugin } from 'tdesign-vue-next';
-import { AUTH_MODE, CSRF_HEADER_NAME, manageSession, readCsrfToken } from '../auth';
+import { AUTH_MODE, CSRF_HEADER_NAME, manageSession, readCsrfToken, redirectToLogin } from '../auth';
 
 // 服务根路径：ai.ts（ai-service 反代）与命令执行 SSE 也用它拼绝对地址。
-export const BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SERVICE_API ?? '').replace(/\/$/, '');
+// 与 auth.ts 的 readViteEnv 同一读取逻辑（优先 import.meta.env，单测环境回落
+// process.env；浏览器包体无 Node process，回落通道恒为 undefined 不生效）。
+function readServiceBase(): string {
+  const { env } = import.meta as unknown as { env?: Record<string, string> };
+  if (env && env.VITE_SERVICE_API !== undefined) return env.VITE_SERVICE_API;
+  const proc = (globalThis as { process?: { env?: Record<string, string> } }).process;
+  return proc?.env?.VITE_SERVICE_API ?? '';
+}
+export const BASE_URL = readServiceBase();
+
 
 interface Envelope<T> {
   code: number;
@@ -22,11 +31,7 @@ interface Envelope<T> {
   trace_id?: string;
 }
 
-function redirectToLogin(): void {
-  if (!window.location.hash.startsWith('#/manage/login')) {
-    window.location.hash = '#/manage/login';
-  }
-}
+// 401 / code 1002 的登录页跳转收敛到 auth.ts（restoreSession 同源逻辑共用一份）。
 
 export const http = axios.create({
   baseURL: BASE_URL,

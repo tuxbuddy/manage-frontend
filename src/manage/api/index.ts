@@ -27,7 +27,14 @@
  */
 
 // 会话能力对外统一从 api 出口（历史调用方 import 自这里），实现收敛到 auth.ts。
-export { manageSession, AUTH_MODE, authFetchOptions, buildAuthHeaders, AUTH_FETCH_CREDENTIALS } from '../auth';
+export {
+  manageSession,
+  AUTH_MODE,
+  authFetchOptions,
+  buildAuthHeaders,
+  AUTH_FETCH_CREDENTIALS,
+  restoreSession,
+} from '../auth';
 export type { ManageUser } from '../auth';
 
 // 公共底层

@@ -180,7 +180,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { AUTH_MODE, manageApi, manageSession } from '@/manage/api';
+import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { TERMS } from '@/manage/terms';
 import { resetProjectScope } from '@/manage/projectScope';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
@@ -218,19 +218,11 @@ function autoCollapse() {
 onMounted(async () => {
   autoCollapse();
   window.addEventListener('resize', autoCollapse);
+  // 刷新后恢复会话（issue #3）：storage 模式同步读 localStorage；cookie 模式
+  // HttpOnly 会话前端不可读，由 restoreSession 调 GET /api/v1/auth/me 恢复
+  // 内存用户，401/会话失效在其内部统一清理并跳登录页。
   if (!manageSession.isAuthenticated()) {
-    if (AUTH_MODE !== 'cookie') {
-      router.replace('/manage/login');
-      return;
-    }
-    // cookie 模式：HttpOnly 会话前端不可读，刷新后用 /auth/me 恢复用户；
-    // 401 会话失效由 api.ts 拦截器统一清理并跳登录。
-    try {
-      const data = await manageApi.me();
-      manageSession.save(undefined, data.user);
-    } catch {
-      router.replace('/manage/login');
-    }
+    await restoreSession();
   }
 });
 onBeforeUnmount(() => window.removeEventListener('resize', autoCollapse));
