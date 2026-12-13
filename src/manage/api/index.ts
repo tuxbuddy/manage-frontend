@@ -89,6 +89,9 @@ export type {
   NodeArtifact,
   UpstreamProfile,
 } from './repository';
+// repository 域的 IDL 生成契约整体出口（types + 端点绑定 + Body/Query 别名，type-only），
+// 以及手写信封对生成契约的编译期锚点；与手写出口的边界见 repository.ts 头部说明。
+export type { RepositoryIDLContract, RepositoryContractAnchors } from './repository';
 
 // 物料 / 指标
 export { artifactApi } from './artifacts';

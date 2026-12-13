@@ -88,6 +88,7 @@
     "postcss-html": "^2.0.1",
     "postcss-less": "^8.1.0",
     "prettier": "^3.5.2",
+    "protobufjs": "^7.6.6",
     "stylelint": "^18.2.0",
     "stylelint-order": "^9.0.0",
     "terser": "^5.18.2",
