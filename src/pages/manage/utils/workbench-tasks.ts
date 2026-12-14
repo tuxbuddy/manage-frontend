@@ -45,6 +45,16 @@ export function sourceLabel(source: WorkbenchTaskSource): string {
   return SOURCE_LABEL[source];
 }
 
+// 节点删除时控制面写入的收尾文案（manage-service ops/command 两侧同口径：
+// "节点已删除，命令未下发（不会执行）" / "节点已删除，该目标从未被领取…"）。
+// 这类行重试必然 404（agent not found），工作台据此做视觉区分并禁止重试。
+const NODE_DELETED_MARKER = '节点已删除';
+
+/** 失败原因是否表示目标节点记录已被删除（历史超时记录不会带该标记）。 */
+export function isNodeDeletedReason(reason?: string | null): boolean {
+  return (reason || '').includes(NODE_DELETED_MARKER);
+}
+
 /** 统一任务行：三类任务共有的展示字段；id 语义随 source 不同（任务 id / 记录 id）。 */
 export interface WorkbenchTaskRow {
   key: string;
@@ -53,6 +63,10 @@ export interface WorkbenchTaskRow {
   id: number;
   /** 仓库任务专属：重试/取消要 (repositoryId, taskId) 二元组。 */
   repositoryId?: number;
+  /** 命令执行专属：重跑要 (commandId, agentId, params)（commandApi.run 契约）。 */
+  commandId?: number;
+  agentId?: number;
+  params?: Record<string, string>;
   /** 仓库名 / 主机名等资源标识，检索与展示共用。 */
   target: string;
   title: string;
@@ -60,6 +74,8 @@ export interface WorkbenchTaskRow {
   statusText: string;
   /** 一句话原因（失败/超时时尽量给中文结论）。 */
   reason: string;
+  /** 目标节点记录已被删除：视觉区分 + 禁用重试（重试必然 404）。 */
+  nodeDeleted: boolean;
   creator: string;
   createdAt: number;
   finishedAt?: number;
@@ -72,6 +88,8 @@ export interface WorkbenchTaskRow {
 /** 运维任务 → 统一行。可重试=终态失败；可取消=还没跑完。 */
 export function fromOpsTask(task: OpsTask): WorkbenchTaskRow {
   const finished = task.finished_at || 0;
+  // 节点已删除的任务重试必然 404：禁用重试，只留「忽略 / 清理」收口路径。
+  const nodeDeleted = isNodeDeletedReason(task.reason);
   return {
     key: `ops-${task.id}`,
     source: 'ops',
@@ -82,12 +100,13 @@ export function fromOpsTask(task: OpsTask): WorkbenchTaskRow {
     statusText: STATUS_LABEL[task.status] || task.status,
     // 一句话原因走 ops-labels 的本地化（已知英文原因翻成「原因 + 该怎么办」）。
     reason: failureReason(task.reason || ''),
+    nodeDeleted,
     creator: task.creator_name || '',
     createdAt: task.created_at || 0,
     finishedAt: finished || undefined,
     durationSec: finished && task.created_at ? Math.max(finished - task.created_at, 0) : undefined,
-    // 对齐运维任务页（Operations.vue）：失败/部分成功/已取消可重试。
-    canRetry: ['failed', 'partial_success', 'canceled'].includes(task.status),
+    // 对齐运维任务页（Operations.vue）：失败/部分成功/已取消可重试（节点已删除除外）。
+    canRetry: ['failed', 'partial_success', 'canceled'].includes(task.status) && !nodeDeleted,
     canCancel: ['pending', 'running'].includes(task.status),
   };
 }
@@ -109,6 +128,8 @@ export function fromRepositoryTask(task: RepositoryTaskLike): WorkbenchTaskRow {
     status: task.status,
     statusText: STATUS_LABEL[task.status] || task.status,
     reason: task.failure_summary || '',
+    // 仓库任务没有「节点已删除」收尾文案（存储节点删除是另一条链路）。
+    nodeDeleted: false,
     creator: task.trigger || '',
     createdAt: task.created_at || 0,
     finishedAt: finished || undefined,
@@ -119,29 +140,45 @@ export function fromRepositoryTask(task: RepositoryTaskLike): WorkbenchTaskRow {
   };
 }
 
-/** 命令执行记录 → 统一行（只读展示 + 跳命令助手；工作台不提供命令重试入口）。 */
+/**
+ * 命令执行记录 → 统一行（issue #12：失败行补「重跑」——按原记录的
+ * command_id / agent_id / params 走 commandApi.run 重新下发）。
+ */
 export function fromCommandAction(action: CommandAction): WorkbenchTaskRow {
   const finished = action.finished_at || 0;
   // 命令记录的耗时优先用 started_at（领取后才开始跑），老数据回落 created_at。
   let durationSec: number | undefined;
   if (finished && action.started_at) durationSec = Math.max(finished - action.started_at, 0);
   else if (finished && action.created_at) durationSec = Math.max(finished - action.created_at, 0);
+  const reason = commandErrorLabel(action.error);
+  const nodeDeleted = isNodeDeletedReason(reason) || isNodeDeletedReason(action.error);
+  // 可重跑 = 失败类终态 + 原命令与目标节点都还在（缺 command_id/agent_id 的老记录无法还原下发参数）。
+  const rerunnable =
+    ['failed', 'timeout', 'unknown', 'denied'].includes(action.status) &&
+    !!action.command_id &&
+    !!action.agent_id &&
+    !nodeDeleted;
   return {
     key: `cmd-${action.id}`,
     source: 'command',
     id: action.id,
+    commandId: action.command_id,
+    agentId: action.agent_id,
+    params: action.params,
     target: action.agent_hostname || action.agent_ip || '',
     title: action.command_title || `命令记录 #${action.id}`,
     status: action.status,
     statusText: STATUS_LABEL[action.status] || action.status,
-    reason: commandErrorLabel(action.error),
+    reason,
+    nodeDeleted,
     creator: action.operator_name || '',
     createdAt: action.created_at || 0,
     finishedAt: finished || undefined,
     durationSec,
-    // 命令记录没有 retry 接口（命令助手页有「重新执行」，依赖模板 id），不在工作台放开。
-    canRetry: false,
-    canCancel: action.status === 'pending',
+    canRetry: rerunnable,
+    // 命令记录没有取消接口（pending 由 PendingTTL 自动收敛成「未执行」），
+    // 此前展示的「取消」点了没反应，issue #12 批量收口时一并关掉。
+    canCancel: false,
   };
 }
 

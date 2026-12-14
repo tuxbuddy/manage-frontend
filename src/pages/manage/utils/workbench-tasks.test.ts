@@ -6,6 +6,7 @@ import {
   fromCommandAction,
   fromOpsTask,
   fromRepositoryTask,
+  isNodeDeletedReason,
   sourceLabel,
   summarizeWorkbenchTasks,
   type RepositoryTaskLike,
@@ -171,5 +172,64 @@ describe('统计卡 summarizeWorkbenchTasks', () => {
     expect(rows[0].statusText).toBe('结果未知');
     expect(summarizeWorkbenchTasks(rows).failed).toBe(1);
     expect(filterWorkbenchTasks(rows, { status: 'failed' }).length).toBe(1);
+  });
+});
+
+describe('失败收口行语义（issue #12）', () => {
+  it('命令失败行可重跑：带 command_id / agent_id / params 还原下发参数', () => {
+    const row = fromCommandAction(
+      commandAction({
+        status: 'failed',
+        error: 'command exited with code 127',
+        params: { path: '/etc/os-release' },
+      }),
+    );
+    expect(row.canRetry).toBe(true);
+    expect(row.canCancel).toBe(false); // 命令记录没有取消接口
+    expect(row.commandId).toBe(9);
+    expect(row.agentId).toBe(42);
+    expect(row.params).toEqual({ path: '/etc/os-release' });
+    expect(row.nodeDeleted).toBe(false);
+  });
+
+  it('成功 / 等待中的命令记录不可重跑（只有失败类终态放开）', () => {
+    expect(fromCommandAction(commandAction({ status: 'success' })).canRetry).toBe(false);
+    expect(fromCommandAction(commandAction({ status: 'pending' })).canRetry).toBe(false);
+    expect(fromCommandAction(commandAction({ status: 'running' })).canRetry).toBe(false);
+    // 结果未知（待对账）也可重跑——它属于失败待处理分组。
+    expect(fromCommandAction(commandAction({ status: 'unknown' })).canRetry).toBe(true);
+  });
+
+  it('缺 command_id / agent_id 的老记录无法还原参数，不放开重跑', () => {
+    const row = fromCommandAction(commandAction({ status: 'failed', command_id: 0, agent_id: 0 }));
+    expect(row.canRetry).toBe(false);
+  });
+
+  it('节点已删除的运维任务：标 nodeDeleted 且禁用重试（重试必然 404）', () => {
+    const row = fromOpsTask(
+      opsTask({ status: 'timeout', reason: '节点已删除，该目标从未被领取（不会执行）' }),
+    );
+    expect(row.nodeDeleted).toBe(true);
+    expect(row.canRetry).toBe(false);
+    expect(row.reason).toContain('节点已删除');
+    // 未带该标记的普通失败不受影响。
+    expect(fromOpsTask(opsTask({ status: 'failed' })).nodeDeleted).toBe(false);
+  });
+
+  it('节点已删除的命令记录同样禁用重跑', () => {
+    const row = fromCommandAction(
+      commandAction({ status: 'timeout', error: '节点已删除，命令未下发（不会执行）' }),
+    );
+    expect(row.nodeDeleted).toBe(true);
+    expect(row.canRetry).toBe(false);
+    expect(row.reason).toContain('节点已删除');
+  });
+
+  it('isNodeDeletedReason：认控制面两侧同款收尾文案', () => {
+    expect(isNodeDeletedReason('节点已删除，该目标从未被领取（不会执行）')).toBe(true);
+    expect(isNodeDeletedReason('节点已删除且命令已被领取，执行结果未知（重试前先对账）')).toBe(true);
+    expect(isNodeDeletedReason('执行超时：节点已领取但未在超时内回传结果')).toBe(false);
+    expect(isNodeDeletedReason('')).toBe(false);
+    expect(isNodeDeletedReason(undefined)).toBe(false);
   });
 });

@@ -21,7 +21,7 @@
     <!-- 统计卡：点击即按状态过滤统一任务表 -->
     <div class="workbench-stats">
       <StatCard title="进行中（含等待执行）" :num="summary.running" tips="运维 + 仓库任务的在途数量" clickable @click="applyStatus('running')" />
-      <StatCard title="失败待处理" :num="summary.failed" tips="失败 / 部分成功 / 超时 / 结果未知（待对账）" alert clickable @click="applyStatus('failed')" />
+      <StatCard title="失败待处理" :num="summary.failed" tips="失败 / 部分成功 / 超时 / 结果未知；点击看来源构成与清理路径" alert clickable @click="applyStatus('failed')" />
       <StatCard title="已完成" :num="summary.success" tips="当前加载窗口内的终态成功数" clickable @click="applyStatus('success')" />
       <StatCard title="任务总数" :num="rows.length" tips="本页聚合的记录条数（命令记录含在内）" />
     </div>
@@ -51,6 +51,66 @@
       </t-form-item>
     </SearchBox>
 
+    <!-- 失败待处理筛选态（issue #12 判据 3）：点统计卡进来后解释这些失败从哪来、怎么消 -->
+    <t-alert v-if="status === 'failed'" theme="warning" class="workbench-failed-alert">
+      <template #message>
+        「失败待处理」{{ filteredRows.length }} 条构成：{{ failedBreakdownText }}。
+        指向已删除节点 / 低版本 agent 的历史失败不会自愈——勾选后可「批量重试 / 忽略」，
+        也可按域归档清理失败类终态记录（已完成与在途记录不受影响）。
+      </template>
+      <template #operation>
+        <t-space size="16px">
+          <t-link theme="danger" @click="cleanupDomain('command')">清理命令执行记录</t-link>
+          <t-link theme="danger" @click="cleanupDomain('ops')">清理运维任务</t-link>
+          <t-link theme="primary" @click="goPage('/manage/commands')">前往命令页</t-link>
+        </t-space>
+      </template>
+    </t-alert>
+
+    <!-- 批量收口工具条（issue #12 判据 1）：多选跨页保留，逐条调各域接口 + 聚合报告 -->
+    <div class="workbench-bulk">
+      <t-space wrap size="8px">
+        <t-button
+          size="small"
+          theme="primary"
+          :disabled="selectedRows.length === 0 || retryableCount === 0"
+          :loading="bulkRunning === 'retry'"
+          @click="bulkRetry"
+        >
+          批量重试{{ selectedRows.length ? `（${retryableCount}/${selectedRows.length}）` : '' }}
+        </t-button>
+        <t-button
+          size="small"
+          variant="outline"
+          theme="danger"
+          :disabled="selectedRows.length === 0 || cancellableCount === 0"
+          :loading="bulkRunning === 'cancel'"
+          @click="bulkCancel"
+        >
+          批量取消{{ selectedRows.length ? `（${cancellableCount}/${selectedRows.length}）` : '' }}
+        </t-button>
+        <t-button size="small" variant="outline" :disabled="selectedRows.length === 0" @click="bulkIgnore">
+          忽略（本地隐藏）
+        </t-button>
+        <t-link v-if="selectedRows.length" @click="selectedKeys = []">清空选择</t-link>
+        <t-link v-if="ignoredCount" theme="warning" @click="restoreIgnored">
+          已忽略 {{ ignoredCount }} 条，恢复
+        </t-link>
+        <t-dropdown trigger="click" @click="onCleanupMenu">
+          <t-button size="small" variant="outline" theme="danger">
+            清理历史
+            <template #icon><t-icon name="chevron-down" /></template>
+          </t-button>
+          <template #dropdown>
+            <t-dropdown-item value="command">清理命令执行记录（失败类终态）</t-dropdown-item>
+            <t-dropdown-item value="ops">清理运维任务（失败类终态）</t-dropdown-item>
+            <t-dropdown-item disabled value="repository">仓库任务暂无清理接口（用「忽略」）</t-dropdown-item>
+          </template>
+        </t-dropdown>
+      </t-space>
+      <span v-if="selectedRows.length" class="workbench-bulk__hint">已选 {{ selectedRows.length }} 条（跨页保留）</span>
+    </div>
+
     <t-table
       row-key="key"
       hover
@@ -59,6 +119,8 @@
       :columns="taskColumns"
       :loading="loading"
       :row-class-name="rowClass"
+      :selected-row-keys="selectedKeys"
+      @select-change="onSelectChange"
       @row-click="onRowClick"
     >
       <template #source="{ row }">
@@ -68,17 +130,34 @@
         <t-tag :theme="statusTheme(row.status)" light>{{ row.statusText }}</t-tag>
       </template>
       <template #reason="{ row }">
-        <span v-if="row.reason" :title="row.reason" class="workbench-reason">{{ row.reason }}</span>
+        <!-- 节点已删除的行（issue #12 判据 4）：红标 + 行底色区分，完整原因放 title -->
+        <t-tag v-if="row.nodeDeleted" theme="danger" variant="light" :title="row.reason">节点已删除</t-tag>
+        <span v-else-if="row.reason" :title="row.reason" class="workbench-reason">{{ row.reason }}</span>
         <span v-else>-</span>
       </template>
       <template #created="{ row }">{{ formatTime(row.createdAt) }}</template>
       <template #duration="{ row }">{{ durationText(row) }}</template>
       <template #op="{ row }">
         <t-space size="8px" separator="|">
-          <t-link v-if="row.canRetry" theme="primary" @click.stop="retry(row)">重试</t-link>
+          <t-link v-if="row.canRetry" theme="primary" @click.stop="retry(row)">
+            {{ row.source === 'command' ? '重跑' : '重试' }}
+          </t-link>
           <t-link v-if="row.canCancel" theme="danger" @click.stop="cancel(row)">取消</t-link>
           <t-link theme="primary" @click.stop="goSource(row)">前往处理</t-link>
         </t-space>
+      </template>
+      <template #empty>
+        <div class="workbench-empty">
+          <template v-if="hasActiveFilter">
+            当前筛选条件下没有任务。
+            <t-link theme="primary" @click="resetFilters">清除筛选</t-link>
+            <div v-if="status === 'failed'" class="workbench-empty__sub">
+              「失败待处理」已清零。若历史失败还在别的视图里，可到「命令页 → 清理历史」按域归档，
+              或回本页把来源切到「命令执行 / 运维任务」再批量处理。
+            </div>
+          </template>
+          <template v-else>暂无任务记录。</template>
+        </div>
       </template>
     </t-table>
     <t-pagination
@@ -92,6 +171,7 @@
     <p class="manage-tip workbench-load-tip">
       统一任务表聚合当前部门的运维任务（最近 50 条）、仓库任务（每仓库最近 20 条）与命令执行记录（最近 50 条），
       按「待处理 → 正在执行 → 已完成」组织；完整列表仍在各域页面。
+      失败 / 超时的历史记录可在本页多选后批量重试、忽略，或用「清理历史」按域归档（命令页 → 清理历史同款能力）。
     </p>
 
     <!-- 操作记录 + 内核事件：宽屏并排，窄屏纵向 -->
@@ -197,6 +277,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   auditApi,
@@ -236,6 +317,14 @@ import {
   qualityTagTheme,
   severityTagTheme,
 } from '@/pages/manage/utils/kernel-events';
+import {
+  bulkErrorText,
+  bulkResultText,
+  partitionBulkRows,
+  summarizeBulkResults,
+  type BulkAction,
+  type BulkResultItem,
+} from '@/pages/manage/utils/workbench-bulk';
 
 const router = useRouter();
 const { projectId, projectName, bindScope } = useProjectScope();
@@ -251,7 +340,15 @@ const keyword = ref('');
 const page = ref(1);
 const pageSize = ref(20);
 
-const summary = computed(() => summarizeWorkbenchTasks(rows.value));
+// 本地忽略集（issue #12 判据 1）：不调接口、只在本页隐藏；刷新页面后恢复，
+// 统计卡与筛选都基于未忽略的行，「忽略」后数字要真的降下来。
+const ignoredKeys = ref<Set<string>>(new Set());
+const ignoredCount = computed(() => ignoredKeys.value.size);
+const visibleRows = computed(() =>
+  rows.value.filter((row) => !ignoredKeys.value.has(row.key)),
+);
+
+const summary = computed(() => summarizeWorkbenchTasks(visibleRows.value));
 
 // 时间窗换算成秒级起点；all/未知值都不限制。
 function sinceTs(): number | undefined {
@@ -262,6 +359,8 @@ function sinceTs(): number | undefined {
 }
 
 const taskColumns = [
+  // 多选列（issue #12）：批量重试/取消/忽略的选择集，跨页保留。
+  { colKey: 'row-select', type: 'multiple', width: 46 },
   { colKey: 'source', title: '来源', width: 96 },
   { colKey: 'title', title: '任务', ellipsis: true, width: 190 },
   { colKey: 'status', title: '状态', width: 96 },
@@ -274,7 +373,7 @@ const taskColumns = [
 ];
 
 const filteredRows = computed(() => {
-  const list = filterWorkbenchTasks(rows.value, {
+  const list = filterWorkbenchTasks(visibleRows.value, {
     status: status.value,
     keyword: keyword.value,
     since: sinceTs(),
@@ -328,6 +427,23 @@ function resetFilters() {
   keyword.value = '';
   page.value = 1;
 }
+
+const hasActiveFilter = computed(
+  () => status.value !== 'all' || source.value !== 'all' || timeWindow.value !== 'all' || !!keyword.value.trim(),
+);
+
+// 失败筛选态的来源构成（issue #12 判据 3）：回答「这几十条从哪来」。
+const failedBreakdownText = computed(() => {
+  const counts: Record<WorkbenchTaskRow['source'], number> = { ops: 0, repository: 0, command: 0 };
+  filteredRows.value.forEach((row) => {
+    counts[row.source] += 1;
+  });
+  const parts: string[] = [];
+  if (counts.ops) parts.push(`运维任务 ${counts.ops} 条`);
+  if (counts.repository) parts.push(`仓库任务 ${counts.repository} 条`);
+  if (counts.command) parts.push(`命令执行 ${counts.command} 条`);
+  return parts.length ? parts.join('、') : '0 条';
+});
 
 // ==================== 内核事件（issue #6：bpfApi.kernelEvents 实时数据） ====================
 
@@ -467,17 +583,51 @@ function reload() {
   loadKernelEvents();
 }
 
-// ==================== 重试 / 取消 / 跳转 ====================
+// ==================== 重试 / 取消 / 批量收口（issue #12） / 跳转 ====================
+
+/**
+ * 单行动作的真正调用（单行与批量共用）：按来源分发到对应域接口。
+ * 命令执行的「重跑」按原记录还原 command_id / agent_id / params 走 commandApi.run
+ * （服务端没有命令级 retry 接口，重跑=重新下发一条）。
+ */
+async function performRowAction(row: WorkbenchTaskRow, action: BulkAction): Promise<void> {
+  if (action === 'retry') {
+    if (row.source === 'ops') {
+      await opsApi.retry(row.id);
+      return;
+    }
+    if (row.source === 'repository' && row.repositoryId) {
+      await repositoryExtraApi.retryTask(row.repositoryId, row.id);
+      return;
+    }
+    if (row.source === 'command') {
+      if (!row.commandId || !row.agentId) throw new Error('缺少原命令或目标节点，无法重跑');
+      await commandApi.run(projectId.value, row.commandId, {
+        agent_ids: [row.agentId],
+        params: row.params || {},
+      });
+      return;
+    }
+    throw new Error('该来源没有重试接口');
+  }
+  if (row.source === 'ops') {
+    await opsApi.cancel(row.id);
+    return;
+  }
+  if (row.source === 'repository' && row.repositoryId) {
+    await repositoryExtraApi.cancelTask(row.repositoryId, row.id);
+    return;
+  }
+  // 命令记录没有取消接口（pending 由 PendingTTL 自动收敛）。
+  throw new Error('该来源没有取消接口');
+}
 
 async function retry(row: WorkbenchTaskRow) {
   try {
-    if (row.source === 'ops') {
-      await opsApi.retry(row.id);
-      MessagePlugin.success('已重试');
-    } else if (row.source === 'repository' && row.repositoryId) {
-      const data = await repositoryExtraApi.retryTask(row.repositoryId, row.id);
-      MessagePlugin.success(`重试任务已创建：${data.task?.id ?? row.id}`);
-    }
+    await performRowAction(row, 'retry');
+    if (row.source === 'command') MessagePlugin.success('重跑已下发（按原参数）');
+    else if (row.source === 'repository') MessagePlugin.success(`重试任务已创建：${row.id}`);
+    else MessagePlugin.success('已重试');
     await load(true);
   } catch (error: any) {
     notifyError(error, '重试失败');
@@ -486,17 +636,182 @@ async function retry(row: WorkbenchTaskRow) {
 
 async function cancel(row: WorkbenchTaskRow) {
   try {
-    if (row.source === 'ops') {
-      await opsApi.cancel(row.id);
-      MessagePlugin.success('已取消');
-    } else if (row.source === 'repository' && row.repositoryId) {
-      await repositoryExtraApi.cancelTask(row.repositoryId, row.id);
-      MessagePlugin.success('取消请求已提交，等待安全停止');
-    }
+    await performRowAction(row, 'cancel');
+    if (row.source === 'repository') MessagePlugin.success('取消请求已提交，等待安全停止');
+    else MessagePlugin.success('已取消');
     await load(true);
   } catch (error: any) {
     notifyError(error, '取消失败');
   }
+}
+
+// ---------- 多选（勾选跨页保留；行点击仍只切换 Copilot 上下文） ----------
+
+const selectedKeys = ref<Array<string | number>>([]);
+const bulkRunning = ref<BulkAction | ''>('');
+
+const selectedRows = computed(() => {
+  const keys = new Set(selectedKeys.value.map(String));
+  return visibleRows.value.filter((row) => keys.has(row.key));
+});
+const retryableCount = computed(() => selectedRows.value.filter((row) => row.canRetry).length);
+const cancellableCount = computed(() => selectedRows.value.filter((row) => row.canCancel).length);
+
+function onSelectChange(keys: Array<string | number>) {
+  selectedKeys.value = keys;
+}
+
+function formatSkipped(skipped: Record<string, number>): string {
+  const parts = Object.entries(skipped).map(([reason, count]) => `${reason} ${count} 条`);
+  return parts.length ? `；跳过 ${parts.join('、')}` : '';
+}
+
+// 逐条调接口 + 聚合报告（服务端没有批量接口，客户端循环是本域既定形态）。
+async function runBulk(action: BulkAction, eligible: WorkbenchTaskRow[]) {
+  const label = action === 'retry' ? '批量重试' : '批量取消';
+  bulkRunning.value = action;
+  try {
+    const results = await Promise.all(
+      eligible.map(async (row): Promise<BulkResultItem> => {
+        try {
+          await performRowAction(row, action);
+          return { key: row.key, title: row.title, target: row.target, ok: true };
+        } catch (error) {
+          return { key: row.key, title: row.title, target: row.target, ok: false, error: bulkErrorText(error) };
+        }
+      }),
+    );
+    const summary = summarizeBulkResults(results);
+    selectedKeys.value = [];
+    await load(true);
+    if (!summary.failed) {
+      MessagePlugin.success(`${label}完成：${summary.succeeded} 条成功`);
+    } else {
+      DialogPlugin.alert({
+        header: `${label}结果（部分失败）`,
+        body: bulkResultText(summary, label),
+        confirmBtn: '知道了',
+        theme: summary.succeeded ? 'warning' : 'danger',
+      });
+    }
+  } finally {
+    bulkRunning.value = '';
+  }
+}
+
+function bulkRetry() {
+  const { eligible, skipped } = partitionBulkRows(visibleRows.value, selectedKeys.value, 'retry');
+  if (!eligible.length) {
+    MessagePlugin.warning('所选记录没有可重试的行（需为失败类终态且目标节点仍在）');
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: '批量重试',
+    body:
+      `将对 ${eligible.length} 条记录逐条调用各域重试接口${formatSkipped(skipped)}。` +
+      '命令执行按原参数重新下发到原目标节点。',
+    confirmBtn: '重试',
+    onConfirm: async () => {
+      dialog.hide();
+      await runBulk('retry', eligible);
+    },
+  });
+}
+
+function bulkCancel() {
+  const { eligible, skipped } = partitionBulkRows(visibleRows.value, selectedKeys.value, 'cancel');
+  if (!eligible.length) {
+    MessagePlugin.warning('所选记录没有可取消的行（只有等待执行 / 执行中的任务能取消）');
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: '批量取消',
+    body: `将对 ${eligible.length} 条在途记录逐条提交取消${formatSkipped(skipped)}。已开始执行的目标会等待安全停止。`,
+    confirmBtn: '取消任务',
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide();
+      await runBulk('cancel', eligible);
+    },
+  });
+}
+
+// 忽略 = 本地隐藏（issue #12 判据 1）：不动服务端，统计卡与筛选都按忽略后口径算。
+function bulkIgnore() {
+  const targets = [...selectedRows.value];
+  if (!targets.length) return;
+  const next = new Set(ignoredKeys.value);
+  targets.forEach((row) => next.add(row.key));
+  ignoredKeys.value = next;
+  selectedKeys.value = [];
+  MessagePlugin.success(`已忽略 ${targets.length} 条（仅本地隐藏，刷新页面后恢复）`);
+}
+
+function restoreIgnored() {
+  ignoredKeys.value = new Set();
+  MessagePlugin.info('已恢复全部忽略记录');
+}
+
+// ---------- 按域清理历史（dry-run 看命中 → 确认真删，与命令页/运维页同款流程） ----------
+
+// 状态集合与服务端终态口径对齐：command 终态 success/failed/timeout/unknown，
+// ops 终态 success/partial_success/failed/canceled/unknown；这里只收失败类。
+const CLEANUP_STATUSES: Record<'command' | 'ops', string[]> = {
+  command: ['failed', 'timeout', 'unknown'],
+  ops: ['failed', 'partial_success', 'unknown'],
+};
+const CLEANUP_LABEL: Record<'command' | 'ops', string> = {
+  command: '命令执行记录',
+  ops: '运维任务',
+};
+const CLEANUP_DETAIL: Record<'command' | 'ops', string> = {
+  command: '执行失败 / 执行超时 / 结果未知',
+  ops: '失败 / 部分成功 / 结果未知',
+};
+
+async function cleanupDomain(domain: 'command' | 'ops') {
+  if (!projectId.value) return;
+  const statuses = CLEANUP_STATUSES[domain];
+  let matched = 0;
+  try {
+    const dry =
+      domain === 'command'
+        ? await commandApi.cleanupActions(projectId.value, { statuses, dry_run: true })
+        : await opsApi.cleanup(projectId.value, { statuses, dry_run: true });
+    matched = dry.matched;
+  } catch (error: any) {
+    notifyError(error, '统计可清理记录失败');
+    return;
+  }
+  if (!matched) {
+    MessagePlugin.info(`没有可清理的终态${CLEANUP_LABEL[domain]}（已完成与在途记录不参与清理）`);
+    return;
+  }
+  const dialog = DialogPlugin.confirm({
+    header: `清理${CLEANUP_LABEL[domain]}`,
+    body:
+      `将永久删除 ${matched} 条「${CLEANUP_DETAIL[domain]}」终态记录${domain === 'command' ? '及其输出' : '及其执行明细'}。` +
+      '已完成与在途记录保留；此操作不可恢复，建议先用「批量重试」处理还能救回的行。',
+    confirmBtn: '删除',
+    theme: 'danger',
+    onConfirm: async () => {
+      dialog.hide();
+      try {
+        const res =
+          domain === 'command'
+            ? await commandApi.cleanupActions(projectId.value as number, { statuses, dry_run: false })
+            : await opsApi.cleanup(projectId.value as number, { statuses, dry_run: false });
+        MessagePlugin.success(`已清理 ${res.deleted} 条${CLEANUP_LABEL[domain]}`);
+        await load(true);
+      } catch (error: any) {
+        notifyError(error, '清理失败');
+      }
+    },
+  });
+}
+
+function onCleanupMenu(event: { value?: string | number }) {
+  if (event.value === 'command' || event.value === 'ops') cleanupDomain(event.value);
 }
 
 function goPage(path: string) {
@@ -520,9 +835,16 @@ function goSource(row: WorkbenchTaskRow) {
 
 const selected = ref<WorkbenchTaskRow | null>(null);
 function rowClass({ row }: { row: WorkbenchTaskRow }) {
-  return selected.value?.key === row.key ? 'workbench-row--selected' : '';
+  const classes: string[] = [];
+  if (selected.value?.key === row.key) classes.push('workbench-row--selected');
+  // 节点已删除的行整行淡红底（issue #12 判据 4），与红标互相强化。
+  if (row.nodeDeleted) classes.push('workbench-row--node-deleted');
+  return classes.join(' ');
 }
-function onRowClick({ row }: { row: WorkbenchTaskRow }) {
+function onRowClick({ row, e }: { row: WorkbenchTaskRow; e?: MouseEvent }) {
+  // 勾选框点击不切换 Copilot 上下文（那是批量选择，不是“我正在看这条”）。
+  const target = e?.target as HTMLElement | null;
+  if (target?.closest?.('.t-checkbox')) return;
   selected.value = selected.value?.key === row.key ? null : row;
 }
 
@@ -621,6 +943,38 @@ onBeforeUnmount(() => {
   margin-top: 8px;
 }
 
+.workbench-failed-alert {
+  margin-bottom: 10px;
+}
+
+// 批量收口工具条（issue #12）
+.workbench-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+
+  &__hint {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+  }
+}
+
+.workbench-empty {
+  padding: 18px 12px;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.8;
+
+  &__sub {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--td-text-color-placeholder);
+  }
+}
+
 .workbench-lower {
   display: grid;
   gap: 16px;
@@ -669,6 +1023,15 @@ onBeforeUnmount(() => {
 // 内核事件行可点击打开详情抽屉。
 :deep(.workbench-event-row) {
   cursor: pointer;
+}
+
+// 节点已删除的行淡红底（放在 selected 之前：两者相遇时选中态优先）。
+.workbench-row--node-deleted {
+  background: var(--td-error-color-1);
+}
+
+:deep(.workbench-row--node-deleted) td {
+  background: var(--td-error-color-1);
 }
 
 .workbench-row--selected {
