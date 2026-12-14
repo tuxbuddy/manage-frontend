@@ -13,6 +13,8 @@ export interface OpsTarget {
   ip: string;
   status: string;
   message: string;
+  // agent_missing：目标节点记录已被删除（hostname/ip 取不到，重试必然 404）。
+  agent_missing?: boolean;
   result?: Record<string, unknown>;
   leased_at?: number;
   finished_at?: number;

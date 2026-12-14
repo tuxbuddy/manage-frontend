@@ -17,7 +17,10 @@ export type WorkbenchTaskSource = 'ops' | 'repository' | 'command';
 /** 状态分组：筛选用，映射到各域具体状态值。 */
 export const WORKBENCH_STATUS_GROUPS = {
   running: ['pending', 'running', 'sent'],
-  failed: ['failed', 'partial_success', 'timeout'],
+  // unknown（待对账终态）归「失败待处理」：它同样要人处理，只是动作是先对账再重试。
+  // 此前它不属于任何分组，统计卡不计数、按「失败待处理」筛选也筛不到，
+  // 结果就是工作台上「还剩几行没成功」永远对不上数。
+  failed: ['failed', 'partial_success', 'timeout', 'unknown'],
   success: ['success'],
   canceled: ['canceled'],
 } as const;

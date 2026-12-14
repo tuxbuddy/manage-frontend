@@ -51,6 +51,11 @@ export const STATUS_LABEL: Record<string, string> = {
   failed: '失败',
   timeout: '超时',
   canceled: '已取消',
+  // unknown 是「待对账终态」：控制面失去回执，节点可能已执行（manage-service#3）。
+  // 不翻成「未知」会跟「状态未知」混为一谈，这里明确要人去对账。
+  unknown: '结果未知',
+  // denied 是节点本地策略/特权面白名单拒绝执行（manage-agent#29）。
+  denied: '被节点拒绝',
 };
 
 export function statusLabel(status?: string | null): string {
@@ -75,6 +80,23 @@ const REASON_LABEL: Record<string, string> = {
 const DISABLED_PATTERN = /^(\S+) is disabled by control_plane\.([A-Za-z0-9_]+)$/;
 const UNSUPPORTED_PATTERN = /^unsupported action: (.+)$/;
 
+// 节点侧拒绝执行的结构化原因（manage-agent#29）：DENIED_BY_<面>: <详情>。
+// 特权执行面（command_host_root 生效时）永远不放行 shell 拼接形态，所以
+// 「命令里带 $() / ; / |」这类拒绝会反复出现，必须给出可行动的结论。
+const DENIED_PATTERN = /^DENIED_BY_(HOST_WHITELIST|LOCAL_POLICY):\s*(.*)$/i;
+
+/**
+ * 拒绝执行原因的中文说明；不是 DENIED_BY_* 形态时返回空串（调用方回落原样展示）。
+ * 节点拒绝 = 命令根本没跑，跟「执行失败」「结果未知」是三种不同的事。
+ */
+export function deniedByPolicyLabel(message?: string | null): string {
+  const matched = (message || '').trim().match(DENIED_PATTERN);
+  if (!matched) return '';
+  const plane = matched[1].toUpperCase() === 'HOST_WHITELIST' ? '节点特权执行面白名单' : '节点本地策略';
+  const detail = matched[2].trim() || '未给出原因';
+  return `${plane}拒绝执行：${detail}（命令没有执行，改命令形态或策略后再下发）`;
+}
+
 /**
  * 失败原因展示：中文原样返回；已知英文原因翻成「原因 + 该怎么办」；
  * 其余英文原样保留，宁可露出原文也不隐藏信息。
@@ -83,6 +105,8 @@ export function failureReason(message?: string | null): string {
   const text = (message || '').trim();
   if (!text) return '';
   if (REASON_LABEL[text]) return REASON_LABEL[text];
+  const denied = deniedByPolicyLabel(text);
+  if (denied) return denied;
   const disabled = text.match(DISABLED_PATTERN);
   if (disabled) {
     const name = ACTION_LABEL[disabled[1]] || disabled[1];

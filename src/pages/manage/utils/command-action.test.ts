@@ -89,4 +89,12 @@ describe('command-action', () => {
     expect(commandErrorLabel('')).toBe('');
     expect(commandErrorLabel(undefined)).toBe('');
   });
+  it('节点拒绝执行翻译成可行动结论，而不是当成普通失败', () => {
+    const msg = 'DENIED_BY_HOST_WHITELIST: command contains shell metacharacters';
+    expect(commandErrorLabel(msg)).toContain('拒绝执行');
+    expect(actionReasonShort('denied', msg)).toContain('拒绝执行');
+    expect(actionStatusLabel('denied', msg)).toBe('被节点拒绝');
+    // 待对账终态不能显示成英文裸码。
+    expect(actionStatusLabel('unknown', '执行结果未知：节点已领取但控制面未在超时内收到回传')).toBe('结果未知');
+  });
 });

@@ -166,4 +166,10 @@ describe('统计卡 summarizeWorkbenchTasks', () => {
     ];
     expect(summarizeWorkbenchTasks(rows)).toEqual({ running: 2, failed: 2, success: 1 });
   });
+  it('结果未知（待对账）计入「失败待处理」并可筛选', () => {
+    const rows = [fromCommandAction(commandAction({ id: 31, status: 'unknown' }))];
+    expect(rows[0].statusText).toBe('结果未知');
+    expect(summarizeWorkbenchTasks(rows).failed).toBe(1);
+    expect(filterWorkbenchTasks(rows, { status: 'failed' }).length).toBe(1);
+  });
 });

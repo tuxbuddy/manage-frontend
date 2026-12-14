@@ -107,6 +107,12 @@
           <template #target_status="{ row }">
             <t-tag :theme="statusTheme(row.status)" variant="light">{{ statusLabel(row.status) }}</t-tag>
           </template>
+          <template #hostname="{ row }">
+            <!-- 节点记录已删除时主机名取不到：明确标出来，空白会让人以为是加载失败 -->
+            <span v-if="row.hostname">{{ row.hostname }}</span>
+            <span v-else-if="row.agent_missing" class="manage-tip">节点已删除（#{{ row.agent_id }}）</span>
+            <span v-else>-</span>
+          </template>
           <template #message="{ row }">
             <span :title="row.message">{{ failureReason(row.message) || '-' }}</span>
           </template>

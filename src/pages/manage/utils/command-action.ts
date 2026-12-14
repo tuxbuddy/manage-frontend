@@ -6,6 +6,8 @@
 // 前者从未在目标机上执行过，退出码和输出都是空的。页面必须把两者区分开，
 // 否则会误以为是命令执行慢，甚至去怀疑命令内容（例如审计 key 写错）。
 
+import { deniedByPolicyLabel } from '@/pages/manage/utils/ops-labels';
+
 export type ActionNoticeTheme = 'info' | 'warning' | 'error';
 
 export interface ActionNotice {
@@ -32,6 +34,9 @@ const EXIT_CODE_PATTERN = /^command exited with code (\d+)$/i;
 export function commandErrorLabel(error?: string | null): string {
   const text = (error || '').trim();
   if (!text) return '';
+  // 节点拒绝执行（DENIED_BY_*）要单独说清楚：命令没跑，不是跑失败了。
+  const denied = deniedByPolicyLabel(text);
+  if (denied) return denied;
   const matched = text.match(EXIT_CODE_PATTERN);
   return matched ? `命令退出码 ${matched[1]}` : text;
 }
@@ -53,6 +58,10 @@ const STATUS_LABELS: Record<string, string> = {
   success: '已完成',
   failed: '执行失败',
   timeout: '执行超时',
+  // 待对账终态：节点已领取但控制面没收到回执（可能有副作用）。
+  unknown: '结果未知',
+  // 节点本地策略/特权面白名单拒绝执行：命令没跑过。
+  denied: '被节点拒绝',
 };
 
 /** 服务端 error 是否表示「没人领取」，而不是「执行超时」。 */

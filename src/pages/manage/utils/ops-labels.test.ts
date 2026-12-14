@@ -3,6 +3,7 @@ import {
   ACTION_LABEL,
   actionLabel,
   auditActionLabel,
+  deniedByPolicyLabel,
   failureReason,
   moduleStatusLabel,
   nicStateLabel,
@@ -171,5 +172,41 @@ describe('failureReason', () => {
   it('空值返回空串', () => {
     expect(failureReason('')).toBe('');
     expect(failureReason(undefined)).toBe('');
+  });
+});
+
+describe('deniedByPolicyLabel（manage-agent#29 拒绝执行回执）', () => {
+  const HOST_DENIED =
+    'DENIED_BY_HOST_WHITELIST: command contains shell metacharacters, which are never allowed in the privileged plane: out=$(ausearch';
+
+  it('特权面白名单拒绝给出中文结论并保留原文细节', () => {
+    const label = deniedByPolicyLabel(HOST_DENIED);
+    expect(label).toContain('节点特权执行面白名单拒绝执行');
+    expect(label).toContain('shell metacharacters');
+    expect(label).toContain('命令没有执行');
+  });
+
+  it('本地策略拒绝同样本地化', () => {
+    expect(deniedByPolicyLabel('DENIED_BY_LOCAL_POLICY: df is disabled'))
+      .toContain('节点本地策略拒绝执行');
+  });
+
+  it('缺详情时仍给出可读文案', () => {
+    expect(deniedByPolicyLabel('DENIED_BY_LOCAL_POLICY:')).toContain('未给出原因');
+  });
+
+  it('非拒绝形态返回空串，交给调用方原样展示', () => {
+    expect(deniedByPolicyLabel('something odd happened')).toBe('');
+    expect(deniedByPolicyLabel('')).toBe('');
+    expect(deniedByPolicyLabel(undefined)).toBe('');
+  });
+
+  it('failureReason 走同一条本地化路径', () => {
+    expect(failureReason(HOST_DENIED)).toBe(deniedByPolicyLabel(HOST_DENIED));
+  });
+
+  it('状态标签覆盖 unknown / denied 两个新增取值', () => {
+    expect(statusLabel('unknown')).toBe('结果未知');
+    expect(statusLabel('denied')).toBe('被节点拒绝');
   });
 });

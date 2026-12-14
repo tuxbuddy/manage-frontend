@@ -21,7 +21,7 @@
     <!-- 统计卡：点击即按状态过滤统一任务表 -->
     <div class="workbench-stats">
       <StatCard title="进行中（含等待执行）" :num="summary.running" tips="运维 + 仓库任务的在途数量" clickable @click="applyStatus('running')" />
-      <StatCard title="失败待处理" :num="summary.failed" tips="失败 / 部分成功 / 超时，可直接重试" alert clickable @click="applyStatus('failed')" />
+      <StatCard title="失败待处理" :num="summary.failed" tips="失败 / 部分成功 / 超时 / 结果未知（待对账）" alert clickable @click="applyStatus('failed')" />
       <StatCard title="已完成" :num="summary.success" tips="当前加载窗口内的终态成功数" clickable @click="applyStatus('success')" />
       <StatCard title="任务总数" :num="rows.length" tips="本页聚合的记录条数（命令记录含在内）" />
     </div>
@@ -289,8 +289,8 @@ const pagedRows = computed(() => {
 
 function statusTheme(value: string) {
   if (value === 'success') return 'success';
-  if (value === 'failed' || value === 'timeout' || value === 'canceled') return 'danger';
-  if (value === 'partial_success') return 'warning';
+  if (value === 'failed' || value === 'timeout' || value === 'canceled' || value === 'denied') return 'danger';
+  if (value === 'partial_success' || value === 'unknown') return 'warning';
   if (value === 'running' || value === 'sent' || value === 'pending') return 'primary';
   return 'default';
 }
