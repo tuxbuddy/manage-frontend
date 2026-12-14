@@ -18,6 +18,20 @@
       </template>
     </ToolBox>
 
+    <!-- agent 版本漂移提示（issue #13 判据 4）：低版本不领取命令任务，是「失败待处理」的隐性来源 -->
+    <t-alert v-if="agentSummary.lagging > 0" theme="warning" class="workbench-agent-alert">
+      <template #message>
+        {{ agentSummary.lagging }} 台节点 agent 版本落后（推荐 {{ agentSummary.recommended || '机群最高' }}）
+        <template v-if="agentSummary.lowCommand">
+          ，其中 {{ agentSummary.lowCommand }} 台低于命令通道下限（不领取命令任务，下发必超时）
+        </template>
+        ——失败待处理里的等待超时记录可能源于此。
+      </template>
+      <template #operation>
+        <t-link theme="primary" @click="goPage('/manage/agents')">查看版本漂移</t-link>
+      </template>
+    </t-alert>
+
     <!-- 统计卡：点击即按状态过滤统一任务表 -->
     <div class="workbench-stats">
       <StatCard title="进行中（含等待执行）" :num="summary.running" tips="运维 + 仓库任务的在途数量" clickable @click="applyStatus('running')" />
@@ -283,9 +297,11 @@ import {
   auditApi,
   bpfApi,
   commandApi,
+  manageApi,
   opsApi,
   repositoryApi,
   repositoryExtraApi,
+  type Agent,
   type AuditLog,
   type BPFKernelEvent,
 } from '@/manage/api';
@@ -325,6 +341,13 @@ import {
   type BulkAction,
   type BulkResultItem,
 } from '@/pages/manage/utils/workbench-bulk';
+import {
+  emptyAgentVersionSummary,
+  fetchAllAgents,
+  manifestLatestVersion,
+  summarizeAgentVersions,
+  type AgentVersionSummary,
+} from '@/pages/manage/utils/agent-version';
 
 const router = useRouter();
 const { projectId, projectName, bindScope } = useProjectScope();
@@ -537,6 +560,35 @@ async function loadKernelEvents(silent = false) {
   }
 }
 
+// ==================== agent 版本漂移提示（issue #13 判据 4） ====================
+
+const agentSummary = ref<AgentVersionSummary>(emptyAgentVersionSummary());
+let lastDriftLoad = 0;
+
+/**
+ * 拉整机群版本分布 + 升级清单推荐版本。60s 节流（15s 轮询只在节流窗口
+ * 外真正发请求）；失败静默——提示条是辅助信息，不能打断任务表。
+ */
+async function loadAgentDrift(force = false) {
+  const now = Date.now();
+  if (!force && now - lastDriftLoad < 60000) return;
+  lastDriftLoad = now;
+  try {
+    const [{ agents }, release] = await Promise.all([
+      fetchAllAgents<Agent>((pageNo, pageSizeNo) =>
+        manageApi.listAgents({ page: pageNo, page_size: pageSizeNo }),
+      ),
+      manageApi.releaseStatus().catch(() => null),
+    ]);
+    agentSummary.value = summarizeAgentVersions(
+      agents,
+      release ? manifestLatestVersion(release.manifest) : '',
+    );
+  } catch {
+    // 静默：保持上一次的摘要（或空摘要，提示条不显示）。
+  }
+}
+
 // ==================== 数据加载（轮询复用同一入口） ====================
 
 // 仓库任务没有全局列表接口，按仓库聚合（同任务总览页口径，规模收紧到 100 仓库 × 20 条）。
@@ -572,6 +624,8 @@ async function load(silent = false) {
     if (commandResult.status === 'fulfilled')
       (commandResult.value.list || []).forEach((action) => merged.push(fromCommandAction(action)));
     rows.value = merged;
+    // 版本漂移提示与任务表同节奏进入，但内部 60s 节流，不给轮询加压。
+    loadAgentDrift(false);
   } finally {
     if (!silent) loading.value = false;
   }
@@ -581,6 +635,7 @@ function reload() {
   page.value = 1;
   load(false);
   loadKernelEvents();
+  loadAgentDrift(true);
 }
 
 // ==================== 重试 / 取消 / 批量收口（issue #12） / 跳转 ====================
@@ -945,6 +1000,10 @@ onBeforeUnmount(() => {
 
 .workbench-failed-alert {
   margin-bottom: 10px;
+}
+
+.workbench-agent-alert {
+  margin-bottom: 12px;
 }
 
 // 批量收口工具条（issue #12）

@@ -29,6 +29,32 @@ export interface ProjectMember {
   joined_at: number;
 }
 
+// 升级通道状态（GET /api/v1/agent-releases/status，issue #13）：
+// manifest.latest 是控制面已发布清单的各平台最新版本，作为「推荐版本」
+// 的权威来源；未配置升级清单时 configured=false，前端回落机群最高版本。
+export interface AgentReleaseLatest {
+  os: string;
+  arch: string;
+  version: string;
+}
+
+export interface AgentReleaseManifest {
+  configured: boolean;
+  source?: string;
+  channel?: string;
+  release_count?: number;
+  latest?: AgentReleaseLatest[];
+}
+
+export interface AgentReleaseStatus {
+  manifest: AgentReleaseManifest;
+  events?: {
+    total?: number;
+    by_event?: Record<string, number>;
+    agents_reporting?: number;
+  };
+}
+
 export const manageApi = {
   login: (username: string, password: string) =>
     // storage 模式返回 { token, user }；cookie 模式令牌经 Set-Cookie 下发，
@@ -74,6 +100,8 @@ export const manageApi = {
     patch<{ agent: Agent }>(`/api/v1/agents/${id}/status`, { status }),
   agentConnection: (id: number) => get<{ connected: boolean }>(`/api/v1/agents/${id}/connection`),
   kickAgent: (id: number) => post<{ ok: boolean }>(`/api/v1/agents/${id}/kick`),
+  // 升级通道状态（清单最新版本 / fleet 升级事件）：版本漂移视图的推荐版本来源。
+  releaseStatus: () => get<AgentReleaseStatus>('/api/v1/agent-releases/status'),
 };
 
 export const favoriteApi = {

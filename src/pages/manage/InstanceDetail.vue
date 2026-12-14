@@ -32,12 +32,36 @@
                 <div class="flex-info"><span class="info-label">内存</span><span class="info-value">{{ formatKB(agent.memory_kb) }}</span></div>
                 <div class="flex-info"><span class="info-label">磁盘</span><span class="info-value">{{ formatKB(agent.disk_kb) }}</span></div>
                 <div class="flex-info"><span class="info-label">Agent 状态</span><span class="info-value"><StatusText :status="agentStatusOf(agent)" /></span></div>
-                <div class="flex-info"><span class="info-label">Agent 版本</span><span class="info-value">{{ agent.agent_version || '--' }}</span></div>
+                <div class="flex-info">
+                  <span class="info-label">Agent 版本</span>
+                  <span class="info-value">
+                    {{ agent.agent_version || '--' }}
+                    <!-- 版本漂移角标（issue #13 判据 1/2）：低版本红标、落后推荐黄标 -->
+                    <t-tag v-if="agentCommandChannelBad" theme="danger" variant="light" size="small">命令通道不可用</t-tag>
+                    <t-tag v-else-if="agentVersionLagging" theme="warning" variant="light" size="small">落后</t-tag>
+                  </span>
+                </div>
                 <div class="flex-info"><span class="info-label">最近心跳</span><span class="info-value">{{ formatTime(agent.last_seen_at) }}</span></div>
                 <div class="flex-info"><span class="info-label">MAC</span><span class="info-value">{{ agent.mac || '-' }}</span></div>
                 <div class="flex-info"><span class="info-label">固资</span><span class="info-value">{{ agent.asset_id || '-' }}</span></div>
                 <div class="flex-info"><span class="info-label">负责人</span><span class="info-value">{{ agent.maintainer || '-' }}</span></div>
               </div>
+            </CardInfo>
+
+            <!-- 能力矩阵（issue #13 判据 2）：下发前先看这台节点能不能领任务，避免误下发等超时 -->
+            <CardInfo card-title="Agent 能力" id="capability">
+              <p class="detail-capability__tip">
+                按版本号的前端判定；推荐版本取自控制面升级清单{{ releaseLatest ? `（${releaseLatest}）` : '（未配置，落后判定暂不可用）' }}。
+                服务端能力门禁（manage-service#62）落地前，命令/运维下发请先核对下表。
+              </p>
+              <t-table row-key="key" size="small" :data="capabilityRows" :columns="capabilityColumns" :bordered="false">
+                <template #state="{ row }">
+                  <t-tag :theme="CAPABILITY_THEME[row.state]" light>{{ CAPABILITY_LABEL[row.state] }}</t-tag>
+                </template>
+                <template #note="{ row }">
+                  <span class="detail-capability__note">{{ row.note }}</span>
+                </template>
+              </t-table>
             </CardInfo>
 
             <CardInfo card-title="资产信息" id="asset">
@@ -255,6 +279,7 @@ import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   commandApi,
   instanceApi,
+  manageApi,
   opsApi,
   type Agent,
   type Cluster,
@@ -275,6 +300,12 @@ import {
   statusLabel,
 } from '@/pages/manage/utils/ops-labels';
 import { actionExitCodeText, actionStatusLabel } from '@/pages/manage/utils/command-action';
+import {
+  COMMAND_CHANNEL_MIN_VERSION,
+  compareVersions,
+  isVersionBelow,
+  manifestLatestVersion,
+} from '@/pages/manage/utils/agent-version';
 import StatusText from '@/manage/components/StatusText.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
 import InstanceMonitorPanel from '@/pages/manage/components/InstanceMonitorPanel.vue';
@@ -315,6 +346,71 @@ watch(() => route.query.tab, (value) => {
 });
 const loading = ref(false);
 const saving = ref(false);
+
+// ---------- Agent 能力矩阵（issue #13 判据 2） ----------
+// 推荐版本来自控制面升级清单；拉不到（未配置/无权限）时只做下限判定。
+const releaseLatest = ref('');
+
+const CAPABILITY_THEME: Record<string, string> = { ok: 'success', warn: 'warning', bad: 'danger' };
+const CAPABILITY_LABEL: Record<string, string> = { ok: '可用', warn: '可能受限', bad: '不可用' };
+
+// 诊断行的三态判定拆成函数：低于下限直接不可用；低于推荐版本只提示可能受限。
+function diagnosisCapability(belowFloor: boolean, belowRecommended: boolean, recommended: string) {
+  if (belowFloor) return { state: 'bad', note: '低版本 agent 不上报能力块，诊断与内核观测不可用' };
+  if (belowRecommended) {
+    return { state: 'warn', note: `低于推荐版本 ${recommended}，部分探针/能力可能缺失，建议升级` };
+  }
+  return { state: 'ok', note: '版本满足推荐值，按节点能力上报执行诊断' };
+}
+
+const capabilityRows = computed(() => {
+  const version = (agent.value?.agent_version || '').trim();
+  const belowFloor = isVersionBelow(version, COMMAND_CHANNEL_MIN_VERSION);
+  const recommended = releaseLatest.value;
+  const belowRecommended = !!recommended && !!version && compareVersions(version, recommended) < 0;
+  return [
+    {
+      key: 'command',
+      name: '命令通道（命令助手 / 工作台下发）',
+      state: belowFloor ? 'bad' : 'ok',
+      note: belowFloor
+        ? `版本低于 ${COMMAND_CHANNEL_MIN_VERSION}：不领取命令任务，下发只会等到超时（manage-service#62 实证）`
+        : `版本 ≥ ${COMMAND_CHANNEL_MIN_VERSION}，可领取 command-tasks`,
+    },
+    {
+      key: 'ops',
+      name: '运维任务（重启 / 配置下发等）',
+      state: belowFloor ? 'bad' : 'ok',
+      note: belowFloor
+        ? '与命令通道同批引入（manage-agent 8ce550f），低版本同样不领取 ops-tasks'
+        : '可领取 ops-tasks 并在节点执行',
+    },
+    { key: 'diagnosis', name: 'eBPF 诊断 / 内核观测', ...diagnosisCapability(belowFloor, belowRecommended, recommended) },
+  ];
+});
+
+const capabilityColumns = [
+  { colKey: 'name', title: '能力', width: 250 },
+  { colKey: 'state', title: '状态', width: 100 },
+  { colKey: 'note', title: '说明' },
+];
+
+const agentCommandChannelBad = computed(
+  () => capabilityRows.value[0]?.state === 'bad',
+);
+const agentVersionLagging = computed(() => {
+  const version = (agent.value?.agent_version || '').trim();
+  return !!releaseLatest.value && !!version && compareVersions(version, releaseLatest.value) < 0;
+});
+
+async function loadReleaseLatest() {
+  try {
+    const data = await manageApi.releaseStatus();
+    releaseLatest.value = manifestLatestVersion(data.manifest);
+  } catch {
+    releaseLatest.value = '';
+  }
+}
 const inventory = ref<InventoryView | null>(null);
 const packages = ref<InventoryPackage[]>([]);
 const packageKeyword = ref('');
@@ -700,6 +796,8 @@ async function pluginAct(row: InventoryPlugin, action: string) {
 
 onMounted(async () => {
   if (!agentId) return;
+  // 升级清单（推荐版本）与详情并行拉；失败静默回落到「只做下限判定」。
+  loadReleaseLatest();
   await reloadAll();
 });
 </script>
@@ -766,6 +864,20 @@ onMounted(async () => {
 .detail-muted {
   color: var(--td-text-color-placeholder);
   font-size: 12px;
+}
+
+// Agent 能力矩阵（issue #13）
+.detail-capability__tip {
+  margin-bottom: 8px;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.detail-capability__note {
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.7;
 }
 
 .detail-form-grid {

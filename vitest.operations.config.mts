@@ -27,6 +27,8 @@ export default defineConfig({
       'src/pages/manage/utils/workbench-tasks.test.ts',
       'src/pages/manage/utils/workbench-bulk.test.ts',
       'src/pages/manage/utils/kernel-events.test.ts',
+      // Agent 版本漂移视图（issue #13）
+      'src/pages/manage/utils/agent-version.test.ts',
       // 内核可观测看板（issue #5）
       'src/pages/manage/utils/kernel-observability.test.ts',
     ],
