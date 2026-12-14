@@ -25,6 +25,8 @@ const RUNTIME_SURFACE_BASELINE = [
   'bpfApi',
   'buildAuthHeaders',
   'commandApi',
+  // issue #11：诊断任务客户端（manage-service#9）
+  'diagnosisApi',
   'downloadFile',
   'favoriteApi',
   'instanceApi',
@@ -132,4 +134,9 @@ export type ApiTypeSurface = {
   BPFHistogramDistribution: api.BPFHistogramDistribution;
   BPFKernelEvent: api.BPFKernelEvent;
   BPFHistogramSample: api.BPFHistogramSample;
+  // issue #11：诊断任务（manage-service#9）
+  DiagnosisTemplate: api.DiagnosisTemplate;
+  DiagnosisTask: api.DiagnosisTask;
+  DiagnosisArtifact: api.DiagnosisArtifact;
+  DiagnosisCreateInput: api.DiagnosisCreateInput;
 };

@@ -13,6 +13,7 @@
  *   metrics.ts    指标原始样本
  *   aggregates.ts 指标聚合 / 元数据
  *   bpf.ts        BPF 遥测（直方图 / 内核事件，issue #5/#6）
+ *   diagnosis.ts  诊断任务（issue #11；manage-service#9 + ai-service 案例导出）
  *   audit.ts      审计 / 菜单权限 / 用户权限覆盖
  *   ai.ts         AI（manage-service 内置 + ai-service v2）
  *   storage.ts    存储节点 / 分发
@@ -117,6 +118,15 @@ export type {
   BPFKernelEvent,
   BPFHistogramSample,
 } from './bpf';
+
+// 诊断任务（issue #11；manage-service#9 诊断任务面 + ai-service 案例导出）
+export { diagnosisApi } from './diagnosis';
+export type {
+  DiagnosisTemplate,
+  DiagnosisTask,
+  DiagnosisArtifact,
+  DiagnosisCreateInput,
+} from './diagnosis';
 
 // 审计 / 权限
 export { auditApi, userPermissionApi } from './audit';

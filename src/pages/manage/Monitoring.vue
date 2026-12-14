@@ -273,21 +273,29 @@
           </template>
         </div>
 
-        <!-- 按需诊断入口（issue #5c）：诊断任务 API（选择模板/目标 PID/时长、审批、
-             进度与取消、火焰图制品）由 manage-service#9 交付，路径未定，先置灰占位；
-             当前引导用户到运维任务页手动下发诊断命令，不虚构接口。 -->
+        <!-- 按需诊断入口（issue #11）：manage-service#9 诊断任务 API 已交付，
+             真实创建流（模板白名单 / 显式审批 / 进度轮询 / 证据与制品回看）见
+             DiagnosisDialog；未选节点时如实提示，不提供无目标的假按钮。 -->
         <div class="kernel-diag">
           <div class="kernel-diag__text">
             <span class="kernel-diag__title">按需诊断</span>
             <span class="kernel-diag__hint">
-              限时火焰图采集 / Top 阻塞栈依赖 manage-service#9 的诊断任务接口（建设中），交付后可在此选择模板、
-              目标与时长发起，并跟踪审批、进度与取消；当前可先到运维任务页手动下发诊断命令。
+              选择白名单模板对目标节点发起限时诊断（默认 60s、需显式审批），完成后在对话框内跟踪进度、
+              回看证据与火焰图制品，成功任务还可一键导出故障案例；也可从下方内核事件直接发起。
             </span>
           </div>
           <t-space size="8px">
-            <t-tooltip content="诊断任务接口（manage-service#9）建设中，交付后开放">
+            <t-tooltip
+              :content="agentId ? '选择模板并确认审批后发起诊断' : '请先在顶部选择目标节点（诊断按节点发起）'"
+              :disabled="!!agentId"
+            >
               <span>
-                <t-button size="small" variant="outline" disabled>
+                <t-button
+                  size="small"
+                  variant="outline"
+                  :disabled="!agentId"
+                  @click="diagDialogVisible = true"
+                >
                   <template #icon><t-icon name="precise-monitor" /></template>
                   发起诊断
                 </t-button>
@@ -296,6 +304,12 @@
             <t-button size="small" variant="text" theme="primary" @click="goOperations">前往运维任务</t-button>
           </t-space>
         </div>
+        <diagnosis-dialog
+          :visible="diagDialogVisible"
+          :agent-id="agentId || 0"
+          :project-id="projectId"
+          @update:visible="diagDialogVisible = $event"
+        />
       </div>
 
       <!-- 右侧锚点导航（指标分组 + 内核观测分组） -->
@@ -328,8 +342,12 @@
       </t-table>
     </t-dialog>
 
-    <!-- 内核事件详情抽屉（与工作台共用一套实现） -->
-    <KernelEventDrawer v-model:visible="kernelEventDrawerVisible" :event="currentKernelEvent" />
+    <!-- 内核事件详情抽屉（与工作台共用一套实现；issue #11 携带项目作用域用于诊断创建） -->
+    <KernelEventDrawer
+      v-model:visible="kernelEventDrawerVisible"
+      :event="currentKernelEvent"
+      :project-id="projectId"
+    />
   </div>
 </template>
 
@@ -389,6 +407,7 @@ import {
 import MetricChart from '@/pages/manage/components/MetricChart.vue';
 import HistogramChart from '@/pages/manage/components/HistogramChart.vue';
 import KernelEventDrawer from '@/pages/manage/components/KernelEventDrawer.vue';
+import DiagnosisDialog from '@/pages/manage/components/DiagnosisDialog.vue';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
@@ -447,6 +466,8 @@ const kernelEventKind = ref('all');
 const kernelEventQuality = ref('all');
 const kernelEventDrawerVisible = ref(false);
 const currentKernelEvent = ref<BPFKernelEvent | null>(null);
+// 按需诊断对话框（issue #11）：目标节点 = 页面顶部节点筛选。
+const diagDialogVisible = ref(false);
 
 const KERNEL_EVENT_SEVERITY_OPTIONS = [
   { value: 'all', label: '全部级别' },
@@ -503,7 +524,7 @@ function openKernelEvent(row: BPFKernelEvent) {
   kernelEventDrawerVisible.value = true;
 }
 
-// 按需诊断（manage-service#9 建设中）暂无可发起入口，先引导到运维任务页手动下发。
+// 备用入口：完整任务列表仍在运维任务页（诊断对话框内跟踪当前任务）。
 function goOperations() {
   const pid = projectId.value;
   router.push(pid ? { path: '/manage/operations', query: { project_id: String(pid) } } : '/manage/operations');

@@ -1,0 +1,159 @@
+// 诊断任务展示与校验辅助（issue #11）。
+//
+// 后端契约来源（与 manage-service internal/app/diagnosis/service.go 同步）：
+//   - 状态集：pending / leased / running / succeeded / failed / canceled / unknown
+//     （与 internal/repo/db/model/diagnosis.go 一致；终态 = 后端 IsTerminal 口径）；
+//   - 创建校验顺序：模板白名单 → 显式审批（approved=true）→ high 风险超管审批，
+//     validateDiagnosisCreate 与后端 validateTarget/Create 的拒绝顺序同构，
+//     前端先挡一道只为更快反馈，最终以后端判定为准；
+//   - 时长：缺省 60s，模板 MaxDurationSec>0 时按模板封顶（后端缺省全局 600s）。
+//
+// 证据下钻（issue #11 判据 1）：内核事件 artifact_ref 是自由字符串
+// （bpfevent 契约允许 "artifact_blk_001" 这类节点侧引用），只有纯数字才对应
+// 物料库 id；解析不出来时诚实降级为「引用文本 + 提示」，绝不伪造下载链接。
+import type { DiagnosisTemplate } from '@/manage/api';
+
+/** 终态状态（后端 IsTerminal：不再流转，可回看证据/制品）。 */
+export const DIAGNOSIS_TERMINAL_STATUSES: readonly string[] = [
+  'succeeded',
+  'failed',
+  'canceled',
+  'unknown',
+];
+
+export function isTerminalDiagnosisStatus(status: string): boolean {
+  return DIAGNOSIS_TERMINAL_STATUSES.includes(status);
+}
+
+/** 状态中文文案（与 Task Domain 统一状态集同义）。 */
+export const DIAGNOSIS_STATUS_LABEL: Record<string, string> = {
+  pending: '待下发',
+  leased: '已领取',
+  running: '采集中',
+  succeeded: '已完成',
+  failed: '失败',
+  canceled: '已取消',
+  unknown: '状态未知',
+};
+
+export function diagnosisStatusLabel(status: string): string {
+  return DIAGNOSIS_STATUS_LABEL[status] || status;
+}
+
+/** 状态 Tag 主题：进行中主色、成功绿、失败红、取消/未知灰黄。 */
+export function diagnosisStatusTheme(status: string): 'default' | 'primary' | 'success' | 'danger' | 'warning' {
+  if (status === 'succeeded') return 'success';
+  if (status === 'failed') return 'danger';
+  if (status === 'unknown') return 'warning';
+  if (status === 'pending' || status === 'leased' || status === 'running') return 'primary';
+  return 'default';
+}
+
+export const DIAGNOSIS_RISK_LABEL: Record<string, string> = {
+  low: '低风险',
+  medium: '中风险',
+  high: '高风险',
+};
+
+export function diagnosisRiskLabel(risk?: string): string {
+  return risk ? DIAGNOSIS_RISK_LABEL[risk] || risk : '-';
+}
+
+/** 从模板白名单解析条目（模板名大小写不敏感；未命中返回 null）。 */
+export function pickDiagnosisTemplate(
+  templates: DiagnosisTemplate[],
+  name: string,
+): DiagnosisTemplate | null {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  return templates.find((item) => String(item.Name).toLowerCase() === key) || null;
+}
+
+/**
+ * 创建前校验（与后端拒绝顺序同构）：白名单 → 显式审批 → high 风险超管。
+ * 返回 null 表示通过；否则返回中文拒绝原因（直接展示给用户）。
+ */
+export function validateDiagnosisCreate(input: {
+  template: string;
+  templates: DiagnosisTemplate[];
+  approved: boolean;
+  isSuperAdmin: boolean;
+}): string | null {
+  const template = pickDiagnosisTemplate(input.templates, input.template);
+  if (!template) return '诊断模板不在白名单内，请重新选择';
+  if (!input.approved) return '需要勾选审批确认（approved=true）后才能发起诊断';
+  if (template.RiskLevel === 'high' && !input.isSuperAdmin) return '高风险诊断模板需要超级管理员审批';
+  return null;
+}
+
+/** 时长归一：请求值非法回落模板缺省/60s，并按模板 MaxDurationSec 封顶。 */
+export function normalizeDiagnosisDuration(
+  template: DiagnosisTemplate | null,
+  requested: number,
+): number {
+  const fallback = template && template.DefaultDurationSec > 0 ? template.DefaultDurationSec : 60;
+  let duration = Number.isFinite(requested) && requested > 0 ? Math.floor(requested) : fallback;
+  const max = template && template.MaxDurationSec > 0 ? template.MaxDurationSec : 600;
+  if (duration > max) duration = max;
+  return duration;
+}
+
+/** 内核事件 artifact_ref 的解析结果。 */
+export type ArtifactRefResolution =
+  | { kind: 'download'; artifactId: number }
+  | { kind: 'ref-only'; ref: string };
+
+/**
+ * artifact_ref → 制品下载解析：纯数字视为物料库 id（可走 /artifacts/:id/download），
+ * 其余是节点侧引用标识（如 artifact_blk_001），没有直接下载通道——如实返回 ref-only。
+ */
+export function resolveKernelArtifactRef(ref?: string): ArtifactRefResolution | null {
+  const raw = String(ref || '').trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) return { kind: 'download', artifactId: Number(raw) };
+  return { kind: 'ref-only', ref: raw };
+}
+
+/** payload_json 结构化行（证据对象下钻视图）。 */
+export interface StructuredPayloadRow {
+  key: string;
+  value: string;
+}
+
+/** 载荷字段展示值：字符串原样，null/缺省显示 -，其余 JSON 序列化。 */
+function payloadDisplayValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return '-';
+  return JSON.stringify(value);
+}
+
+/**
+ * payload_json → 顶层键值对：对象逐字段展示（嵌套值 JSON.stringify），
+ * 非对象或解析失败返回 null（调用方回退原始 JSON 文本，不吞数据）。
+ */
+export function structuredPayloadRows(payload?: string): StructuredPayloadRow[] | null {
+  const raw = String(payload || '').trim();
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  return Object.entries(parsed as Record<string, unknown>).map(([key, value]) => ({
+    key,
+    value: payloadDisplayValue(value),
+  }));
+}
+
+/** 诊断任务 evidence（后端自由 JSON 字符串）→ 可渲染文本；解析失败按原文返回。 */
+export function diagnosisEvidenceText(evidence?: string): string {
+  const raw = String(evidence || '').trim();
+  if (!raw) return '';
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}

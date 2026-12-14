@@ -189,7 +189,7 @@
       </section>
     </div>
 
-    <KernelEventDrawer v-model:visible="eventDrawerVisible" :event="currentEvent" />
+    <KernelEventDrawer v-model:visible="eventDrawerVisible" :event="currentEvent" :project-id="projectId" />
   </div>
 </template>
 
