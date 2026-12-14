@@ -28,6 +28,8 @@ const pages = [
   ['repository-nodes', '/manage/repository-nodes'],
   ['repository-sources', '/manage/repository-sources'],
   ['monitoring', '/manage/monitoring'],
+  ['monitoring-bottleneck', '/manage/monitoring/bottleneck'],
+  ['monitoring-kernel-timeline', '/manage/monitoring/kernel-timeline'],
   ['ai', '/manage/ai'],
   ['projects', '/manage/projects'],
   ['projects-list', '/manage/projects/list'],

@@ -1,6 +1,7 @@
 <template>
-  <!-- 复刻原版面包屑：根节点取 nav.ts 的观测域分组（主机与集群/命令与运维/
-       软件仓库/系统管理），单组页与无分组页只显示自身标题；
+  <!-- 复刻原版面包屑：根节点取 nav.ts 的观测域分组（主机与集群/观测与诊断/
+       命令与运维/系统管理），单组页与无分组页只显示自身标题；
+       分区直达路由（monitoring/bottleneck 等）按「分组 > 页面 > 分区」三级渲染；
        noBreadcrumb 页面（AI）不渲染。 -->
   <t-breadcrumb v-if="crumbs.length" :max-item-width="150" class="console-breadcrumb">
     <t-breadcrumb-item v-for="item in crumbs" :key="item.to" :to="item.to">
@@ -29,8 +30,8 @@ const TITLES: Record<string, string> = {
   'repository-nodes': '仓库节点',
   'repository-sources': '上游源',
   'repository-ops': '仓库运维',
-  monitoring: '整机监控',
-  ai: 'AI 智能助手',
+  monitoring: '系统健康总览',
+  ai: 'AI 系统诊断',
   projects: `${TERMS.PROJECT}信息`,
   organization: '组织架构',
   plugins: '插件管理',

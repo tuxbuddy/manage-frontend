@@ -89,9 +89,24 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Plugins.vue'),
       },
       {
+        // epic #17 §十 四层观测导航层 1：系统健康总览（KPI 概览条 + 指标分组图卡）。
         path: 'monitoring',
         name: 'ManageMonitoring',
-        meta: { title: '整机监控' },
+        meta: { title: '系统健康总览' },
+        component: () => import('@/pages/manage/Monitoring.vue'),
+      },
+      {
+        // 层 2：系统瓶颈分布（同页分区直达，落地后滚动到 group-bottleneck 分区）。
+        path: 'monitoring/bottleneck',
+        name: 'ManageBottleneck',
+        meta: { title: '系统瓶颈分布', section: 'bottleneck' },
+        component: () => import('@/pages/manage/Monitoring.vue'),
+      },
+      {
+        // 层 3：内核异常时间线（同页分区直达，落地后滚动到 group-kernel-events 分区）。
+        path: 'monitoring/kernel-timeline',
+        name: 'ManageKernelTimeline',
+        meta: { title: '内核异常时间线', section: 'kernel-events' },
         component: () => import('@/pages/manage/Monitoring.vue'),
       },
       {
@@ -181,7 +196,7 @@ const defaultRouterList = [
       {
         path: 'ai',
         name: 'ManageAI',
-        meta: { title: 'AI 智能助手', noBreadcrumb: true },
+        meta: { title: 'AI 系统诊断', noBreadcrumb: true },
         component: () => import('@/pages/ai/index.vue'),
       },
       {

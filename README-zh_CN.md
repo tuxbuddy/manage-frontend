@@ -17,7 +17,8 @@
 | `/manage/instances`、`/manage/instances/by-ip/:ip`、`/manage/instances/:id` | 主机列表与详情 |
 | `/manage/clusters` | 环境 |
 | `/manage/plugins` | 插件管理 |
-| `/manage/monitoring` | 整机监控 |
+| `/manage/monitoring` | 系统健康总览（原整机监控） |
+| `/manage/monitoring/bottleneck`、`/manage/monitoring/kernel-timeline` | 系统瓶颈分布 / 内核异常时间线（监控页分区直达） |
 | `/manage/operations` | 运维任务 |
 | `/manage/artifacts` | 物料管理 |
 | `/manage/organization` | 组织架构 |
@@ -28,7 +29,7 @@
 | `/manage/repository-tasks`、`/manage/repository-nodes`、`/manage/repository-sources`、`/manage/repository-ops` | 仓库域子页 |
 | `/manage/commands` | 命令助手 |
 | `/manage/users` | 用户管理（仅超级管理员） |
-| `/manage/ai` | AI 智能助手（ai-service，SSE） |
+| `/manage/ai` | AI 系统诊断（AI 智能助手聊天窗，ai-service，SSE） |
 | `/manage/403` | 无权限页 |
 
 ## `src/pages/` 各域现状

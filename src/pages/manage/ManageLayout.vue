@@ -51,8 +51,9 @@
 
     <div class="console-body">
       <aside v-if="showSidebar" class="console-sidebar">
-        <!-- 侧栏按 nav.ts 的观测域结构渲染（issue #10）：观测域分组居前，
-             管理域收敛进「系统管理」；分组/标题/超管过滤的唯一数据源在 nav.ts。 -->
+        <!-- 侧栏按 nav.ts 的观测域结构渲染（issue #10 + epic TuxBuddy#17 验收①）：
+             观测域分组居前（含 §十 四层观测导航），管理域（含软件仓库）收敛进
+             「系统管理」；分组/标题/超管过滤的唯一数据源在 nav.ts。 -->
         <t-menu
           class="console-menu"
           width="232px"
@@ -131,7 +132,7 @@ const route = useRoute();
 const router = useRouter();
 const user = computed(() => manageSession.user());
 const username = computed(() => user.value?.username || '');
-// 侧栏结构（issue #10）：观测域分组 + 系统管理收敛，超管项按身份过滤。
+// 侧栏结构（issue #10 + epic #17）：观测域分组（四层观测导航）+ 系统管理收敛，超管项按身份过滤。
 const navEntries = computed<NavEntry[]>(() => visibleNavEntries(user.value?.is_super_admin === true));
 const passwordVisible = ref(false);
 const passwordSaving = ref(false);

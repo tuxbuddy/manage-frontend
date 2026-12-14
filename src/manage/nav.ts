@@ -1,15 +1,17 @@
-// 主导航结构（issue #10）：按观测域分组 + 管理域收敛进「系统管理」。
+// 主导航结构（issue #10 + epic TuxBuddy#17 验收①）：按观测域分组 + 管理域收敛进「系统管理」。
 //
 // 单一数据源：ManageLayout.vue 按此渲染侧栏，ConsoleBreadcrumb.vue 由此推导
 // 面包屑根节点（分组标题 > 页面），nav.test.ts 锁住分组规则与路由可达性。
 //
 // 组织原则：
-//   - 观测域分组：工作台 / 主机与集群 / 监控与内核 / 命令与运维 / 软件仓库 / AI，
-//     运维动线（任务、事件、指标、诊断命令）留在导航中心；
-//   - 管理域收敛：部门信息、组织、插件、准入、物料、用户、操作记录统一收进
-//     「系统管理」，不再单占一个顶层分组；
+//   - 观测域分组：工作台 / 主机与集群 / 观测与诊断 / 命令与运维，运维动线
+//     （任务、事件、指标、诊断命令）留在导航中心；「观测与诊断」按 epic #17 §十
+//     四层观测导航形态排列：系统健康总览 → 系统瓶颈分布 → 内核异常时间线 →
+//     AI 系统诊断（后两层是监控页分区直达路由，见 src/router/index.js）；
+//   - 管理域收敛：部门信息、组织、插件、准入、物料、软件仓库 4 页、用户、
+//     操作记录统一收进「系统管理」，不再单占顶层分组、不占导航中心；
 //   - 只重组不删改：全部既有路由与菜单项原样保留（含旧分组占位 value），
-//     superOnly 项沿用超管 v-if 语义。
+//     superOnly 项沿用超管 v-if 语义（软件仓库 4 页原先全员可见，收敛后不变）。
 import { TERMS } from './terms';
 
 /** 叶子菜单（单页入口）。 */
@@ -51,9 +53,16 @@ export const NAV_ENTRIES: NavEntry[] = [
   {
     type: 'group',
     value: '/manage/monitor-group',
-    title: '监控与内核',
+    title: '观测与诊断',
     icon: 'chart',
-    children: [{ type: 'leaf', path: '/manage/monitoring', title: '整机监控' }],
+    // epic #17 §十 四层观测导航：健康总览 → 瓶颈分布 → 内核时间线 → AI 诊断。
+    // 后两层是监控页分区直达路由（src/router/index.js），落地后滚动到对应分区。
+    children: [
+      { type: 'leaf', path: '/manage/monitoring', title: '系统健康总览' },
+      { type: 'leaf', path: '/manage/monitoring/bottleneck', title: '系统瓶颈分布' },
+      { type: 'leaf', path: '/manage/monitoring/kernel-timeline', title: '内核异常时间线' },
+      { type: 'leaf', path: '/manage/ai', title: 'AI 系统诊断' },
+    ],
   },
   {
     type: 'group',
@@ -67,19 +76,6 @@ export const NAV_ENTRIES: NavEntry[] = [
   },
   {
     type: 'group',
-    value: '/manage/repo-group',
-    title: '软件仓库',
-    icon: 'server',
-    children: [
-      { type: 'leaf', path: '/manage/repositories', title: '仓库管理' },
-      { type: 'leaf', path: '/manage/repository-tasks', title: '任务总览' },
-      { type: 'leaf', path: '/manage/repository-nodes', title: '仓库节点' },
-      { type: 'leaf', path: '/manage/repository-sources', title: '上游源' },
-    ],
-  },
-  { type: 'leaf', path: '/manage/ai', title: 'AI 智能助手', icon: 'chat' },
-  {
-    type: 'group',
     value: '/manage/setting-group',
     title: '系统管理',
     icon: 'setting',
@@ -89,6 +85,10 @@ export const NAV_ENTRIES: NavEntry[] = [
       { type: 'leaf', path: '/manage/plugins', title: '插件管理' },
       { type: 'leaf', path: '/manage/agents', title: '节点准入' },
       { type: 'leaf', path: '/manage/artifacts', title: '物料管理' },
+      { type: 'leaf', path: '/manage/repositories', title: '仓库管理' },
+      { type: 'leaf', path: '/manage/repository-tasks', title: '任务总览' },
+      { type: 'leaf', path: '/manage/repository-nodes', title: '仓库节点' },
+      { type: 'leaf', path: '/manage/repository-sources', title: '上游源' },
       { type: 'leaf', path: '/manage/users', title: '用户管理', superOnly: true },
       { type: 'leaf', path: '/manage/audit', title: '操作记录', superOnly: true },
     ],

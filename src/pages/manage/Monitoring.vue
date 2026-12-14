@@ -1,7 +1,10 @@
 <template>
-  <!-- 整机监控：复刻原版 osportrait（吸顶筛选 + KPI 概览条 + 分组图卡 + 右侧锚点导航 +
-       指标选择弹层 + 30s 自动刷新 + 指标元数据维护），issue #5 扩展内核观测区
-       （延迟直方图 + 内核事件时间线 + 按需诊断入口），与全局时间选择器联动。 -->
+  <!-- 系统健康总览（原整机监控，复刻版 osportrait；epic #17 §十 四层观测导航层 1）：
+       吸顶筛选 + KPI 概览条 + 分组图卡 + 右侧锚点导航 + 指标选择弹层 + 30s 自动刷新
+       + 指标元数据维护），issue #5 扩展内核观测区（延迟直方图 + 内核事件时间线 +
+       按需诊断入口），epic #17 增系统瓶颈分布分区；与全局时间选择器联动。
+       同页另有 /manage/monitoring/bottleneck、/manage/monitoring/kernel-timeline
+       两个分区直达路由（meta.section 落地滚动）。 -->
   <div class="page-container portrait-page">
     <!-- 吸顶筛选区 -->
     <div class="portrait-filter">
@@ -137,6 +140,58 @@
           </template>
         </t-loading>
 
+        <!-- 系统瓶颈分布（epic #17 §十 层 2）：按主机窗口最高占用分档 + 偏高主机排行。
+             与 KPI「最热主机」同一次拉取（loadHotHosts），阈值与 KPI 徽标一致；
+             无数据/未选项目时如实显示空态，不把「无采样」渲染成「无瓶颈」。 -->
+        <div class="chart-group" id="group-bottleneck">
+          <div class="chart-group__title">
+            系统瓶颈分布<span>（最近 1 小时 · 全项目主机按最高占用分档）</span>
+          </div>
+          <t-loading :loading="bottleneckLoading" size="small">
+            <div v-if="bottleneckRows.length" class="bottleneck-list">
+              <div v-for="row in bottleneckRows" :key="row.metric" class="bottleneck-item">
+                <div class="bottleneck-item__head">
+                  <span class="bottleneck-item__name">{{ row.label }}</span>
+                  <span class="bottleneck-item__total">{{ row.total }} 台主机</span>
+                </div>
+                <div class="bottleneck-bar">
+                  <div
+                    v-for="segment in bottleneckSegments(row)"
+                    :key="segment.level"
+                    class="bottleneck-bar__seg"
+                    :class="`is-${segment.level}`"
+                    :style="{ width: `${row.total ? (segment.count / row.total) * 100 : 0}%` }"
+                    :title="`${segment.label} ${segment.count} 台`"
+                  >
+                    <span v-if="segment.count">{{ segment.count }}</span>
+                  </div>
+                </div>
+                <div class="bottleneck-item__legend">
+                  <span class="is-ok">正常 {{ row.ok }}</span>
+                  <span class="is-warn">偏高 {{ row.warn }}</span>
+                  <span class="is-danger">高危 {{ row.danger }}</span>
+                </div>
+                <div v-if="row.top.length" class="bottleneck-item__top">
+                  <span
+                    v-for="host in row.top"
+                    :key="host.host"
+                    class="bottleneck-chip"
+                    :class="`is-${metricLevel(row.metric, host.value)}`"
+                    :title="`${host.host} 最高 ${host.value.toFixed(1)}%`"
+                  >
+                    {{ host.host }} {{ host.value.toFixed(1) }}%
+                  </span>
+                </div>
+              </div>
+            </div>
+            <t-empty
+              v-else-if="!bottleneckLoading"
+              title="最近 1 小时无 cpu/mem/disk 采样数据"
+              description="无采样不代表无瓶颈——需节点开启 control_plane.enable_metrics 并有主机上报。"
+            />
+          </t-loading>
+        </div>
+
         <!-- 内核观测（issue #5）：延迟直方图 + 内核事件时间线 + 按需诊断入口。
              时间窗与节点复用页面全局筛选（range / agent），与整机指标联动；
              证据质量对齐 Evidence Contract——无数据 / 不支持 / 过期补发必须
@@ -212,7 +267,7 @@
               :options="KERNEL_EVENT_QUALITY_OPTIONS"
               @change="loadKernel()"
             />
-            <span class="kernel-events-toolbar__hint">时间窗跟随页面全局时间范围（{{ rangeLabel }}），随整机监控 30s 自动刷新</span>
+            <span class="kernel-events-toolbar__hint">时间窗跟随页面全局时间范围（{{ rangeLabel }}），随查询 30s 自动刷新</span>
           </div>
           <t-alert
             v-if="kernelEventsError"
@@ -352,8 +407,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { publishPageSelection } from '@/manage/pageContext';
@@ -412,6 +467,7 @@ import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
 const router = useRouter();
+const route = useRoute();
 const { projectId, bindScope } = useProjectScope();
 
 const agents = ref<Agent[]>([]);
@@ -450,6 +506,35 @@ const metricKeyword = ref('');
 const activeGroup = ref('');
 // 各指标占用最高的主机（最近 1 小时）：项目平均值会掩盖单台高负载。
 const hotHosts = ref<Record<string, { host: string; value: number }>>({});
+
+// ==================== 系统瓶颈分布（epic #17 §十 层 2） ====================
+// 按主机窗口最高占用分档（阈值与 KPI 徽标 / metricLevel 一致：≥90 高、≥70 偏高），
+// 数据与「最热主机」同源（loadHotHosts 同一次拉取），无新增后端接口。
+interface BottleneckRow {
+  metric: string;
+  label: string;
+  ok: number;
+  warn: number;
+  danger: number;
+  total: number;
+  /** 偏高及以上的主机（按占用倒序，最多展示 3 台）。 */
+  top: Array<{ host: string; value: number }>;
+}
+
+const bottleneckRows = ref<BottleneckRow[]>([]);
+/** 至少一个资源偏高及以上的主机数（右侧锚点计数）。 */
+const bottleneckFlagged = ref(0);
+// 首次进入先置 true：数据未回时不闪「无数据」空态；无项目作用域时查询不发起，保持不谎报。
+const bottleneckLoading = ref(true);
+
+function bottleneckSegments(row: BottleneckRow) {
+  return [
+    { level: 'ok', label: '正常', count: row.ok },
+    { level: 'warn', label: '偏高', count: row.warn },
+    { level: 'danger', label: '高危', count: row.danger },
+  ].filter((segment) => segment.count > 0);
+}
+
 
 // ==================== 内核可观测（issue #5） ====================
 
@@ -723,9 +808,10 @@ const groupedSeries = computed(() => {
   }));
 });
 
-// 右侧锚点导航：指标分组 + 内核观测分组（issue #5）。
+// 右侧锚点导航：指标分组 + 瓶颈分布 + 内核观测分组（issue #5 / epic #17）。
 const anchorItems = computed(() => [
   ...groupedSeries.value.map((group) => ({ name: group.name, id: group.id, count: group.items.length })),
+  { name: '系统瓶颈分布', id: 'bottleneck', count: bottleneckFlagged.value },
   { name: '延迟直方图', id: 'kernel-hist', count: kernelDistributions.value.length },
   { name: '内核事件时间线', id: 'kernel-events', count: kernelEvents.value.length },
 ]);
@@ -941,9 +1027,16 @@ async function loadAgents() {
 
 // 全局查询入口：整机指标与内核观测共用（时间范围 / 节点筛选 / 查询按钮 /
 // 自动刷新都走这里），保证「时间范围切换与全局时间选择器联动」。
+// 瓶颈分布/最热主机与所选指标无关（固定 HOT_METRICS），随查询一并刷新，
+// 避免清空指标选择后分布区停在旧数据。
 async function query() {
-  if (!projectId.value) return;
-  await Promise.all([loadMetrics(), loadKernel()]);
+  if (!projectId.value) {
+    // 无项目作用域时不发起查询：如实结束加载态，分布区显示空态而非永久占位。
+    bottleneckLoading.value = false;
+    return;
+  }
+  const to = Math.floor(Date.now() / 1000);
+  await Promise.all([loadMetrics(), loadKernel(), loadHotHosts(to)]);
 }
 
 async function loadMetrics() {
@@ -996,7 +1089,7 @@ async function loadMetrics() {
     samplesByMetric.value = next;
     rawCounts.value = counts;
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
-    await Promise.all([refreshLatest(agentId.value, to), loadHotHosts(to)]);
+    await refreshLatest(agentId.value, to);
   } catch (error: any) {
     notifyError(error, '加载指标失败');
   } finally {
@@ -1111,6 +1204,8 @@ async function fetchCounterRates(agentID: number, counterMetrics: string[], to: 
 
 // 最热主机：一次拉取全项目最近一小时的原始点（带 agent_id），
 // 按主机聚合出占用最高的那台，避免为每台主机各发一次请求。
+// 同一份数据顺带产出「系统瓶颈分布」（epic #17 §十 层 2）：
+// 每资源按主机窗口最高值分档计数 + 偏高主机排行；口径与 KPI「最热主机」一致。
 const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
 
 async function loadHotHosts(to: number): Promise<void> {
@@ -1122,6 +1217,8 @@ async function loadHotHosts(to: number): Promise<void> {
       ),
     );
     const out: Record<string, { host: string; value: number }> = {};
+    const rows: BottleneckRow[] = [];
+    const flagged = new Set<string>();
     results.forEach((list, index) => {
       const metric = HOT_METRICS[index];
       const byAgent = new Map<number, number[]>();
@@ -1130,19 +1227,36 @@ async function loadHotHosts(to: number): Promise<void> {
         values.push(row.value);
         byAgent.set(row.agent_id, values);
       });
-      let best: { host: string; value: number } | null = null;
-      byAgent.forEach((values, agentID) => {
-        const value = values.length ? Math.max(...values) : 0;
-        if (!best || value > best.value) {
-          const agent = agents.value.find((item) => item.id === agentID);
-          best = { host: agent ? agent.hostname || agent.ip : `#${agentID}`, value };
-        }
+      const perHost = Array.from(byAgent.entries()).map(([agentID, values]) => {
+        const agent = agents.value.find((item) => item.id === agentID);
+        return {
+          host: agent ? agent.hostname || agent.ip : `#${agentID}`,
+          value: values.length ? Math.max(...values) : 0,
+        };
       });
+      perHost.sort((a, b) => b.value - a.value);
+      const [best] = perHost;
       if (best) out[metric] = best;
+
+      // 分档计数（阈值与 metricLevel 同源：usage 类 ≥90 高、≥70 偏高）。
+      const row: BottleneckRow = { metric, label: metricLabel(metric), ok: 0, warn: 0, danger: 0, total: perHost.length, top: [] };
+      perHost.forEach((host) => {
+        const level = metricLevel(metric, host.value);
+        row[level] += 1;
+        if (level !== 'ok') flagged.add(host.host);
+        if (level !== 'ok' && row.top.length < 3) row.top.push(host);
+      });
+      rows.push(row);
     });
     hotHosts.value = out;
+    bottleneckRows.value = rows;
+    bottleneckFlagged.value = flagged.size;
   } catch {
     hotHosts.value = {};
+    bottleneckRows.value = [];
+    bottleneckFlagged.value = 0;
+  } finally {
+    bottleneckLoading.value = false;
   }
 }
 
@@ -1230,6 +1344,15 @@ onMounted(async () => {
     await loadAgents();
   } catch (error: any) {
     notifyError(error, '初始化失败');
+  }
+  // 查询未发起（无项目作用域/初始化失败）时结束分布区加载态，不永久转圈。
+  bottleneckLoading.value = false;
+  // epic #17 §十 四层观测导航：分区直达路由（meta.section）落地后滚到对应分区。
+  // 等首屏数据渲染完（loadAgents 内已 await query）再定位，避免锚点高度未就绪。
+  const section = typeof route.meta.section === 'string' ? route.meta.section : '';
+  if (section) {
+    await nextTick();
+    document.getElementById(`group-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 });
 </script>
@@ -1421,6 +1544,86 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+// 系统瓶颈分布（epic #17 §十 层 2）：分档条 + 偏高主机排行。
+.bottleneck-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bottleneck-item {
+  padding: 12px 14px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--td-radius-medium);
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  &__name {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  &__total {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+  }
+
+  &__legend {
+    display: flex;
+    gap: 12px;
+    margin-top: 6px;
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+
+    .is-ok { color: var(--td-success-color); }
+    .is-warn { color: var(--td-warning-color); }
+    .is-danger { color: var(--td-error-color); }
+  }
+
+  &__top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+}
+
+.bottleneck-bar {
+  display: flex;
+  height: 16px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--td-bg-color-component);
+
+  &__seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    color: #fff;
+    font-size: 11px;
+
+    &.is-ok { background: var(--td-success-color); }
+    &.is-warn { background: var(--td-warning-color); }
+    &.is-danger { background: var(--td-error-color); }
+  }
+}
+
+.bottleneck-chip {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+
+  &.is-ok { color: var(--td-success-color); background: var(--td-success-color-light); }
+  &.is-warn { color: var(--td-warning-color); background: var(--td-warning-color-light); }
+  &.is-danger { color: var(--td-error-color); background: var(--td-error-color-light); }
 }
 
 // 内核观测（issue #5）：直方图标签过滤、事件工具栏、时间线与按需诊断占位。
