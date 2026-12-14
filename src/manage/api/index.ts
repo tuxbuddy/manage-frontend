@@ -120,12 +120,15 @@ export type {
 } from './bpf';
 
 // 诊断任务（issue #11；manage-service#9 诊断任务面 + ai-service 案例导出）
+// manage-service#48：高危审批一次性凭证（grantApproval → approval_token）。
 export { diagnosisApi } from './diagnosis';
 export type {
   DiagnosisTemplate,
   DiagnosisTask,
   DiagnosisArtifact,
   DiagnosisCreateInput,
+  DiagnosisApprovalGrantInput,
+  DiagnosisApprovalGrant,
 } from './diagnosis';
 
 // 审计 / 权限

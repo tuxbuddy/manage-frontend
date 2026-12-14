@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagnosisTemplate } from '@/manage/api';
 import {
+  diagnosisApprovalRejectReason,
+  diagnosisApprovalRejectText,
   diagnosisEvidenceText,
   diagnosisStatusLabel,
   diagnosisStatusTheme,
@@ -183,5 +185,47 @@ describe('诊断任务 evidence 渲染', () => {
     expect(diagnosisEvidenceText('raw-text')).toBe('raw-text');
     expect(diagnosisEvidenceText('')).toBe('');
     expect(diagnosisEvidenceText(undefined)).toBe('');
+  });
+});
+
+describe('高危审批拒绝 reason 解析（manage-service#48）', () => {
+  it('提取后端稳定 reason 码（approval rejected: <reason>: …）', () => {
+    expect(
+      diagnosisApprovalRejectReason(
+        'approval rejected: params_mismatch: execution params differ from the approved params hash',
+      ),
+    ).toBe('params_mismatch');
+    expect(diagnosisApprovalRejectReason('approval rejected: consumed: approval credential already used')).toBe(
+      'consumed',
+    );
+    expect(diagnosisApprovalRejectReason('approval rejected: expired')).toBe('expired');
+    expect(
+      diagnosisApprovalRejectReason(
+        'approval rejected: missing: high-risk diagnosis requires a one-time approval credential',
+      ),
+    ).toBe('missing');
+  });
+
+  it('非审批拒绝/空消息返回 null（不当成凭证错误展示）', () => {
+    expect(diagnosisApprovalRejectReason('agent 42 does not belong to this project')).toBeNull();
+    expect(diagnosisApprovalRejectReason('')).toBeNull();
+    expect(diagnosisApprovalRejectReason(undefined)).toBeNull();
+  });
+
+  it('展示文案 = 中文说明 + reason 码 + 后端原文（不吞 detail）', () => {
+    const text = diagnosisApprovalRejectText(
+      'approval rejected: consumed: approval credential already used',
+    );
+    expect(text).toContain('审批凭证已被使用');
+    expect(text).toContain('consumed');
+    expect(text).toContain('approval rejected: consumed: approval credential already used');
+  });
+
+  it('未知 reason 与普通错误按原文展示（不编造文案）', () => {
+    expect(diagnosisApprovalRejectText('approval rejected: brand_new_reason: x')).toContain(
+      'approval rejected: brand_new_reason',
+    );
+    expect(diagnosisApprovalRejectText('HTTP 500')).toBe('HTTP 500');
+    expect(diagnosisApprovalRejectText('')).toBe('');
   });
 });

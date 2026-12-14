@@ -1,7 +1,9 @@
-// 按需诊断对话框测试（issue #11 判据 2/3）：
+// 按需诊断对话框测试（issue #11 判据 2/3；manage-service#48 高危凭证流）：
 //   1. 模板选择器只渲染 GET /api/v1/diagnosis-templates 返回的白名单；
 //   2. 创建流与后端契约一致（approved 显式审批、高危超管、时长归一）；
-//   3. 创建后轮询任务状态 → 回看 evidence/制品 → 导出故障案例（ai-service）。
+//   3. 高危模板走 grant → approval_token 两步流，中低风险保持 approved=true；
+//      审批拒绝 reason（params_mismatch/consumed/expired/…）原文进对话框；
+//   4. 创建后轮询任务状态 → 回看 evidence/制品 → 导出故障案例（ai-service）。
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -10,6 +12,7 @@ import DiagnosisDialog from './DiagnosisDialog.vue';
 const apiMocks = vi.hoisted(() => ({
   diagnosisApi: {
     templates: vi.fn(),
+    grantApproval: vi.fn(),
     create: vi.fn(),
     get: vi.fn(),
     cancel: vi.fn(),
@@ -17,12 +20,14 @@ const apiMocks = vi.hoisted(() => ({
     exportCase: vi.fn(),
   },
   downloadFile: vi.fn(),
+  // 会话角色（对话框 setup 时读一次，测试在 mount 前设置）。
+  isSuperAdmin: false,
 }));
 
 vi.mock('@/manage/api', () => ({
   diagnosisApi: apiMocks.diagnosisApi,
   downloadFile: apiMocks.downloadFile,
-  manageSession: { user: () => ({ is_super_admin: false }) },
+  manageSession: { user: () => ({ is_super_admin: apiMocks.isSuperAdmin }) },
 }));
 
 vi.mock('@/manage/notify', () => ({ notifyError: vi.fn() }));
@@ -126,7 +131,20 @@ function findButton(wrapper: ReturnType<typeof mountDialog>, text: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  apiMocks.isSuperAdmin = false;
   apiMocks.diagnosisApi.templates.mockResolvedValue({ list: TEMPLATES });
+  apiMocks.diagnosisApi.grantApproval.mockResolvedValue({
+    approval: {
+      token: 'cred-test-token',
+      action: 'diagnosis.create',
+      params_hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      expires_at: '2026-12-14T00:10:00Z',
+      agent_id: 42,
+      template: 'net_path',
+      duration_sec: 60,
+      risk_level: 'high',
+    },
+  });
   apiMocks.diagnosisApi.create.mockResolvedValue({ task: taskFixture() });
   apiMocks.diagnosisApi.get.mockResolvedValue({ task: taskFixture() });
 });
@@ -181,6 +199,150 @@ describe('创建校验（与后端拒绝顺序同构）', () => {
     await findButton(wrapper, '发起诊断')!.trigger('click');
     expect(MessagePlugin.warning).toHaveBeenCalledWith(expect.stringContaining('超级管理员'));
     expect(apiMocks.diagnosisApi.create).not.toHaveBeenCalled();
+  });
+});
+
+// 填表：选模板 → 设时长 → 勾审批确认（高危/中低风险共用）。
+async function fillForm(
+  wrapper: ReturnType<typeof mountDialog>,
+  opts: { template?: string; duration?: number } = {},
+) {
+  if (opts.template) {
+    await wrapper.find('[data-test="tpl-select"]').setValue(opts.template);
+  }
+  if (opts.duration !== undefined) {
+    const duration = wrapper.find('[data-test="duration"]');
+    (duration.element as HTMLInputElement).value = String(opts.duration);
+    await duration.trigger('input');
+  }
+  const approve = wrapper.find('[data-test="approve"]');
+  (approve.element as HTMLInputElement).checked = true;
+  await approve.trigger('change');
+}
+
+describe('高危审批凭证流（manage-service#48：grant → approval_token）', () => {
+  it('高危模板：先 grant（目标参数同构）再创建携带 approval_token，不发 approved 布尔位', async () => {
+    apiMocks.isSuperAdmin = true;
+    const wrapper = mountDialog();
+    await flushPromises();
+    await fillForm(wrapper, { template: 'net_path', duration: 30 });
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+
+    // grant 入参与创建目标字段同构（#48：同参数才过消费处哈希校验）。
+    expect(apiMocks.diagnosisApi.grantApproval).toHaveBeenCalledOnce();
+    expect(apiMocks.diagnosisApi.grantApproval).toHaveBeenCalledWith(7, {
+      agent_id: 42,
+      template: 'net_path',
+      duration_sec: 30,
+    });
+    expect(apiMocks.diagnosisApi.create).toHaveBeenCalledOnce();
+    expect(apiMocks.diagnosisApi.create).toHaveBeenCalledWith(7, {
+      agent_id: 42,
+      template: 'net_path',
+      duration_sec: 30,
+      approval_token: 'cred-test-token',
+    });
+    // 调用顺序：grant 必须先于 create（凭证先签发后消费）。
+    const grantOrder = apiMocks.diagnosisApi.grantApproval.mock.invocationCallOrder[0];
+    const createOrder = apiMocks.diagnosisApi.create.mock.invocationCallOrder[0];
+    expect(grantOrder).toBeLessThan(createOrder);
+    // 创建响应即展示任务面板
+    expect(wrapper.text()).toContain('待下发');
+    expect(wrapper.find('.stub-alert').exists()).toBe(false);
+  });
+
+  it('中低风险模板：不走 grant，单次创建携带 approved=true（旧行为不变）', async () => {
+    const wrapper = mountDialog();
+    await flushPromises();
+    await fillForm(wrapper, { template: 'cpu_profile', duration: 30 });
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+
+    expect(apiMocks.diagnosisApi.grantApproval).not.toHaveBeenCalled();
+    expect(apiMocks.diagnosisApi.create).toHaveBeenCalledOnce();
+    expect(apiMocks.diagnosisApi.create).toHaveBeenCalledWith(7, {
+      agent_id: 42,
+      template: 'cpu_profile',
+      duration_sec: 30,
+      approved: true,
+    });
+    expect(wrapper.text()).toContain('待下发');
+  });
+
+  it('grant 被拒（params_mismatch）：拒绝 reason 原文进对话框，不发创建', async () => {
+    apiMocks.isSuperAdmin = true;
+    apiMocks.diagnosisApi.grantApproval.mockRejectedValue(
+      new Error(
+        'approval rejected: params_mismatch: execution params differ from the approved params hash',
+      ),
+    );
+    const wrapper = mountDialog();
+    await flushPromises();
+    await fillForm(wrapper, { template: 'net_path', duration: 30 });
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+
+    expect(apiMocks.diagnosisApi.create).not.toHaveBeenCalled();
+    const alert = wrapper.find('.stub-alert');
+    expect(alert.exists()).toBe(true);
+    // reason 码 + 中文说明 + 后端原文，三者都在（不吞回执）。
+    expect(alert.text()).toContain('params_mismatch');
+    expect(alert.text()).toContain('审批凭证绑定的执行参数与本次创建不一致');
+    expect(alert.text()).toContain('approval rejected: params_mismatch');
+    // 重新发起时按钮恢复（不卡死 loading）。
+    expect(findButton(wrapper, '发起诊断')!.attributes('disabled')).toBeUndefined();
+  });
+
+  it('创建侧消费被拒（consumed 重放）：reason 原文进对话框', async () => {
+    apiMocks.isSuperAdmin = true;
+    apiMocks.diagnosisApi.create.mockRejectedValue(
+      new Error('approval rejected: consumed: approval credential already used'),
+    );
+    const wrapper = mountDialog();
+    await flushPromises();
+    await fillForm(wrapper, { template: 'net_path', duration: 30 });
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+
+    // grant 已发出且成功，create 携带其 token 后被消费处拒绝。
+    expect(apiMocks.diagnosisApi.grantApproval).toHaveBeenCalledOnce();
+    const alert = wrapper.find('.stub-alert');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain('consumed');
+    expect(alert.text()).toContain('审批凭证已被使用');
+    expect(alert.text()).toContain('approval rejected: consumed');
+  });
+
+  it('非审批拒绝的普通错误也原文展示（不吞消息）', async () => {
+    apiMocks.isSuperAdmin = true;
+    apiMocks.diagnosisApi.grantApproval.mockRejectedValue(new Error('HTTP 500'));
+    const wrapper = mountDialog();
+    await flushPromises();
+    await fillForm(wrapper, { template: 'net_path', duration: 30 });
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+
+    const alert = wrapper.find('.stub-alert');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain('HTTP 500');
+  });
+
+  it('换模板清掉上一次拒绝回执（reason 绑定上一组参数）', async () => {
+    apiMocks.isSuperAdmin = true;
+    apiMocks.diagnosisApi.grantApproval.mockRejectedValue(
+      new Error('approval rejected: expired: approval credential expired'),
+    );
+    const wrapper = mountDialog();
+    await flushPromises();
+    await fillForm(wrapper, { template: 'net_path', duration: 30 });
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.stub-alert').exists()).toBe(true);
+
+    await wrapper.find('[data-test="tpl-select"]').setValue('cpu_profile');
+    await flushPromises();
+    expect(wrapper.find('.stub-alert').exists()).toBe(false);
   });
 });
 

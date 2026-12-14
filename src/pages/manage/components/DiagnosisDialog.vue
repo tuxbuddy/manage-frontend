@@ -1,6 +1,8 @@
 <template>
-  <!-- 按需诊断对话框（issue #11，manage-service#9 已交付）：
-       模板白名单选择 + 显式审批创建 → 轮询进度 → 回看证据/制品 → 导出故障案例。
+  <!-- 按需诊断对话框（issue #11，manage-service#9 已交付；#48 高危凭证流）：
+       模板白名单选择 + 审批创建 → 轮询进度 → 回看证据/制品 → 导出故障案例。
+       medium/low：approved=true 布尔位；high：grant 签发一次性凭证 → 创建携带
+       approval_token（拒绝 reason 原文进对话框，不吞回执）。
        模板只来自 GET /api/v1/diagnosis-templates（白名单），加载失败如实报错、不虚构模板。 -->
   <t-dialog
     :visible="visible"
@@ -43,10 +45,16 @@
         </t-form-item>
         <t-form-item>
           <t-checkbox v-model="approved" :disabled="loadError">
-            我确认发起该诊断（审批标记 approved=true）
+            {{ approveCheckboxLabel }}
           </t-checkbox>
         </t-form-item>
       </t-form>
+      <t-alert
+        v-if="submitError"
+        theme="error"
+        class="diag-dialog__alert"
+        :message="submitError"
+      />
       <div class="diag-dialog__actions">
         <t-space size="10px">
           <t-button variant="outline" @click="close">取消</t-button>
@@ -138,6 +146,7 @@ import {
 } from '@/manage/api';
 import { formatBytes } from '@/manage/format';
 import {
+  diagnosisApprovalRejectText,
   diagnosisEvidenceText,
   diagnosisRiskLabel,
   diagnosisStatusLabel,
@@ -165,6 +174,8 @@ const templateName = ref('');
 const durationSec = ref(60);
 const approved = ref(false);
 const creating = ref(false);
+// 提交失败（含审批凭证拒绝 reason）原文展示区：不吞后端回执。
+const submitError = ref('');
 
 // ==================== 任务进度 ====================
 
@@ -185,6 +196,16 @@ const templateOptions = computed(() =>
 );
 
 const selectedTemplate = computed(() => pickDiagnosisTemplate(templates.value, templateName.value));
+
+// 高危模板（RiskLevel=high）：审批载体是一次性凭证（manage-service#48），
+// 勾选框只作意图确认，真正授权来自 grant → approval_token 两步流。
+const isHighRisk = computed(() => selectedTemplate.value?.RiskLevel === 'high');
+
+const approveCheckboxLabel = computed(() =>
+  isHighRisk.value
+    ? '我确认发起该高危诊断（将先签发一次性审批凭证，10 分钟内有效）'
+    : '我确认发起该诊断（审批标记 approved=true）',
+);
 
 const templateHelp = computed(
   () =>
@@ -220,6 +241,7 @@ function resetForm() {
   durationSec.value = 60;
   approved.value = false;
   creating.value = false;
+  submitError.value = '';
   task.value = null;
   canceling.value = false;
   exporting.value = false;
@@ -300,18 +322,44 @@ async function submit() {
     return;
   }
   creating.value = true;
+  submitError.value = '';
   try {
     const duration = normalizeDiagnosisDuration(selectedTemplate.value, durationSec.value);
-    const data = await diagnosisApi.create(props.projectId, {
+    const target = {
       agent_id: props.agentId,
       template: templateName.value,
       duration_sec: duration,
-      approved: true,
-    });
-    task.value = data.task;
-    startPolling(data.task.id);
+    };
+    if (isHighRisk.value) {
+      // 高危两步流（manage-service#48）：先签发绑定执行参数哈希的一次性
+      // 凭证，再以同一组参数携带 approval_token 创建——换参数/重放/过期
+      // 会在消费处被拒，拒绝 reason 如实进对话框（见 submitError）。
+      const grant = await diagnosisApi.grantApproval(props.projectId, target);
+      const token = grant.approval?.token;
+      if (!token) {
+        throw new Error('审批凭证签发响应缺少 token 字段');
+      }
+      const data = await diagnosisApi.create(props.projectId, {
+        ...target,
+        approval_token: token,
+      });
+      task.value = data.task;
+      startPolling(data.task.id);
+    } else {
+      // medium/low：布尔位路径与旧行为一致。
+      const data = await diagnosisApi.create(props.projectId, {
+        ...target,
+        approved: true,
+      });
+      task.value = data.task;
+      startPolling(data.task.id);
+    }
   } catch (error) {
-    notifyError(error, '发起诊断失败');
+    // 审批拒绝（params_mismatch/consumed/expired/…）与普通错误都原文进
+    // 对话框——不吞后端回执，用户能看懂「为什么被拒」。
+    submitError.value = diagnosisApprovalRejectText(
+      error instanceof Error ? error.message : '',
+    ) || '发起诊断失败';
   } finally {
     creating.value = false;
   }
@@ -388,6 +436,11 @@ watch(
   // 挂载时已打开也要拉模板（页面直接以 visible=true 渲染的场景）。
   { immediate: true },
 );
+
+// 换模板/时长即清掉上一次的拒绝回执（reason 绑定的是上一组参数）。
+watch([templateName, durationSec], () => {
+  submitError.value = '';
+});
 
 onBeforeUnmount(() => stopPolling());
 

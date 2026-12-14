@@ -1,10 +1,12 @@
-// diagnosis.ts 端点契约测试（issue #11）。
+// diagnosis.ts 端点契约测试（issue #11；manage-service#48 高危凭证流）。
 //
 // 路径与字段都以两侧后端源码为准：
-//   - manage-service internal/transport/http/parity/diagnosis.go（控制台面 5 条路由）
+//   - manage-service internal/transport/http/parity/diagnosis.go（控制台面 6 条路由）
 //   - manage-service internal/app/diagnosis/service.go（View / ArtifactRef / 模板字段）
+//   - manage-service internal/app/approval/approval.go（凭证绑定与拒绝 reason）
 //   - ai-service internal/transport/http/handler/incident.go（export-case 经 /ai/ 反代）
 // 这里锁住：请求路径逐字一致、创建体字段与审批标记原样透传、
+// 高危审批 grant → approval_token 两步流的字段形状、
 // 案例导出走 /ai 前缀 + ai-service 信封解析。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { diagnosisApi } from './diagnosis';
@@ -52,6 +54,53 @@ describe('diagnosisApi 控制台面端点契约', () => {
       duration_sec: 60,
       approved: true,
     });
+  });
+
+  it('grantApproval：POST .../diagnosis-tasks/approvals，入参与创建目标字段同构（#48）', async () => {
+    postMock.mockResolvedValue({
+      approval: {
+        token: 'cred-abc',
+        action: 'diagnosis.create',
+        params_hash: 'e3b0c442…',
+        expires_at: '2026-12-14T00:10:00Z',
+        agent_id: 42,
+        template: 'net_path',
+        duration_sec: 30,
+        risk_level: 'high',
+      },
+    });
+    const grant = await diagnosisApi.grantApproval(7, {
+      agent_id: 42,
+      template: 'net_path',
+      duration_sec: 30,
+    });
+    expect(postMock).toHaveBeenCalledOnce();
+    const [url, body] = postMock.mock.calls[0];
+    expect(url).toBe('/api/v1/projects/7/diagnosis-tasks/approvals');
+    // 与 parity grantDiagnosisApprovalReq 逐字段对齐（agent/template/duration/params）。
+    expect(body).toEqual({ agent_id: 42, template: 'net_path', duration_sec: 30 });
+    expect(grant.approval.token).toBe('cred-abc');
+    expect(grant.approval.risk_level).toBe('high');
+  });
+
+  it('create（高危）：approval_token 原样透传、不带 approved 布尔位（#48）', async () => {
+    postMock.mockResolvedValue({ task: { id: 1 } });
+    await diagnosisApi.create(7, {
+      agent_id: 42,
+      template: 'net_path',
+      duration_sec: 30,
+      approval_token: 'cred-abc',
+    });
+    expect(postMock).toHaveBeenCalledOnce();
+    const [url, body] = postMock.mock.calls[0];
+    expect(url).toBe('/api/v1/projects/7/diagnosis-tasks');
+    expect(body).toEqual({
+      agent_id: 42,
+      template: 'net_path',
+      duration_sec: 30,
+      approval_token: 'cred-abc',
+    });
+    expect((body as Record<string, unknown>).approved).toBeUndefined();
   });
 
   it('get / cancel：任务详情与取消路径', async () => {

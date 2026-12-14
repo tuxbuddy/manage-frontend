@@ -2,7 +2,9 @@
 //
 // 路径与 manage-service internal/transport/http/parity/diagnosis.go 的注册一一对应：
 //   GET  /api/v1/diagnosis-templates                    模板白名单（控制台下拉）
-//   POST /api/v1/projects/:project_id/diagnosis-tasks   创建（approved 必须显式 true）
+//   POST /api/v1/projects/:project_id/diagnosis-tasks/approvals  签发一次性审批凭证（#48）
+//   POST /api/v1/projects/:project_id/diagnosis-tasks   创建（medium/low: approved=true；
+//                                                       high: approval_token 取代布尔位）
 //   GET  /api/v1/projects/:project_id/diagnosis-tasks   列表（分页/状态/模板/节点过滤）
 //   GET  /api/v1/diagnosis-tasks/:task_id               详情（内联 evidence + 制品引用）
 //   POST /api/v1/diagnosis-tasks/:task_id/cancel        取消（触发探针卸载闭环）
@@ -10,8 +12,12 @@
 // 契约要点（与 internal/app/diagnosis/service.go 逐字核对）：
 //   - 模板条目字段名是 Go 结构体字段（Name/RiskLevel/…，无 json tag），
 //     与 ai-service internal/diag/probes/probes.go 的镜像结构一致；
-//   - 创建必须 approved=true；high 风险模板仅超管可批；时长缺省 60s、
-//     超模板 MaxDurationSec（缺省全局 600s）被后端拒绝；
+//   - 高危（RiskLevel=high）模板的审批载体是一次性凭证（manage-service#48）：
+//     先 POST approvals（body 与创建的目标/参数字段同构）拿 data.approval.token，
+//     再创建时回传 approval_token——凭证绑定 params 哈希，换参数/重放/过期在
+//     消费处被拒，拒绝以 "approval rejected: <reason>: …" 原文回执；
+//   - medium/low 模板保持 approved=true 布尔位路径；high 风险模板仅超管可批；
+//     时长缺省 60s、超模板 MaxDurationSec（缺省全局 600s）被后端拒绝；
 //   - evidence 是 json.RawMessage 落库的自由 JSON（字符串），artifact 携带
 //     download_path（走既有 /api/v1/artifacts/:id/download 权限通道）。
 //
@@ -82,8 +88,37 @@ export interface DiagnosisCreateInput {
   duration_sec: number;
   /** 目标过滤与采样参数（pid/cgroup/container/iface/频率），仅 JSON 对象。 */
   params?: Record<string, unknown>;
-  /** 显式审批：缺失/为 false 时后端拒绝创建并记审计。 */
-  approved: boolean;
+  /**
+   * 显式审批布尔位（medium/low 路径）：缺失/为 false 时后端拒绝创建并记审计。
+   * high 风险模板不看布尔位——改由 approval_token 承载审批（#48）。
+   */
+  approved?: boolean;
+  /**
+   * 一次性审批凭证（POST .../diagnosis-tasks/approvals 签发，#48）：
+   * 高危模板创建必带；绑定 (目标, params 哈希, 过期)，至多消费一次，
+   * 携带时取代 approved 布尔位。
+   */
+  approval_token?: string;
+}
+
+/** 签发入参（与创建的目标/参数字段同构——grant 与 create 校验同一套白名单）。 */
+export interface DiagnosisApprovalGrantInput {
+  agent_id: number;
+  template: string;
+  duration_sec: number;
+  params?: Record<string, unknown>;
+}
+
+/** 签发结果（data.approval；token 原文只在签发响应出现一次，库内仅存哈希）。 */
+export interface DiagnosisApprovalGrant {
+  token: string;
+  action: string;
+  params_hash: string;
+  expires_at: string;
+  agent_id?: number;
+  template?: string;
+  duration_sec?: number;
+  risk_level?: string;
 }
 
 /** ai-service 信封（{code,msg,data}），成功 code === 0。 */
@@ -112,7 +147,21 @@ export const diagnosisApi = {
   /** 模板白名单（下拉选项唯一来源，前端不自造模板名）。 */
   templates: () => get<{ list: DiagnosisTemplate[] }>('/api/v1/diagnosis-templates'),
 
-  /** 创建诊断任务：approved 必须显式 true，否则后端 400。 */
+  /**
+   * 签发一次性审批凭证（POST .../diagnosis-tasks/approvals，manage-service#48）：
+   * 高危模板创建的两步流第一步——入参与创建的目标/参数字段同构（同参数才
+   * 能通过消费处的 params 哈希校验），成功返回 data.approval.token。
+   */
+  grantApproval: (projectId: number, data: DiagnosisApprovalGrantInput) =>
+    post<{ approval: DiagnosisApprovalGrant }>(
+      `/api/v1/projects/${projectId}/diagnosis-tasks/approvals`,
+      data,
+    ),
+
+  /**
+   * 创建诊断任务：medium/low 必须 approved=true（否则后端 400）；
+   * high 必须携带 approval_token（否则 403 "approval rejected: missing: …"）。
+   */
   create: (projectId: number, data: DiagnosisCreateInput) =>
     post<{ task: DiagnosisTask }>(`/api/v1/projects/${projectId}/diagnosis-tasks`, data),
 

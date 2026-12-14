@@ -86,6 +86,45 @@ export function validateDiagnosisCreate(input: {
   return null;
 }
 
+// ==================== 高危审批凭证（manage-service#48） ====================
+
+/**
+ * 后端稳定拒绝 reason 码 → 中文说明（与 approval.go 的 Reason* 常量一致）。
+ * 未知 reason 原样透出英文，不编造文案。
+ */
+export const DIAGNOSIS_APPROVAL_REJECT_LABEL: Record<string, string> = {
+  missing: '高危诊断必须携带一次性审批凭证（布尔位对高危无效）',
+  params_mismatch: '审批凭证绑定的执行参数与本次创建不一致（换参数被拒）',
+  consumed: '审批凭证已被使用（一次性凭证不可重放）',
+  expired: '审批凭证已过期（缺省 10 分钟，请重新发起审批）',
+  not_found: '审批凭证不存在',
+  target_mismatch: '审批凭证的目标节点/模板与本次创建不符',
+  action_mismatch: '审批凭证的动作类型不符',
+};
+
+/**
+ * 从后端错误文案提取审批拒绝 reason 码。
+ * 后端回执形如 "approval rejected: params_mismatch: execution params differ…"
+ * （approval.RejectedError.Error() → apperrors.Forbidden → envelope message）。
+ * 提取不到返回 null（非审批拒绝的普通错误）。
+ */
+export function diagnosisApprovalRejectReason(message?: string): string | null {
+  const match = /approval rejected:\s*([a-z_]+)/.exec(String(message || ''));
+  return match ? match[1] : null;
+}
+
+/**
+ * 审批拒绝的展示文案：reason 码 + 中文说明 + 后端原文（如实透出，
+ * 不吞 detail——用户要能看懂「为什么被拒」，排障要能贴原文）。
+ */
+export function diagnosisApprovalRejectText(message?: string): string {
+  const raw = String(message || '').trim();
+  const reason = diagnosisApprovalRejectReason(raw);
+  if (!reason) return raw;
+  const label = DIAGNOSIS_APPROVAL_REJECT_LABEL[reason];
+  return label ? `${label}（${reason}）：${raw}` : raw;
+}
+
 /** 时长归一：请求值非法回落模板缺省/60s，并按模板 MaxDurationSec 封顶。 */
 export function normalizeDiagnosisDuration(
   template: DiagnosisTemplate | null,
