@@ -51,6 +51,8 @@
 
     <div class="console-body">
       <aside v-if="showSidebar" class="console-sidebar">
+        <!-- 侧栏按 nav.ts 的观测域结构渲染（issue #10）：观测域分组居前，
+             管理域收敛进「系统管理」；分组/标题/超管过滤的唯一数据源在 nav.ts。 -->
         <t-menu
           class="console-menu"
           width="232px"
@@ -59,85 +61,24 @@
           :collapsed="collapsed"
           expand-mutually
         >
-          <!-- 工作台置顶（issue #6）：运维以任务/事件为入口，CRUD 页面保留 -->
-          <t-menu-item value="/manage/workbench" @click="go('/manage/workbench')">
-            <template #icon><t-icon name="app" /></template>
-            工作台
-          </t-menu-item>
-          <t-menu-item value="/manage/dashboard" @click="go('/manage/dashboard')">
-            <template #icon><t-icon name="dashboard" /></template>
-            {{ TERMS.PROJECT }}总览
-          </t-menu-item>
-          <t-submenu value="/manage/instance-group">
-            <template #icon><t-icon name="desktop" /></template>
-            <template #title>主机管理</template>
-            <!-- 顺序对齐原版运行态：环境在前、主机在后（原版路由定义相同）。 -->
-            <t-menu-item value="/manage/clusters" @click="go('/manage/clusters')">
-              {{ TERMS.CLUSTER }}
+          <template v-for="entry in navEntries">
+            <t-menu-item v-if="entry.type === 'leaf'" :key="entry.path" :value="entry.path" @click="go(entry.path)">
+              <template v-if="entry.icon" #icon><t-icon :name="entry.icon" /></template>
+              {{ entry.title }}
             </t-menu-item>
-            <t-menu-item value="/manage/instances" @click="go('/manage/instances')">
-              {{ TERMS.INSTANCE }}
-            </t-menu-item>
-          </t-submenu>
-          <t-submenu value="/manage/diag-group">
-            <template #icon><t-icon name="secured" /></template>
-            <template #title>系统诊断</template>
-            <t-menu-item value="/manage/commands" @click="go('/manage/commands')">
-              命令助手
-            </t-menu-item>
-            <t-menu-item value="/manage/operations" @click="go('/manage/operations')">
-              运维任务
-            </t-menu-item>
-          </t-submenu>
-          <t-menu-item value="/manage/monitoring" @click="go('/manage/monitoring')">
-            <template #icon><t-icon name="chart" /></template>
-            整机监控
-          </t-menu-item>
-          <t-menu-item value="/manage/ai" @click="go('/manage/ai')">
-            <template #icon><t-icon name="chat" /></template>
-            AI 智能助手
-          </t-menu-item>
-          <t-submenu value="/manage/repo-group">
-            <template #icon><t-icon name="server" /></template>
-            <template #title>软件仓库</template>
-            <t-menu-item value="/manage/repositories" @click="go('/manage/repositories')">
-              仓库管理
-            </t-menu-item>
-            <t-menu-item value="/manage/repository-tasks" @click="go('/manage/repository-tasks')">
-              任务总览
-            </t-menu-item>
-            <t-menu-item value="/manage/repository-nodes" @click="go('/manage/repository-nodes')">
-              仓库节点
-            </t-menu-item>
-            <t-menu-item value="/manage/repository-sources" @click="go('/manage/repository-sources')">
-              上游源
-            </t-menu-item>
-          </t-submenu>
-          <t-submenu value="/manage/setting-group">
-            <template #icon><t-icon name="setting" /></template>
-            <template #title>设置</template>
-            <t-menu-item value="/manage/projects" @click="go('/manage/projects')">
-              {{ TERMS.PROJECT }}信息
-            </t-menu-item>
-            <t-menu-item value="/manage/organization" @click="go('/manage/organization')">
-              组织架构
-            </t-menu-item>
-            <t-menu-item value="/manage/plugins" @click="go('/manage/plugins')">
-              插件管理
-            </t-menu-item>
-            <t-menu-item value="/manage/agents" @click="go('/manage/agents')">
-              节点准入
-            </t-menu-item>
-            <t-menu-item value="/manage/artifacts" @click="go('/manage/artifacts')">
-              物料管理
-            </t-menu-item>
-            <t-menu-item v-if="user?.is_super_admin" value="/manage/users" @click="go('/manage/users')">
-              用户管理
-            </t-menu-item>
-            <t-menu-item v-if="user?.is_super_admin" value="/manage/audit" @click="go('/manage/audit')">
-              操作记录
-            </t-menu-item>
-          </t-submenu>
+            <t-submenu v-else :key="entry.value" :value="entry.value">
+              <template #icon><t-icon :name="entry.icon" /></template>
+              <template #title>{{ entry.title }}</template>
+              <t-menu-item
+                v-for="child in entry.children"
+                :key="child.path"
+                :value="child.path"
+                @click="go(child.path)"
+              >
+                {{ child.title }}
+              </t-menu-item>
+            </t-submenu>
+          </template>
           <template #operations>
             <t-button variant="text" shape="square" class="console-menu__collapse" @click="toggleCollapsed">
               <template #icon><t-icon name="view-list" /></template>
@@ -181,8 +122,8 @@ import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
-import { TERMS } from '@/manage/terms';
 import { resetProjectScope } from '@/manage/projectScope';
+import { visibleNavEntries, type NavEntry } from '@/manage/nav';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
 
@@ -190,6 +131,8 @@ const route = useRoute();
 const router = useRouter();
 const user = computed(() => manageSession.user());
 const username = computed(() => user.value?.username || '');
+// 侧栏结构（issue #10）：观测域分组 + 系统管理收敛，超管项按身份过滤。
+const navEntries = computed<NavEntry[]>(() => visibleNavEntries(user.value?.is_super_admin === true));
 const passwordVisible = ref(false);
 const passwordSaving = ref(false);
 const passwordForm = reactive({ old_password: '', new_password: '' });
