@@ -116,6 +116,28 @@ export function navLeafPaths(entries: NavEntry[] = NAV_ENTRIES): string[] {
   );
 }
 
+/**
+ * activeNavPath：当前路由应高亮的侧栏菜单路径。
+ *
+ * 用「菜单叶子路径最长前缀匹配」，而不是直接取 URL 前三段：
+ *   - 详情页 /manage/instances/:id、/manage/projects/:id、/manage/repositories/:id
+ *     会收敛到所属列表菜单，进入详情不再丢失侧栏高亮；
+ *   - /manage/monitoring/bottleneck 这类分区直达路由按最长匹配保持精确高亮；
+ *   - 旧收敛页 repository-ops 归到仓库管理；未知路由保持原前三段兜底。
+ */
+export function activeNavPath(routePath: string, entries: NavEntry[] = NAV_ENTRIES): string {
+  const path = routePath.replace(/\/+$/, '') || '/';
+  const matched = navLeafPaths(entries)
+    .filter((menuPath) => path === menuPath || path.startsWith(`${menuPath}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (matched) return matched;
+  if (path === '/manage/repository-ops' || path.startsWith('/manage/repository-ops/')) {
+    return '/manage/repositories';
+  }
+  const segments = path.split('/').filter(Boolean).slice(0, 3);
+  return `/${segments.join('/')}`;
+}
+
 export interface NavRoot {
   title: string;
   to: string;

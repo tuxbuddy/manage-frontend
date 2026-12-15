@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import router from '@/router';
 import {
   NAV_ENTRIES,
+  activeNavPath,
   navLeafPaths,
   navRootOf,
   visibleNavEntries,
@@ -174,6 +175,26 @@ describe('epic #17 §十 四层观测导航', () => {
     expect(bottleneck?.meta?.title).toBe('系统瓶颈分布');
     expect(timeline?.meta?.title).toBe('内核异常时间线');
     expect(byPath.get('/manage/monitoring')?.meta?.title).toBe('系统健康总览');
+  });
+});
+
+describe('侧栏菜单高亮（activeNavPath）', () => {
+  it('详情页收敛到所属列表菜单，进入详情不再丢失侧栏高亮', () => {
+    expect(activeNavPath('/manage/instances/355')).toBe('/manage/instances');
+    expect(activeNavPath('/manage/instances/by-ip/172.30.16.181')).toBe('/manage/instances');
+    expect(activeNavPath('/manage/projects/1')).toBe('/manage/projects');
+    expect(activeNavPath('/manage/projects/list')).toBe('/manage/projects');
+    expect(activeNavPath('/manage/repositories/42')).toBe('/manage/repositories');
+  });
+
+  it('观测分区直达路由按最长匹配保持精确高亮', () => {
+    expect(activeNavPath('/manage/monitoring/bottleneck')).toBe('/manage/monitoring/bottleneck');
+    expect(activeNavPath('/manage/monitoring/kernel-timeline')).toBe('/manage/monitoring/kernel-timeline');
+    expect(activeNavPath('/manage/monitoring')).toBe('/manage/monitoring');
+  });
+
+  it('旧收敛页 repository-ops 仍归到仓库管理', () => {
+    expect(activeNavPath('/manage/repository-ops')).toBe('/manage/repositories');
   });
 });
 

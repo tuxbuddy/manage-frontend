@@ -124,7 +124,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope } from '@/manage/projectScope';
-import { visibleNavEntries, type NavEntry } from '@/manage/nav';
+import { activeNavPath, visibleNavEntries, type NavEntry } from '@/manage/nav';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
 
@@ -147,13 +147,8 @@ function getScrollParent() {
   return document.querySelector('.console-content');
 }
 
-// 菜单 active：取 path 前三段；仓库运维旧收敛页高亮到仓库管理。
-const activeMenu = computed(() => {
-  const segments = route.path.split('/').filter(Boolean).slice(0, 3);
-  const prefix = `/${segments.join('/')}`;
-  if (prefix === '/manage/repository-ops') return '/manage/repositories';
-  return prefix;
-});
+// 菜单 active：按菜单叶子最长前缀匹配，详情页也保持所属菜单高亮（见 nav.ts activeNavPath）。
+const activeMenu = computed(() => activeNavPath(route.path, navEntries.value));
 
 const MIN_POINT = 991;
 function autoCollapse() {
