@@ -413,6 +413,25 @@ describe('创建 → 轮询 → 回看 → 导出案例', () => {
     expect(MessagePlugin.success).toHaveBeenCalledWith('故障案例已导出');
   });
 
+  it('失败任务展示节点回传的 message（拒绝原因可见，不止状态标签）', async () => {
+    const wrapper = mountDialog();
+    await flushPromises();
+    apiMocks.diagnosisApi.create.mockResolvedValue({
+      task: taskFixture({
+        status: 'failed',
+        message: 'ebpf sensor unavailable: ebpf sensor binary not found',
+        unload_confirmed: true,
+      }),
+    });
+    const approve = wrapper.find('[data-test="approve"]');
+    (approve.element as HTMLInputElement).checked = true;
+    await approve.trigger('change');
+    await findButton(wrapper, '发起诊断')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('失败');
+    expect(wrapper.text()).toContain('ebpf sensor unavailable: ebpf sensor binary not found');
+  });
+
   it('非终态任务可取消（cancel 端点 + 状态刷新）', async () => {
     const wrapper = mountDialog();
     await flushPromises();
