@@ -141,55 +141,85 @@
         </t-loading>
 
         <!-- 系统瓶颈分布（epic #17 §十 层 2）：按主机窗口最高占用分档 + 偏高主机排行。
-             与 KPI「最热主机」同一次拉取（loadHotHosts），阈值与 KPI 徽标一致；
+             与 KPI「最热主机」同一次拉取（loadHotHosts），阈值与 KPI 徽标同源（metricLevel）；
              节点筛选与页面全局筛选联动：单机模式只统计当前主机，未选节点时统计全项目。
-             无数据/未选项目时如实显示空态，不把「无采样」渲染成「无瓶颈」。 -->
+             无采样 / 加载失败 / 部分失败分别如实展示，不把「无采样」渲染成「无瓶颈」，
+             也不把「接口失败」伪装成「无采样」。 -->
         <div class="chart-group" id="group-bottleneck">
           <div class="chart-group__title">
             系统瓶颈分布<span>（最近 1 小时 · {{ agentId ? '当前主机' : '全项目主机' }}按最高占用分档）</span>
           </div>
           <t-loading :loading="bottleneckLoading" size="small">
-            <div v-if="bottleneckRows.length" class="bottleneck-list">
-              <div v-for="row in bottleneckRows" :key="row.metric" class="bottleneck-item">
-                <div class="bottleneck-item__head">
-                  <span class="bottleneck-item__name">{{ row.label }}</span>
-                  <span class="bottleneck-item__total">{{ row.total }} 台主机</span>
-                </div>
-                <div class="bottleneck-bar">
-                  <div
-                    v-for="segment in bottleneckSegments(row)"
-                    :key="segment.level"
-                    class="bottleneck-bar__seg"
-                    :class="`is-${segment.level}`"
-                    :style="{ width: `${row.total ? (segment.count / row.total) * 100 : 0}%` }"
-                    :title="`${segment.label} ${segment.count} 台`"
-                  >
-                    <span v-if="segment.count">{{ segment.count }}</span>
+            <t-alert
+              v-if="bottleneckError"
+              theme="error"
+              class="kernel-alert"
+              message="系统瓶颈分布加载失败，请稍后重试或检查服务状态。"
+            />
+            <template v-else>
+              <t-alert
+                v-if="bottleneckPartialError.length"
+                theme="warning"
+                class="kernel-alert"
+                :message="`部分资源指标加载失败（${bottleneckPartialError.join('、')}），分档仅包含成功加载的资源。`"
+              />
+              <t-alert
+                v-if="bottleneckRows.length && bottleneckNoDataLabels.length"
+                class="kernel-alert"
+                :message="`${bottleneckNoDataLabels.join('、')} 在窗口内无采样数据——这不代表没有瓶颈。`"
+              />
+              <div v-if="bottleneckRows.length" class="bottleneck-list">
+                <div v-for="row in bottleneckRows" :key="row.metric" class="bottleneck-item">
+                  <div class="bottleneck-item__head">
+                    <span class="bottleneck-item__name">{{ row.label }}</span>
+                    <span class="bottleneck-item__total" :title="bottleneckCoverageTitle(row)">
+                      <template v-if="!agentId && row.total < agents.length">{{ row.total }} / {{ agents.length }} 台有采样</template>
+                      <template v-else>{{ row.total }} 台主机</template>
+                    </span>
+                  </div>
+                  <div class="bottleneck-bar">
+                    <div
+                      v-for="segment in bottleneckSegments(row)"
+                      :key="segment.level"
+                      class="bottleneck-bar__seg"
+                      :class="`is-${segment.level}`"
+                      :style="{ width: `${row.total ? (segment.count / row.total) * 100 : 0}%` }"
+                      :title="`${segment.label} ${segment.count} 台`"
+                    >
+                      <span v-if="segment.count">{{ segment.count }}</span>
+                    </div>
+                  </div>
+                  <div class="bottleneck-item__legend">
+                    <span class="is-ok">正常 {{ row.ok }}</span>
+                    <span class="is-warn">偏高 {{ row.warn }}</span>
+                    <span class="is-danger">高危 {{ row.danger }}</span>
+                  </div>
+                  <div v-if="row.top.length || row.topHidden" class="bottleneck-item__top">
+                    <span
+                      v-for="host in row.top"
+                      :key="host.agentId"
+                      class="bottleneck-chip"
+                      :class="`is-${metricLevel(row.metric, host.value)}`"
+                      :title="`${host.host} 最高 ${host.value.toFixed(1)}%`"
+                    >
+                      {{ host.host }} {{ host.value.toFixed(1) }}%
+                    </span>
+                    <span
+                      v-if="row.topHidden"
+                      class="bottleneck-chip is-more"
+                      :title="`另有 ${row.topHidden} 台偏高及以上主机未展开`"
+                    >
+                      +{{ row.topHidden }} 台
+                    </span>
                   </div>
                 </div>
-                <div class="bottleneck-item__legend">
-                  <span class="is-ok">正常 {{ row.ok }}</span>
-                  <span class="is-warn">偏高 {{ row.warn }}</span>
-                  <span class="is-danger">高危 {{ row.danger }}</span>
-                </div>
-                <div v-if="row.top.length" class="bottleneck-item__top">
-                  <span
-                    v-for="host in row.top"
-                    :key="host.host"
-                    class="bottleneck-chip"
-                    :class="`is-${metricLevel(row.metric, host.value)}`"
-                    :title="`${host.host} 最高 ${host.value.toFixed(1)}%`"
-                  >
-                    {{ host.host }} {{ host.value.toFixed(1) }}%
-                  </span>
-                </div>
               </div>
-            </div>
-            <t-empty
-              v-else-if="!bottleneckLoading"
-              title="最近 1 小时无 cpu/mem/disk 采样数据"
-              description="无采样不代表无瓶颈——需节点开启 control_plane.enable_metrics 并有主机上报。"
-            />
+              <t-empty
+                v-else-if="!bottleneckLoading"
+                :title="bottleneckEmptyTitle"
+                description="无采样不代表无瓶颈——需节点开启 control_plane.enable_metrics 并有主机上报。"
+              />
+            </template>
           </t-loading>
         </div>
 
@@ -445,6 +475,15 @@ import {
   toCounterRates,
 } from '@/pages/manage/utils/metric-format';
 import {
+  RESOURCE_LEVEL_LABEL,
+  RESOURCE_LEVEL_THEME,
+  isUsageMetric,
+  metricLevel,
+  summarizeHotHosts,
+  type BottleneckRow,
+  type HotHostMetricInput,
+} from '@/pages/manage/utils/bottleneck';
+import {
   KERNEL_KIND_CATALOG,
   KERNEL_QUALITY_LABEL,
   KERNEL_SEVERITY_LABEL,
@@ -509,24 +548,31 @@ const activeGroup = ref('');
 const hotHosts = ref<Record<string, { host: string; value: number }>>({});
 
 // ==================== 系统瓶颈分布（epic #17 §十 层 2） ====================
-// 按主机窗口最高占用分档（阈值与 KPI 徽标 / metricLevel 一致：≥90 高、≥70 偏高），
+// 按主机窗口最高占用分档（阈值与 KPI 徽标同源：metricLevel ≥90 高危、≥70 偏高），
 // 数据与「最热主机」同源（loadHotHosts 同一次拉取），无新增后端接口。
-interface BottleneckRow {
-  metric: string;
-  label: string;
-  ok: number;
-  warn: number;
-  danger: number;
-  total: number;
-  /** 偏高及以上的主机（按占用倒序，最多展示 3 台）。 */
-  top: Array<{ host: string; value: number }>;
-}
-
+// 纯计算（分档/排行/无采样判定）在 utils/bottleneck.ts，单测覆盖边界与重名主机。
 const bottleneckRows = ref<BottleneckRow[]>([]);
-/** 至少一个资源偏高及以上的主机数（右侧锚点计数）。 */
+/** 至少一个资源偏高及以上的唯一主机数（右侧锚点计数）。 */
 const bottleneckFlagged = ref(0);
 // 首次进入先置 true：数据未回时不闪「无数据」空态；无项目作用域时查询不发起，保持不谎报。
 const bottleneckLoading = ref(true);
+/** 三项资源全部加载失败：展示错误态，不能伪装成「无采样」。 */
+const bottleneckError = ref(false);
+/** 部分资源加载失败时的指标名称列表。 */
+const bottleneckPartialError = ref<string[]>([]);
+/** 成功加载但窗口内无采样的资源名称（有其它分档行时提示）。 */
+const bottleneckNoDataLabels = ref<string[]>([]);
+
+let hotHostsRequestSeq = 0;
+
+const bottleneckEmptyTitle = computed(() =>
+  agentId.value ? '当前主机最近 1 小时无 cpu/mem/disk 采样数据' : '最近 1 小时无 cpu/mem/disk 采样数据',
+);
+
+function bottleneckCoverageTitle(row: BottleneckRow): string {
+  if (agentId.value || row.total >= agents.value.length) return `${row.total} 台主机窗口内有采样`;
+  return `项目共 ${agents.value.length} 台节点，${agents.value.length - row.total} 台窗口内无采样`;
+}
 
 function bottleneckSegments(row: BottleneckRow) {
   return [
@@ -542,7 +588,8 @@ function bottleneckSegments(row: BottleneckRow) {
 // 延迟直方图分布（窗口内按 kind 归并）与内核事件流。
 const kernelDistributions = ref<BPFHistogramDistribution[]>([]);
 const kernelEvents = ref<BPFKernelEvent[]>([]);
-const kernelLoading = ref(false);
+// 首屏查询前保持加载态，避免先闪一下「暂无直方图/事件」再被数据替换。
+const kernelLoading = ref(true);
 const kernelError = ref(false);
 const kernelEventsError = ref(false);
 // 标签过滤（k=v,k2=v2，作用于直方图摘要行）；时间窗复用页面全局 range。
@@ -702,15 +749,6 @@ watchEffect(() => {
 });
 const rangeLabel = computed(() => rangeOptions.find((item) => item.value === range.value)?.label || range.value);
 
-function metricLevel(metric: string, max: number): 'danger' | 'warn' | 'ok' {
-  if (metric.endsWith('_usage') || metric === 'cpu_usage') {
-    if (max >= 90) return 'danger';
-    if (max >= 70) return 'warn';
-    return 'ok';
-  }
-  return 'ok';
-}
-
 const series = computed(() => {
   const items = metrics.value
     .map((metric, index) => {
@@ -822,18 +860,14 @@ const kpiCards = computed(() => {
   const cards = series.value.filter((item) => KPI_METRICS.includes(item.metric));
   const picked = (cards.length ? cards : series.value.slice(0, 4)).slice(0, 4);
   return picked.map((item) => {
-    let badge = '正常';
-    let badgeTheme: 'success' | 'warning' | 'danger' | 'primary' = 'success';
+    let badge = '当前';
+    let badgeTheme: 'success' | 'warning' | 'danger' | 'primary' = 'primary';
     const value = Number(item.samples[item.samples.length - 1]?.value || 0);
-    if (item.metric === 'cpu_usage') {
-      if (value >= 80) { badge = '偏高'; badgeTheme = 'danger'; }
-      else if (value >= 60) { badge = '注意'; badgeTheme = 'warning'; }
-    } else if (item.metric === 'disk_usage') {
-      if (value >= 90) { badge = '高'; badgeTheme = 'danger'; }
-      else if (value >= 70) { badge = '偏高'; badgeTheme = 'warning'; }
-    } else {
-      badge = '当前';
-      badgeTheme = 'primary';
+    // 占用率类指标与瓶颈分布共用同一分档口径，避免 KPI 说偏高而分布计为正常。
+    if (isUsageMetric(item.metric)) {
+      const level = metricLevel(item.metric, value);
+      badge = RESOURCE_LEVEL_LABEL[level];
+      badgeTheme = RESOURCE_LEVEL_THEME[level];
     }
     // sparkline（88x36）
     const values = item.samples.map((sample) => sample.value);
@@ -896,49 +930,57 @@ function rangeSeconds() {
 }
 
 // 直方图 + 事件一次拉取；时间窗复用页面 range，节点复用 agent 筛选。
+// 请求序号防乱序：快速切节点/时间范围时，旧响应不得覆盖新选择。
+let kernelRequestSeq = 0;
 async function loadKernel(silent = false) {
   if (!projectId.value) return;
+  kernelRequestSeq += 1;
+  const requestId = kernelRequestSeq;
   if (!silent) kernelLoading.value = true;
   const to = Math.floor(Date.now() / 1000);
   const from = to - rangeSeconds();
   const label = kernelLabelFilter.value.trim();
-  const results = await Promise.allSettled([
-    bpfApi.histograms(projectId.value, {
-      agent_id: agentId.value || undefined,
-      label: label || undefined,
-      from,
-      to,
-      limit: 500,
-    }),
-    bpfApi.kernelEvents(projectId.value, {
-      agent_id: agentId.value || undefined,
-      severity: kernelEventSeverity.value === 'all' ? undefined : kernelEventSeverity.value,
-      kind: kernelEventKind.value === 'all' ? undefined : kernelEventKind.value,
-      quality: kernelEventQuality.value === 'all' ? undefined : kernelEventQuality.value,
-      from,
-      to,
-      limit: 200,
-    }),
-  ]);
-  const histResult = results[0];
-  const eventResult = results[1];
-  if (histResult.status === 'fulfilled') {
-    kernelDistributions.value = histResult.value.list || [];
-    kernelError.value = false;
-  } else {
-    kernelError.value = true;
-    kernelDistributions.value = [];
-    if (!silent) notifyError(histResult.reason, '加载延迟直方图失败');
+  try {
+    const results = await Promise.allSettled([
+      bpfApi.histograms(projectId.value, {
+        agent_id: agentId.value || undefined,
+        label: label || undefined,
+        from,
+        to,
+        limit: 500,
+      }),
+      bpfApi.kernelEvents(projectId.value, {
+        agent_id: agentId.value || undefined,
+        severity: kernelEventSeverity.value === 'all' ? undefined : kernelEventSeverity.value,
+        kind: kernelEventKind.value === 'all' ? undefined : kernelEventKind.value,
+        quality: kernelEventQuality.value === 'all' ? undefined : kernelEventQuality.value,
+        from,
+        to,
+        limit: 200,
+      }),
+    ]);
+    if (requestId !== kernelRequestSeq) return;
+    const histResult = results[0];
+    const eventResult = results[1];
+    if (histResult.status === 'fulfilled') {
+      kernelDistributions.value = histResult.value.list || [];
+      kernelError.value = false;
+    } else {
+      kernelError.value = true;
+      kernelDistributions.value = [];
+      if (!silent) notifyError(histResult.reason, '加载延迟直方图失败');
+    }
+    if (eventResult.status === 'fulfilled') {
+      kernelEvents.value = eventResult.value.list || [];
+      kernelEventsError.value = false;
+    } else {
+      kernelEventsError.value = true;
+      kernelEvents.value = [];
+      if (!silent) notifyError(eventResult.reason, '加载内核事件失败');
+    }
+  } finally {
+    if (requestId === kernelRequestSeq) kernelLoading.value = false;
   }
-  if (eventResult.status === 'fulfilled') {
-    kernelEvents.value = eventResult.value.list || [];
-    kernelEventsError.value = false;
-  } else {
-    kernelEventsError.value = true;
-    kernelEvents.value = [];
-    if (!silent) notifyError(eventResult.reason, '加载内核事件失败');
-  }
-  if (!silent) kernelLoading.value = false;
 }
 
 function pickDefaultMetrics() {
@@ -1032,20 +1074,37 @@ async function loadAgents() {
 // 避免清空指标选择后分布区停在旧数据。
 async function query() {
   if (!projectId.value) {
-    // 无项目作用域时不发起查询：如实结束加载态，分布区显示空态而非永久占位。
+    // 无项目作用域时不发起查询：如实结束加载态，分布区显示空态而非永久占位；
+    // 同时作废在途请求，避免旧响应在无作用域/切项目后回填。
+    hotHostsRequestSeq += 1;
+    kernelRequestSeq += 1;
+    metricsRequestSeq += 1;
+    latestRequestSeq += 1;
     bottleneckLoading.value = false;
+    bottleneckError.value = false;
+    bottleneckPartialError.value = [];
+    bottleneckNoDataLabels.value = [];
+    bottleneckRows.value = [];
+    bottleneckFlagged.value = 0;
+    kernelLoading.value = false;
     return;
   }
   const to = Math.floor(Date.now() / 1000);
   await Promise.all([loadMetrics(), loadKernel(), loadHotHosts(to)]);
 }
 
+let metricsRequestSeq = 0;
+let latestRequestSeq = 0;
 async function loadMetrics() {
   if (!projectId.value) return;
+  metricsRequestSeq += 1;
+  const requestId = metricsRequestSeq;
   if (metrics.value.length === 0) {
+    latestRequestSeq += 1;
     samplesByMetric.value = {};
     rawCounts.value = {};
     latestRaw.value = [];
+    loading.value = false;
     return;
   }
   loading.value = true;
@@ -1066,6 +1125,7 @@ async function loadMetrics() {
         counterMetrics.map((metric) => fetchCounterSamples(metric, from, to)),
       ),
     ]);
+    if (requestId !== metricsRequestSeq) return;
     const next: Record<string, MetricSample[]> = {};
     const counts: Record<string, number> = {};
     gaugeMetrics.forEach((metric, index) => {
@@ -1092,9 +1152,10 @@ async function loadMetrics() {
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
     await refreshLatest(agentId.value, to);
   } catch (error: any) {
+    if (requestId !== metricsRequestSeq) return;
     notifyError(error, '加载指标失败');
   } finally {
-    loading.value = false;
+    if (requestId === metricsRequestSeq) loading.value = false;
   }
 }
 
@@ -1211,9 +1272,17 @@ const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
 
 async function loadHotHosts(to: number): Promise<void> {
   const from = to - 3600;
+  hotHostsRequestSeq += 1;
+  const requestId = hotHostsRequestSeq;
+  const singleHost = !!agentId.value;
   bottleneckLoading.value = true;
+  bottleneckError.value = false;
+  bottleneckPartialError.value = [];
+  bottleneckNoDataLabels.value = [];
   try {
-    const results = await Promise.all(
+    // 三项资源独立结算：部分失败仍展示成功项，并显式提示失败的资源；
+    // 只有全部失败才进入错误态，避免把接口错误当成「无采样」。
+    const settled = await Promise.allSettled(
       HOT_METRICS.map((metric) =>
         metricApi
           .query(projectId.value, {
@@ -1226,57 +1295,56 @@ async function loadHotHosts(to: number): Promise<void> {
           .then((r) => r.list || []),
       ),
     );
-    const out: Record<string, { host: string; value: number }> = {};
-    const rows: BottleneckRow[] = [];
-    const flagged = new Set<string>();
-    results.forEach((list, index) => {
+    if (requestId !== hotHostsRequestSeq) return;
+    const inputs: HotHostMetricInput[] = [];
+    const failedLabels: string[] = [];
+    settled.forEach((result, index) => {
       const metric = HOT_METRICS[index];
-      const byAgent = new Map<number, number[]>();
-      list.forEach((row) => {
-        const values = byAgent.get(row.agent_id) || [];
-        values.push(row.value);
-        byAgent.set(row.agent_id, values);
-      });
-      const perHost = Array.from(byAgent.entries()).map(([agentID, values]) => {
-        const agent = agents.value.find((item) => item.id === agentID);
-        return {
-          host: agent ? agent.hostname || agent.ip : `#${agentID}`,
-          value: values.length ? Math.max(...values) : 0,
-        };
-      });
-      perHost.sort((a, b) => b.value - a.value);
-      const [best] = perHost;
-      if (best) out[metric] = best;
-
-      // 分档计数（阈值与 metricLevel 同源：usage 类 ≥90 高、≥70 偏高）。
-      const row: BottleneckRow = { metric, label: metricLabel(metric), ok: 0, warn: 0, danger: 0, total: perHost.length, top: [] };
-      perHost.forEach((host) => {
-        const level = metricLevel(metric, host.value);
-        row[level] += 1;
-        if (level !== 'ok') flagged.add(host.host);
-        if (level !== 'ok' && row.top.length < 3) row.top.push(host);
-      });
-      rows.push(row);
+      if (result.status === 'fulfilled') {
+        inputs.push({ metric, label: metricLabel(metric), samples: result.value });
+      } else {
+        failedLabels.push(metricLabel(metric));
+      }
     });
-    hotHosts.value = out;
-    bottleneckRows.value = rows;
-    bottleneckFlagged.value = flagged.size;
+    if (inputs.length === 0) {
+      hotHosts.value = {};
+      bottleneckRows.value = [];
+      bottleneckFlagged.value = 0;
+      bottleneckNoDataLabels.value = [];
+      bottleneckPartialError.value = [];
+      bottleneckError.value = true;
+      return;
+    }
+    const summary = summarizeHotHosts(inputs, agents.value, { singleHost });
+    hotHosts.value = summary.hotHosts;
+    bottleneckRows.value = summary.rows;
+    bottleneckFlagged.value = summary.flagged;
+    bottleneckNoDataLabels.value = summary.noDataLabels;
+    bottleneckPartialError.value = failedLabels;
+    bottleneckError.value = false;
   } catch {
+    if (requestId !== hotHostsRequestSeq) return;
     hotHosts.value = {};
     bottleneckRows.value = [];
     bottleneckFlagged.value = 0;
+    bottleneckNoDataLabels.value = [];
+    bottleneckPartialError.value = [];
+    bottleneckError.value = true;
   } finally {
-    bottleneckLoading.value = false;
+    if (requestId === hotHostsRequestSeq) bottleneckLoading.value = false;
   }
 }
 
 async function refreshLatest(agentID: number | undefined, to: number) {
+  latestRequestSeq += 1;
+  const requestId = latestRequestSeq;
   if (!agentID) {
     // 聚合模式没有单节点快照，用各指标序列末点回填，避免「最新值」表格恒为空。
     latestRaw.value = latestRowsFromSeries(series.value);
     return;
   }
   const latestData = await metricApi.latest(agentID);
+  if (requestId !== latestRequestSeq) return;
   const rows = (latestData.list || []).map((row) => ({ ...row }));
   // 累计计数器展示速率：优先用已查询的序列，未选中指标的计数器再补一次窄窗口采样。
   const counters = rows.filter((row) => isCounterMetric(row.metric));
@@ -1357,6 +1425,7 @@ onMounted(async () => {
   }
   // 查询未发起（无项目作用域/初始化失败）时结束分布区加载态，不永久转圈。
   bottleneckLoading.value = false;
+  kernelLoading.value = false;
   // epic #17 §十 四层观测导航：分区直达路由（meta.section）落地后滚到对应分区。
   // 等首屏数据渲染完（loadAgents 内已 await query）再定位，避免锚点高度未就绪。
   const section = typeof route.meta.section === 'string' ? route.meta.section : '';
@@ -1634,6 +1703,7 @@ onMounted(async () => {
   &.is-ok { color: var(--td-success-color); background: var(--td-success-color-light); }
   &.is-warn { color: var(--td-warning-color); background: var(--td-warning-color-light); }
   &.is-danger { color: var(--td-error-color); background: var(--td-error-color-light); }
+  &.is-more { color: var(--td-text-color-secondary); background: var(--td-bg-color-component); }
 }
 
 // 内核观测（issue #5）：直方图标签过滤、事件工具栏、时间线与按需诊断占位。
