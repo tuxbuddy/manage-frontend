@@ -141,7 +141,7 @@ const renderThinkMarkdown = async () => {
   await nextTick();
   const el = thinkMarkdownRef.value;
   if (!el) return;
-  const html = sanitizeHtml(marked(thinkStr.value || ''));
+  const html = sanitizeHtml(await marked(thinkStr.value || ''));
   const htmlContent = `<style>${markdownStyles}</style>${thinkMarkdownOverrides}<div class="markdown-content">${html}</div>`;
   const shadowRoot = el.shadowRoot;
   if (!shadowRoot) {
@@ -199,9 +199,9 @@ watch(() => props.isLast, (val) => {
 onMounted(() => {
   const renderMD = new marked.Renderer();
   // 链接新开窗口
-  renderMD.link = (href) => {
+  renderMD.link = ((href: any) => {
     return `<a href="${href.href}" target="_blank" rel="noopener noreferrer">${href.text}</a>`;
-  };
+  }) as any;
   // marked@15 的类型定义与历史版本不完全一致，这里保持与项目现有用法一致，做一次兼容性类型处理
   marked.setOptions({
     renderer: renderMD,

@@ -18,6 +18,10 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./scripts/vitest.setup.storage.ts'],
+    // 与 vitest.unit.config.mts 同口径：动态模块加载 + 全量并发下单条可到
+    // 5s+（如 auth.contract 的 cookie 模式登录），默认 5s 超时会偶发红并
+    // 在共享 adapter 里残留请求污染后续用例。
+    testTimeout: 20000,
     include: [
       'src/service/repository.test.ts',
       'src/router/modules/base.repository.test.ts',

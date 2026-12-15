@@ -15,12 +15,13 @@
 </template>
 
 <script setup lang="ts">
+import type { PropType } from 'vue';
 import { computed } from 'vue';
 import Message from './message.vue';
 
 const props = defineProps({
   chartList: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
   taskId: {

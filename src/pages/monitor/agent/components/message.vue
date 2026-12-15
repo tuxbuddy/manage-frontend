@@ -70,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import type { PropType } from 'vue';
 import { ref, computed } from 'vue';
 import { ChevronUpIcon, CheckCircleFilledIcon, LoadingIcon, CloseIcon, BrowseIcon } from 'tdesign-icons-vue-next';
 import { monitorApi } from "@/service/index";
@@ -87,7 +88,7 @@ const props = defineProps({
     default: 0,
   },
   dataList: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
   thinking: {
@@ -119,7 +120,7 @@ const formatColor = (message) => {
 const onFeedback = async(data, message) => {
   try {
     const { task_count } = message;
-    const res = await monitorApi.feedback({
+    const res = await (monitorApi as any).feedback({
       task_id: props.taskId,
       feedback: data,
       task_count

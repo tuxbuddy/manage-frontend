@@ -25,11 +25,12 @@
 <script setup lang="ts">
 import dayjs from 'dayjs';
 import { computed, ref, watch } from 'vue';
+import type { PropType } from 'vue';
 import { CalendarIcon } from 'tdesign-icons-vue-next';
 
 const props = defineProps({
 	value: {
-		type: Array,
+		type: Array as PropType<any[]>,
 		require: true,
 	},
 	EnableTimePicker: {
@@ -45,7 +46,7 @@ const props = defineProps({
 		default: 0,
 	},
 	shortcutOptions: {
-		type: Array,
+		type: Array as PropType<any[]>,
 		default: () => [
 			{ value: 0, unit: 'seconds' },
 			{ value: 3600, unit: 'seconds' },

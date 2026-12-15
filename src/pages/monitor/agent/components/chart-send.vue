@@ -237,7 +237,7 @@ const uploadImage = async (file: File) => {
       file_type: accept.value === 'image/*' ? 'image' : 'var/log/messages',
     };
 
-    const data = await monitorApi.Upload(params);
+    const data = await (monitorApi as any).Upload(params);
     imagesValue.value.push({...data, type: accept.value === 'image/*' ? 'image' : 'file'});
     displayImages.value = imagesValue.value.filter(img => img.type === 'image').map(img => img.url);
     displayFiles.value = imagesValue.value.filter(img => img.type === 'file').map(img => img);

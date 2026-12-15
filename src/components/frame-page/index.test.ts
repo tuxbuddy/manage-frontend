@@ -39,15 +39,15 @@ describe('frame page height calculation', () => {
         },
       },
     });
-    wrapper.vm.settingStore.showBreadcrumb = false;
+    (wrapper.vm as any).settingStore.showBreadcrumb = false;
 
     await nextTick();
-    expect(() => wrapper.vm.calcHeight()).not.toThrow();
+    expect(() => (wrapper.vm as any).calcHeight()).not.toThrow();
 
     const top = 64 + 16 * 2 + 2;
     expect(window.innerHeight).toBe(900);
     expect(wrapper.find('iframe').element.style.height).toBe(`${800 - top}px`);
-    expect(wrapper.vm.getWrapStyle).toBe(`height: ${900 - top}px`);
+    expect((wrapper.vm as any).getWrapStyle).toBe(`height: ${900 - top}px`);
 
     wrapper.unmount();
   });

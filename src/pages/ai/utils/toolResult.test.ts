@@ -32,7 +32,7 @@ describe('toolResult 归一', () => {
 });
 
 describe('applyToolResult 合并', () => {
-  const call = (id: string) => ({ type: 'tool_call', data: { id, name: 'n', arguments: {} } });
+  const call = (id: string): any => ({ type: 'tool_call', data: { id, name: 'n', arguments: {} } });
 
   it('按 tool_call_id 精确匹配，多个工具并发不串位', () => {
     const blocks = [call('a'), call('b')];

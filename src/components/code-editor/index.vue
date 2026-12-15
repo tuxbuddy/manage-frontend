@@ -47,7 +47,8 @@ const cmOptions: EditorConfiguration = {
   mode: 'text/x-sh',
   lineNumbers: true,
   theme: 'dracula',
-  KeepCursorInEnd: true,
+  // codemirror-editor-vue3 扩展选项，codemirror 类型定义未收录（运行时透传）。
+  ...({ KeepCursorInEnd: true } as any),
   readOnly: props.readOnly,
   lineWrapping: true,
   indentUnit: 4,

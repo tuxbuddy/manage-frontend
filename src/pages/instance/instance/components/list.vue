@@ -642,7 +642,7 @@ const downloadList = async () => {
       ...(cluster_id ? { cluster_id } : {}),
     };
     if (true) {
-      params.project_id = route.query.project_id;
+      (params as any).project_id = route.query.project_id;
     }
     const method = 'exportProjectInstanceList';
     const res = await projectsApi[method]({ ...params });

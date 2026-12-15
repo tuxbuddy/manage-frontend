@@ -288,7 +288,7 @@ function initLineOptions() {
     return;
   }
   loading.value = true;
-  const data = capacityData.value;
+  const data = capacityData.value as any[];
   const tagName = selectOne.value.tags?.[0] || '';
   const times: number[] = data[0].time_series.map((t: any) => Number(t));
   const N = times.length;

@@ -358,7 +358,7 @@ const initLineOptions = (data: any[]) => {
   // 多线场景下把红色 markPoint 挂到全局最大值所在的 series
   if (multi && gMax > -Infinity) {
     const ts = Number(data[gMaxSIdx].time_series[gMaxDIdx]) * 1000;
-    series[gMaxSIdx].markPoint = buildMaxMark(selectOne.value?.unit, [ts, gMax]);
+    (series[gMaxSIdx] as any).markPoint = buildMaxMark(selectOne.value?.unit, [ts, gMax]);
   }
 
   lineOptions.value = {

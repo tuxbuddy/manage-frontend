@@ -18,15 +18,16 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
+import type { PropType } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 
 const props = defineProps({
   data: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
   columns: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
   maxHeight: {

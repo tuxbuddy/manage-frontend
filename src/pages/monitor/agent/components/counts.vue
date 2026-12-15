@@ -16,11 +16,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import type { PropType } from 'vue';
 import Round from './round.vue';
 
 const props = defineProps({
   chartList: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
   type: {
@@ -39,7 +40,7 @@ const props = defineProps({
 
 const emit = defineEmits(['scrollBottom', 'clickOutput']);
 
-const countList = computed(() => props.chartList.length ? [... new Set(props.chartList.map(v => v.task_count))] || [] : []);
+const countList = computed(() => (props.chartList.length ? [...new Set(props.chartList.map(v => v.task_count))] : []));
 const taskCountLast = computed(() => countList.value[countList.value.length - 1]);
 </script>
 

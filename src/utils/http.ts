@@ -117,6 +117,9 @@ request.interceptors.response.use(
 );
 
 /** fetchApi：规范化请求参数并通过统一 HTTP 客户端发送请求。 */
+// 返回类型显式 Promise<any>：响应 interceptor 已把 AxiosResponse 解包为
+// data（成功路径 return data），调用方直接解构业务字段；推断成
+// AxiosResponse 会与运行时不符（旧页面按 data 形状解构即报 TS2339）。
 export async function fetchApi({
   url,
   method,
@@ -125,7 +128,7 @@ export async function fetchApi({
   other = { showLoading: true, isBlob: false },
   headers = {},
   timeout = 60000,
-}) {
+}): Promise<any> {
   const new_headers = headers;
   const isMenu = url.indexOf('/trpc.manage.footstone.Permission/ListMenus') > -1;
   const { showLoading, isBlob } = other;

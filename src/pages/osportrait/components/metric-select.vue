@@ -50,19 +50,20 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import type { PropType } from 'vue';
 import { ChevronDownIcon, SearchIcon } from 'tdesign-icons-vue-next';
 
 const props = defineProps({
   value: {
-    type: Array,
+    type: Array as PropType<any[]>,
     required: true
   },
   collectLabels: {
-    type: Array,
+    type: Array as PropType<string[]>,
     required: true
   },
   originData: {
-    type: Array,
+    type: Array as PropType<any[]>,
     required: true
   }
 });
@@ -91,13 +92,13 @@ const checkTypes = computed(() => {
 const disClass = computed(() => modelValue.value.length > 0 ? 'btn' : 'dis');
 const displayValue = computed(() => modelValue.value?.length ? '已选' + modelValue.value.length + '项' : '');
 const filterData = computed(() => props.originData.filter((item: any) => item.metric_name.includes(searchValue.value) || item.metric_cn.includes(searchValue.value)));
-const formatSelectTotal = (num: number) => {
-  const one = checkTypes.value[num];
+const formatSelectTotal = (num: number | string) => {
+  const one = checkTypes.value[Number(num)];
   const list = props.originData.slice(one.startIndex, one.endIndex).filter((item: any) => item.metric_name.includes(searchValue.value) || item.metric_cn.includes(searchValue.value));
   return list.length;
 };
-const formatSelectNum = (num: number) => {
-  const one = checkTypes.value[num];
+const formatSelectNum = (num: number | string) => {
+  const one = checkTypes.value[Number(num)];
   const list = props.originData.slice(one.startIndex, one.endIndex).filter((item: any) => item.metric_name.includes(searchValue.value) || item.metric_cn.includes(searchValue.value));
   const length = list.filter((item: any) => modelValue.value.findIndex((v: any) => v === item.metric_name) > -1).length;
   return length;

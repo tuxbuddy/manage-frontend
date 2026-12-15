@@ -119,6 +119,7 @@
 import dayjs from 'dayjs';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { ref, onMounted, onBeforeUnmount, nextTick, watch, computed } from 'vue';
+import type { PropType } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { SearchIcon, TaskFilledIcon, ChatBubbleHistoryFilledIcon, LoadingIcon, CheckCircleIcon } from 'tdesign-icons-vue-next';
 import { monitorApi } from "@/service/index";
@@ -136,11 +137,11 @@ const props = defineProps({
     default: false,
   },
   casesList: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
   historyList: {
-    type: Array,
+    type: Array as PropType<any[]>,
     default: () => [],
   },
 });
@@ -324,7 +325,7 @@ const stopTask = async() => {
   isRunning.value = false;
   stopStream();
   try {
-    const res = await monitorApi.cancelMonitorAgentTask({task_id: select_task_id.value, task_count: select_task_count.value});
+    const res = await (monitorApi as any).cancelMonitorAgentTask({task_id: select_task_id.value, task_count: select_task_count.value});
     MessagePlugin.success('任务已中止');
     toHome();
   } catch (error) {
@@ -394,7 +395,7 @@ const toHistory = async(data) => {
       nextTick(() => handlerBottom());
       return;
     }
-    const res = await monitorApi.fetchListTaskLogs({
+    const res = await (monitorApi as any).fetchListTaskLogs({
       task_id,
       count_start: task_count === 999 ? -1 : (task_count - 2 > 1 ? task_count - 2 : 1),
       count_end: task_count === 999 ? 999 : task_count,
@@ -433,7 +434,7 @@ const createTask = async(case_id = '') => {
     const { ip } = route.query;
     const userInfo = getUserStore().userInfo || {};
     const user = userInfo?.login_name || userInfo?.user?.login_name || '';
-    const res = await monitorApi.createMonitorAgentTask({
+    const res = await (monitorApi as any).createMonitorAgentTask({
       query,
       user,
       ...(case_id.length === 0 ? { deep } : { deep: false }),
@@ -462,7 +463,7 @@ const createTask = async(case_id = '') => {
 };
 const loadingMore = async (data) => {
   const { task_id, task_count } = data;
-  const res = await monitorApi.fetchListTaskLogs({
+  const res = await (monitorApi as any).fetchListTaskLogs({
     task_id,
     count_start: task_count - 2 > 1 ? task_count - 2 : 1,
     count_end: task_count,

@@ -139,9 +139,9 @@
       </t-loading>
     </div>
     <table-dialog v-if="showTableModal" :isShow="showTableModal" :defaultOptions="defaultOptions" :data="selectOne"
-      :metricData="metricData" :ip="searchData?.ip || route.query.ip || ''" @close="showTableModal = false" />
+      :metricData="metricData" :ip="searchData?.ip || queryIp || ''" @close="showTableModal = false" />
     <tags-dialog v-if="showTagsModal" :isShow="showTagsModal" :data="selectName" :metricData="metricData"
-      :ip="searchData?.ip || route.query.ip || ''" @confirm="handlerChangeTags" @close="showTagsModal = false" />
+      :ip="searchData?.ip || queryIp || ''" @confirm="handlerChangeTags" @close="showTagsModal = false" />
   </div>
 </template>
 
@@ -214,7 +214,8 @@ const pathType = computed(() => {
   if (path === '/osportrait/overview' || path.indexOf('/performance/monitor') > -1) return 'osportrait';
   return 'ipDetail';
 });
-const calcHeight = computed(() => pathType.value === 'instance' ? 'calc(100vh - 210px)' : (pathType.value === 'osportrait' ? 'calc(100vh - 120px)' : 'calc(100vh - 200px)'));
+const queryIp = computed(() => (route.query.ip as string) || '');
+const calcHeight = computed(() => (pathType.value as string) === 'instance' ? 'calc(100vh - 210px)' : (pathType.value === 'osportrait' ? 'calc(100vh - 120px)' : 'calc(100vh - 200px)'));
 
 // 分组定义：与 metric_description.group_name 对齐
 const groupDefs = [
@@ -642,7 +643,7 @@ const handlerFull = (data) => {
 };
 const handlerSwitchTop = async (itemData, type) => {
   try {
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : route.query.ip;
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
     searchData.value.date = refDatePicker?.value ? refDatePicker.value.getResult() : [];
     const { interval, date } = searchData.value;
     const index = metricsListData.value.findIndex(v => v.name === itemData.name);
@@ -676,7 +677,7 @@ const handlerSwitchTop = async (itemData, type) => {
 const handlerRefresh = async (itemData) => {
   try {
     const { name, topType } = itemData;
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : route.query.ip;
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
     searchData.value.date = refDatePicker?.value ? refDatePicker.value.getResult() : [];
     const { interval, date } = searchData.value;
     const index = metricsListData.value.findIndex(v => v.name === name);
@@ -783,7 +784,7 @@ const buildCondition = (metricName: string, ip: string, interval: number, date: 
 // 获取整机数据（主图区，按用户已选指标）
 const fetchData = async () => {
   try {
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : route.query.ip;
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
     const { metricLabels, interval, date } = searchData.value;
     currentMetricLabels.value = formatList(metricLabels);
     if (!currentMetricLabels.value.length) {
@@ -817,7 +818,7 @@ const fetchData = async () => {
 // 失败时静默清空，不打扰主区域。
 const fetchKpiData = async () => {
   try {
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : route.query.ip;
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
     const { interval, date } = searchData.value;
     if (!ip || !date || date.length !== 2) { kpiData.value = []; return; }
     const conditions = KPI_METRICS.map(name => buildCondition(name, ip, interval, date));
@@ -847,7 +848,7 @@ const fetchMetrics = async () => {
 let persistedCollectLabels: any[] = [];
 const fetchCollect = async () => {
   try {
-    const { favorites = [] } = await portraitApi.fetchListFavorites();
+    const { favorites = [] } = await portraitApi.fetchListFavorites({});
     const one = favorites.length ? favorites.filter(v => v.page_key === 'default')[0] : null;
     collectLabels.value = one ? JSON.parse(one.json_value_str).metricCollect : [];
     persistedCollectLabels = [...collectLabels.value];
@@ -890,7 +891,7 @@ const handlerCollect = (name: any) => {
 const handlerChangeTags = async (val) => {
   try {
     const { tag, sync } = val;
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : route.query.ip;
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
     const { interval, date } = searchData.value;
     const one = metricData.value.find(v => v.metric_name === selectName.value.name);
     const index = metricsListData.value.findIndex(v => v.name === selectName.value.name);
