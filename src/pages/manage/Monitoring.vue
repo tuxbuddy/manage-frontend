@@ -142,10 +142,11 @@
 
         <!-- 系统瓶颈分布（epic #17 §十 层 2）：按主机窗口最高占用分档 + 偏高主机排行。
              与 KPI「最热主机」同一次拉取（loadHotHosts），阈值与 KPI 徽标一致；
+             节点筛选与页面全局筛选联动：单机模式只统计当前主机，未选节点时统计全项目。
              无数据/未选项目时如实显示空态，不把「无采样」渲染成「无瓶颈」。 -->
         <div class="chart-group" id="group-bottleneck">
           <div class="chart-group__title">
-            系统瓶颈分布<span>（最近 1 小时 · 全项目主机按最高占用分档）</span>
+            系统瓶颈分布<span>（最近 1 小时 · {{ agentId ? '当前主机' : '全项目主机' }}按最高占用分档）</span>
           </div>
           <t-loading :loading="bottleneckLoading" size="small">
             <div v-if="bottleneckRows.length" class="bottleneck-list">
@@ -1202,7 +1203,7 @@ async function fetchCounterRates(agentID: number, counterMetrics: string[], to: 
   return rates;
 }
 
-// 最热主机：一次拉取全项目最近一小时的原始点（带 agent_id），
+// 最热主机：一次拉取最近一小时的原始点（未选节点时为全项目，选了节点时只取该主机），
 // 按主机聚合出占用最高的那台，避免为每台主机各发一次请求。
 // 同一份数据顺带产出「系统瓶颈分布」（epic #17 §十 层 2）：
 // 每资源按主机窗口最高值分档计数 + 偏高主机排行；口径与 KPI「最热主机」一致。
@@ -1210,10 +1211,19 @@ const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
 
 async function loadHotHosts(to: number): Promise<void> {
   const from = to - 3600;
+  bottleneckLoading.value = true;
   try {
     const results = await Promise.all(
       HOT_METRICS.map((metric) =>
-        metricApi.query(projectId.value, { metric, from, to, limit: 10000 }).then((r) => r.list || []),
+        metricApi
+          .query(projectId.value, {
+            agent_id: agentId.value || undefined,
+            metric,
+            from,
+            to,
+            limit: 10000,
+          })
+          .then((r) => r.list || []),
       ),
     );
     const out: Record<string, { host: string; value: number }> = {};
