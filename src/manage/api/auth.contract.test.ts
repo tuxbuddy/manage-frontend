@@ -42,8 +42,13 @@ let responder: (req: CapturedRequest) => unknown = () => ({ code: 0, message: 'o
 /** 非 2xx 用例（401 会话失效）改这里。 */
 let responseStatus = 200;
 
-/** 把内存 adapter 挂到当前（按模式重建的）axios 实例上捕获请求。 */
-function installAdapter(http: AxiosInstance): void {
+/** 把内存 adapter 挂到当前（按模式重建的）axios 实例上捕获请求。
+ *
+ * sink 为每次 loadModules 新建的收集器实例（不是共享的 `requests` 变量）：
+ * 全量并发下某条用例若超时，Vitest 会继续下一条，而被丢下的旧用例异步续体
+ * 之后恢复执行时发出的请求只能写入它自己的旧 sink，不会污染下一用例的数组
+ * （issue #14 的 requests 2≠1 即此形态）。 */
+function installAdapter(http: AxiosInstance, sink: CapturedRequest[]): void {
   http.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const raw = config.headers?.toJSON?.() ?? {};
     const headers: Record<string, string> = {};
@@ -65,7 +70,7 @@ function installAdapter(http: AxiosInstance): void {
       headers,
       body,
     };
-    requests.push(captured);
+    sink.push(captured);
     return {
       data: responder(captured),
       status: responseStatus,
@@ -88,10 +93,14 @@ async function loadModules(mode: 'cookie' | 'storage') {
   const client = await import('./client');
   const account = await import('./account');
   const auth = await import('../auth');
-  requests = [];
+  // 每次重建模块图都换一个新的收集器数组实例：adapter 闭包捕获的是这个
+  // 数组对象本身，而不是模块级 `requests` 变量——超时用例的迟到请求
+  // 不会写进后续用例的数组（见 installAdapter 注释）。
+  const captured: CapturedRequest[] = [];
+  requests = captured;
   responder = () => ({ code: 0, message: 'ok', data: {} });
   responseStatus = 200;
-  installAdapter(client.http);
+  installAdapter(client.http, captured);
   return { client, account, auth };
 }
 
@@ -118,6 +127,11 @@ describe('cookie 模式请求形状（真实 axios 实例 + 内存 adapter）', 
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    // 用例间隔离：清空共享收集器与响应桩，避免残留影响下一用例。
+    requests = [];
+    responder = () => ({ code: 0, message: 'ok', data: {} });
+    responseStatus = 200;
   });
 
   it('登录：POST /api/v1/auth/login；响应体 token 即使存在也不得落地 storage', async () => {
@@ -224,6 +238,10 @@ describe('storage 模式行为不回归（迁移期 Bearer 兼容）', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    requests = [];
+    responder = () => ({ code: 0, message: 'ok', data: {} });
+    responseStatus = 200;
   });
 
   it('登录仍把 token 写入 localStorage manage_token，请求带 Bearer', async () => {
