@@ -1,7 +1,13 @@
 <template>
   <!-- 仓库详情：复刻原版 detail.vue 五 Tab（概览/软件包/任务/节点分发/仓库配置）+
        头部操作（同步/发布/编辑/上传/回收/删除）+ 分片上传抽屉 + 活跃任务轮询。 -->
-  <div class="page-container">
+  <div v-if="repoLoaded && !repo" class="page-container">
+    <t-empty title="仓库不存在或已被删除" />
+    <div class="repo-missing-actions">
+      <t-button variant="outline" @click="goBack">返回仓库列表</t-button>
+    </div>
+  </div>
+  <div v-else class="page-container">
     <div class="repo-detail-header">
       <div class="repo-detail-header__left">
         <t-button variant="text" shape="square" @click="goBack">
@@ -366,6 +372,8 @@ const router = useRouter();
 const repositoryId = computed(() => Number(route.params.id || 0));
 
 const repo = ref<Repository | null>(null);
+// 仓库单查失败且列表回退也未命中时置 true：展示空状态，避免继续向子资源接口打请求并重复弹错。
+const repoLoaded = ref(false);
 const activeTab = ref('overview');
 
 // 页面上下文：仓库详情把当前仓库交给 AI（"这个仓库怎么同步"不用再贴 ID）。
@@ -434,27 +442,33 @@ async function loadRepo() {
   // 且请求异常会中断 reloadAll()，整页静默空白（名称/创建时间为空、软件包 0 条、无任何报错）。
   // 优先按 id 单查，失败再回退到列表扫描；本函数不再向外抛错，避免拖垮后续加载。
   try {
-    const data = await repositoryApi.get(repositoryId.value);
-    repo.value = data.repository || null;
-    return;
-  } catch {
-    // 落到下面的回退逻辑
-  }
-  const projectId = Number(route.query.project_id || 0);
-  if (!projectId) {
-    repo.value = null;
-    return;
-  }
-  try {
-    const data = await repositoryApi.list(projectId, { page: 1, page_size: 200 });
-    repo.value = (data.list || []).find((item) => item.id === repositoryId.value) || null;
-  } catch {
-    repo.value = null;
+    try {
+      const data = await repositoryApi.get(repositoryId.value);
+      repo.value = data.repository || null;
+      return;
+    } catch {
+      // 落到下面的回退逻辑
+    }
+    const projectId = Number(route.query.project_id || 0);
+    if (!projectId) {
+      repo.value = null;
+      return;
+    }
+    try {
+      const data = await repositoryApi.list(projectId, { page: 1, page_size: 200 });
+      repo.value = (data.list || []).find((item) => item.id === repositoryId.value) || null;
+    } catch {
+      repo.value = null;
+    }
+  } finally {
+    repoLoaded.value = true;
   }
 }
 
 async function reloadAll() {
   await loadRepo();
+  // 仓库不存在：只展示空状态，不再并行请求软件包/任务/版本/分发（否则每个 404 各弹一次错）。
+  if (!repo.value) return;
   const jobs = [reloadPackages(), loadTasks(), loadRevisions(), loadDistributions()];
   // 只有用户看过计划面板才刷新它，避免回到页面就产生 404。
   if (scheduleLoaded.value) jobs.push(loadSchedule());
@@ -1107,7 +1121,9 @@ onMounted(async () => {
   } catch {
     agents.value = [];
   }
-  await Promise.all([reloadAll(), loadGpgKeys()]);
+  await reloadAll();
+  if (!repo.value) return;
+  await loadGpgKeys();
   // 已发布仓库直接展示当前发布版本的 Repo 配置，避免「尚未发布」的误导空态。
   if (currentRevision.value) await loadNodeConfig();
 });
@@ -1130,6 +1146,12 @@ function originLabel(origin?: string): string {
 
 <style lang="less" scoped>
 @import '@/manage/style/page';
+
+.repo-missing-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
 
 .repo-detail-header {
   display: flex;
