@@ -83,6 +83,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       { type: 'leaf', path: '/manage/projects', title: `${TERMS.PROJECT}信息` },
       { type: 'leaf', path: '/manage/organization', title: '组织架构' },
       { type: 'leaf', path: '/manage/plugins', title: '插件管理' },
+      { type: 'leaf', path: '/manage/relay', title: '中继管理' },
       { type: 'leaf', path: '/manage/agents', title: '节点准入' },
       { type: 'leaf', path: '/manage/artifacts', title: '物料管理' },
       { type: 'leaf', path: '/manage/repositories', title: '仓库管理' },

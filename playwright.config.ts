@@ -31,6 +31,9 @@ export default defineConfig({
         E2E_SERVICE_PORT: servicePort,
         ADMIN_INITIAL_PASSWORD: process.env.ADMIN_INITIAL_PASSWORD || 'e2e-admin-pass',
         AGENT_REGISTER_TOKEN: process.env.AGENT_REGISTER_TOKEN || 'e2e-agent-token',
+        // 浏览器直连 manage-service（VITE_SERVICE_API 绝对地址）是跨域请求，
+        // e2e 服务必须放行 Vite 页面来源；仅本地 e2e 进程有效。
+        CORS_ALLOW_ORIGINS: process.env.CORS_ALLOW_ORIGINS || '*',
       },
     },
     {

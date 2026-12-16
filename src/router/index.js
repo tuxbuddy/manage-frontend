@@ -194,6 +194,12 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/RepositoryOps.vue'),
       },
       {
+        path: 'relay',
+        name: 'ManageRelay',
+        meta: { title: '中继管理' },
+        component: () => import('@/pages/manage/Relay.vue'),
+      },
+      {
         path: 'ai',
         name: 'ManageAI',
         meta: { title: 'AI 系统诊断', noBreadcrumb: true },

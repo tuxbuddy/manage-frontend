@@ -145,6 +145,20 @@ export type {
   AIMessage,
 } from './ai';
 
+// 中继节点（r31）
+export { relayApi } from './relay';
+export type {
+  RelayNode,
+  RelayNodeInput,
+  RelayLink,
+  RelayExpose,
+  RelayIngress,
+  RelayLimits,
+  RelayTLS,
+  RelayPluginState,
+  RelayApplyResult,
+} from './relay';
+
 // 存储节点 / 组织
 export { storageNodeApi } from './storage';
 export type { StorageNode, StorageNodeAccess, StorageNodeOverview } from './storage';

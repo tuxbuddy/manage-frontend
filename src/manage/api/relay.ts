@@ -1,0 +1,102 @@
+// ==================== 中继节点（r31） ====================
+//
+// 通用多跳中继配置面：节点绑定一台 agent，配置层级前缀 node_id、监听地址、
+// 上游链路、暴露服务白名单、入口转发与限额/TLS；apply 把配置渲染成 relay
+// 插件清单（plugin_action configure）下发到绑定 agent（写回插件清单并重启）。
+import { del, get, post, put } from './client';
+import type { OpsTask } from './ops';
+
+export interface RelayLink {
+  peer_id: string;
+  addr: string;
+  /** self = 本节点出站连对端（默认，穿 NAT）；peer = 对端连本节点 */
+  dial: string;
+}
+
+export interface RelayExpose {
+  name: string;
+  addr: string;
+  allow_from: string[];
+}
+
+export interface RelayIngress {
+  listen: string;
+  target: string;
+  service: string;
+}
+
+export interface RelayLimits {
+  max_streams: number;
+  hop_limit: number;
+  open_timeout_ms: number;
+}
+
+export interface RelayTLS {
+  ca_file: string;
+  cert_file: string;
+  key_file: string;
+  server_name: string;
+}
+
+export interface RelayPluginState {
+  reported: boolean;
+  status?: string;
+  running: boolean;
+  enabled: boolean;
+  pid?: number;
+  last_message?: string;
+  collected_at?: string;
+}
+
+export interface RelayNode {
+  id: number;
+  project_id: number;
+  agent_id: number;
+  agent_hostname?: string;
+  agent_ip?: string;
+  name: string;
+  node_id: string;
+  enabled: boolean;
+  listen: string;
+  links: RelayLink[];
+  expose: RelayExpose[];
+  ingress: RelayIngress[];
+  limits: RelayLimits;
+  tls: RelayTLS;
+  last_apply_task_id: number;
+  last_applied_at?: string;
+  created_at: string;
+  updated_at: string;
+  plugin: RelayPluginState;
+}
+
+export interface RelayNodeInput {
+  agent_id: number;
+  name: string;
+  node_id: string;
+  enabled: boolean;
+  listen: string;
+  links: RelayLink[];
+  expose: RelayExpose[];
+  ingress: RelayIngress[];
+  limits: RelayLimits;
+  tls: RelayTLS;
+}
+
+export interface RelayApplyResult {
+  task: OpsTask;
+  node: RelayNode | null;
+}
+
+export const relayApi = {
+  list: (projectId: number) =>
+    get<{ list: RelayNode[] }>(`/api/v1/projects/${projectId}/relay/nodes`),
+  get: (id: number) => get<{ node: RelayNode }>(`/api/v1/relay/nodes/${id}`),
+  create: (projectId: number, input: RelayNodeInput) =>
+    post<{ node: RelayNode }>(`/api/v1/projects/${projectId}/relay/nodes`, input),
+  update: (id: number, input: RelayNodeInput) =>
+    put<{ node: RelayNode }>(`/api/v1/relay/nodes/${id}`, input),
+  remove: (id: number) => del<{ ok: boolean }>(`/api/v1/relay/nodes/${id}`),
+  apply: (id: number) => post<RelayApplyResult>(`/api/v1/relay/nodes/${id}/apply`),
+  yaml: (id: number) => get<{ yaml: string }>(`/api/v1/relay/nodes/${id}/yaml`),
+};

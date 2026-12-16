@@ -48,9 +48,18 @@ async function seedConsole(request: APIRequestContext): Promise<Seed> {
   });
   expect(importResp.ok()).toBeTruthy();
 
+  // 一次性注册令牌（而非共享令牌）：共享令牌注册按来源 IP 限流（burst 5 /
+  // 12s），整套用例连续 seed 六台主机会在第 6 次触发 429；一次性令牌不受限。
+  const regTokenResp = await request.post(`${API}/api/v1/agent-register-tokens`, {
+    headers: auth,
+    data: { description: `e2e-${suffix}`, ttl_hours: 1 },
+  });
+  expect(regTokenResp.ok()).toBeTruthy();
+  const regToken = (await regTokenResp.json()).data.token_value as string;
+
   // 手工资产随后被真实 agent 注册按 MAC 认领，agent_installed 置为 true 后才能上报指标。
   const registerResp = await request.post(`${API}/api/v1/agents/register`, {
-    headers: { 'X-Agent-Token': AGENT_TOKEN },
+    headers: { 'X-Register-Token': regToken },
     data: {
       agent_uuid: `e2e-${suffix}`,
       hostname,
@@ -261,6 +270,81 @@ test('项目详情页展示信息、成员、集群与仓库', async ({ page, re
   await expect(page.getByText('detail-cluster-', { exact: false }).first()).toBeVisible();
   await page.locator('.t-tabs__nav-item', { hasText: '仓库' }).click();
   await expect(page.getByText('detail-repo-', { exact: false }).first()).toBeVisible();
+});
+
+// 中继页只需要一台可绑定的主机，不依赖 agent 上报：走「手工导入」避免占用
+// agent 注册的按 IP 限流配额（全套用例连续 seed 时不至于触发 429）。
+async function seedRelayConsole(request: APIRequestContext): Promise<Seed> {
+  const login = await request.post(`${API}/api/v1/auth/login`, {
+    data: { username: 'admin', password: ADMIN_PASSWORD },
+  });
+  expect(login.ok()).toBeTruthy();
+  const loginBody = await login.json();
+  const token = loginBody.data.token as string;
+  const user = loginBody.data.user as Record<string, unknown>;
+  const auth = { Authorization: `Bearer ${token}` };
+  const suffix = Date.now().toString(36);
+  const rand = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+  const mac = `02:${rand.slice(0, 2)}:${rand.slice(2, 4)}:${rand.slice(4, 6)}:cc:dd`;
+  const projectResp = await request.post(`${API}/api/v1/projects`, {
+    headers: auth,
+    data: { name: `E2E 中继项目 ${suffix}` },
+  });
+  expect(projectResp.ok()).toBeTruthy();
+  const projectId = (await projectResp.json()).data.project.id as number;
+  const importResp = await request.post(`${API}/api/v1/projects/${projectId}/agents/import`, {
+    headers: auth,
+    data: {
+      agents: [
+        {
+          hostname: `e2e-relay-${suffix}`,
+          ip: '10.9.9.10',
+          mac,
+          server_sub_type: 'physical',
+          maintainer: 'e2e',
+        },
+      ],
+    },
+  });
+  expect(importResp.ok()).toBeTruthy();
+  const imported = await importResp.json();
+  const agentId = imported.data.list[0].id as number;
+  return { token, user, projectId, agentId };
+}
+
+test('中继管理页支持新建、下发与清单预览', async ({ page, request }) => {
+  const seed = await seedRelayConsole(request);
+  await loginAsSeededUser(page, seed);
+  const suffix = Date.now().toString(36);
+  const nodeName = `E2E 中继 ${suffix}`;
+  const nodeId = `/e2e-${suffix}/relay-a`;
+
+  await page.goto(`/#/manage/relay?project_id=${seed.projectId}`);
+  await expect(page.locator('.relay-title').first()).toBeVisible();
+
+  // 页面内新建（草稿，默认关）：绑定主机只有一个时自动预选。
+  await page.getByRole('button', { name: '新建中继节点' }).click();
+  await page.getByPlaceholder('例如 华东入口中继').fill(nodeName);
+  await page.getByPlaceholder('/dc1/relay-b').fill(nodeId);
+  await page.getByPlaceholder('0.0.0.0:9443').fill('127.0.0.1:19443');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByText(nodeName).first()).toBeVisible();
+  await expect(page.getByText('拓扑预览')).toBeVisible();
+
+  // 打开编辑弹窗确认配置回填，再关闭（用例项目内只有这一条节点）。
+  await page.locator('main').getByText('编辑', { exact: true }).first().click();
+  await expect(page.getByText(`编辑中继节点 · ${nodeName}`)).toBeVisible();
+  await page.getByRole('button', { name: '取消' }).click();
+
+  // YAML 预览：与下发同源的插件清单。
+  await page.locator('main').getByText('YAML', { exact: true }).first().click();
+  await expect(page.locator('.relay-yaml')).toContainText('name: relay');
+  await expect(page.locator('.relay-yaml')).toContainText(`node_id: ${nodeId}`);
+  await page.getByRole('button', { name: '关闭' }).click();
+
+  // 下发：生成 plugin_action configure 运维任务。
+  await page.locator('main').getByText('下发', { exact: true }).first().click();
+  await expect(page.getByText('已下发（运维任务 #', { exact: false }).first()).toBeVisible();
 });
 
 test('AI 智能助手聊天窗渲染欢迎页', async ({ page, request }) => {

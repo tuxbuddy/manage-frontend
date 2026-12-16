@@ -37,6 +37,7 @@ const RUNTIME_SURFACE_BASELINE = [
   'metricMetaApi',
   'opsApi',
   'orgApi',
+  'relayApi',
   'repositoryAIApi',
   'repositoryApi',
   'repositoryContentApi',
@@ -139,4 +140,14 @@ export type ApiTypeSurface = {
   DiagnosisTask: api.DiagnosisTask;
   DiagnosisArtifact: api.DiagnosisArtifact;
   DiagnosisCreateInput: api.DiagnosisCreateInput;
+  // r31：中继节点配置面
+  RelayNode: api.RelayNode;
+  RelayNodeInput: api.RelayNodeInput;
+  RelayLink: api.RelayLink;
+  RelayExpose: api.RelayExpose;
+  RelayIngress: api.RelayIngress;
+  RelayLimits: api.RelayLimits;
+  RelayTLS: api.RelayTLS;
+  RelayPluginState: api.RelayPluginState;
+  RelayApplyResult: api.RelayApplyResult;
 };
