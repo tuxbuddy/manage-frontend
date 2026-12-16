@@ -40,16 +40,17 @@ async function call<T = unknown>(opts: {
   method: 'get' | 'post' | 'delete';
   params?: Record<string, unknown>;
 }): Promise<T> {
-  // 读写分离：ai-service 的 GET 从 query 取参，POST（delete/cancel/confirm）
-  // 一律 json.Unmarshal 请求体。此前统一拼 query，导致三个写接口恒 400。
-  const isRead = opts.method === 'get';
+  // 参数位置按 ai-service 契约区分：GET 与 DELETE 从 query 取参（DELETE
+  // /attachments 只读 query.attachment_id，放 body 会抛 MISSING_ATTACHMENT_ID），
+  // POST（rename/pin/delete/cancel/confirm）从 JSON 请求体取参。
+  const useQuery = opts.method === 'get' || opts.method === 'delete';
   const params = opts.params ?? {};
-  const response = await fetch(isRead ? `${opts.url}${buildQuery(params)}` : opts.url, {
+  const response = await fetch(useQuery ? `${opts.url}${buildQuery(params)}` : opts.url, {
     ...authFetchOptions({
       method: opts.method.toUpperCase(),
-      headers: { 'Content-Type': 'application/json' },
+      headers: opts.method === 'delete' ? {} : { 'Content-Type': 'application/json' },
     }),
-    ...(isRead ? {} : { body: JSON.stringify(params) }),
+    ...(useQuery ? {} : { body: JSON.stringify(params) }),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
