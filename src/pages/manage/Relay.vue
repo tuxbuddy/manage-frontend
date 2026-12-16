@@ -237,6 +237,16 @@
           </t-form-item>
         </div>
 
+        <div class="relay-section-title">运行态指标（自观测）</div>
+        <div class="relay-form-grid">
+          <t-form-item label="指标上报" help="默认关闭；开启后经插件 SDK 周期上报 relay.* 指标序列">
+            <t-switch v-model="form.telemetry.enabled" />
+          </t-form-item>
+          <t-form-item label="上报周期 push_interval" help="Go duration 格式，如 60s / 10s；默认 60s">
+            <t-input v-model="form.telemetry.push_interval" :disabled="!form.telemetry.enabled" placeholder="60s" />
+          </t-form-item>
+        </div>
+
         <div class="relay-section-title">逐跳 TLS（mTLS）</div>
         <div class="relay-form-grid">
           <t-form-item label="CA 文件">
@@ -324,6 +334,7 @@ interface RelayForm {
   ingress: IngressFormRow[];
   limits: { max_streams: number; hop_limit: number; open_timeout_ms: number };
   tls: { ca_file: string; cert_file: string; key_file: string; server_name: string };
+  telemetry: { enabled: boolean; push_interval: string };
 }
 
 const { projectId, bindScope } = useProjectScope();
@@ -353,6 +364,7 @@ function emptyForm(): RelayForm {
     ingress: [],
     limits: { max_streams: 1024, hop_limit: 16, open_timeout_ms: 5000 },
     tls: { ca_file: '', cert_file: '', key_file: '', server_name: '' },
+    telemetry: { enabled: false, push_interval: '60s' },
   };
 }
 const form = reactive<RelayForm>(emptyForm());
@@ -503,6 +515,10 @@ function resetForm(row?: RelayNode) {
       key_file: row.tls?.key_file || '',
       server_name: row.tls?.server_name || '',
     },
+    telemetry: {
+      enabled: row.telemetry?.enabled || false,
+      push_interval: row.telemetry?.push_interval || '60s',
+    },
   });
 }
 
@@ -579,6 +595,10 @@ function buildPayload(): RelayNodeInput {
       cert_file: form.tls.cert_file.trim(),
       key_file: form.tls.key_file.trim(),
       server_name: form.tls.server_name.trim(),
+    },
+    telemetry: {
+      enabled: form.telemetry.enabled,
+      push_interval: form.telemetry.push_interval.trim() || '60s',
     },
   };
 }

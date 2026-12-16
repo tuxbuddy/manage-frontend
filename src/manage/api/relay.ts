@@ -38,6 +38,13 @@ export interface RelayTLS {
   server_name: string;
 }
 
+export interface RelayTelemetry {
+  /** 运行态指标上报开关（默认 false：零 SDK 握手、零序列）。 */
+  enabled: boolean;
+  /** 上报周期（Go duration 字符串，如 60s；默认 60s）。 */
+  push_interval: string;
+}
+
 export interface RelayPluginState {
   reported: boolean;
   status?: string;
@@ -63,6 +70,7 @@ export interface RelayNode {
   ingress: RelayIngress[];
   limits: RelayLimits;
   tls: RelayTLS;
+  telemetry: RelayTelemetry;
   last_apply_task_id: number;
   last_applied_at?: string;
   created_at: string;
@@ -81,6 +89,7 @@ export interface RelayNodeInput {
   ingress: RelayIngress[];
   limits: RelayLimits;
   tls: RelayTLS;
+  telemetry: RelayTelemetry;
 }
 
 export interface RelayApplyResult {
