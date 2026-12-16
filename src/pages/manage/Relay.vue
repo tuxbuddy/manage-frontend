@@ -226,6 +226,9 @@
             最近样本：{{ nodeDetail.runtime.lastTs ? formatTime(Math.floor(nodeDetail.runtime.lastTs / 1000)) : '-' }}
           </div>
         </template>
+        <div class="console-dialog-actions">
+          <t-button class="relay-detail-close" variant="outline" @click="nodeDetailVisible = false">关闭</t-button>
+        </div>
       </template>
     </t-drawer>
 

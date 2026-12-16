@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Route } from '@playwright/test';
 
 const API = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
 const ADMIN_PASSWORD = process.env.ADMIN_INITIAL_PASSWORD || 'e2e-admin-pass';
@@ -274,7 +274,7 @@ test('项目详情页展示信息、成员、集群与仓库', async ({ page, re
 
 // 中继页只需要一台可绑定的主机，不依赖 agent 上报：走「手工导入」避免占用
 // agent 注册的按 IP 限流配额（全套用例连续 seed 时不至于触发 429）。
-async function seedRelayConsole(request: APIRequestContext): Promise<Seed> {
+async function seedRelayConsole(request: APIRequestContext, agentCount = 1): Promise<Seed & { agentIds: number[] }> {
   const login = await request.post(`${API}/api/v1/auth/login`, {
     data: { username: 'admin', password: ADMIN_PASSWORD },
   });
@@ -284,8 +284,17 @@ async function seedRelayConsole(request: APIRequestContext): Promise<Seed> {
   const user = loginBody.data.user as Record<string, unknown>;
   const auth = { Authorization: `Bearer ${token}` };
   const suffix = Date.now().toString(36);
-  const rand = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
-  const mac = `02:${rand.slice(0, 2)}:${rand.slice(2, 4)}:${rand.slice(4, 6)}:cc:dd`;
+  const agents = Array.from({ length: agentCount }, (_, idx) => {
+    const rand = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+    const mac = `02:${rand.slice(0, 2)}:${rand.slice(2, 4)}:${rand.slice(4, 6)}:${String(idx + 10).padStart(2, '0')}:dd`;
+    return {
+      hostname: `e2e-relay-${suffix}-${idx + 1}`,
+      ip: `10.9.9.${10 + idx}`,
+      mac,
+      server_sub_type: 'physical',
+      maintainer: 'e2e',
+    };
+  });
   const projectResp = await request.post(`${API}/api/v1/projects`, {
     headers: auth,
     data: { name: `E2E 中继项目 ${suffix}` },
@@ -294,26 +303,23 @@ async function seedRelayConsole(request: APIRequestContext): Promise<Seed> {
   const projectId = (await projectResp.json()).data.project.id as number;
   const importResp = await request.post(`${API}/api/v1/projects/${projectId}/agents/import`, {
     headers: auth,
-    data: {
-      agents: [
-        {
-          hostname: `e2e-relay-${suffix}`,
-          ip: '10.9.9.10',
-          mac,
-          server_sub_type: 'physical',
-          maintainer: 'e2e',
-        },
-      ],
-    },
+    data: { agents },
   });
   expect(importResp.ok()).toBeTruthy();
   const imported = await importResp.json();
-  const agentId = imported.data.list[0].id as number;
-  return { token, user, projectId, agentId };
+  const agentIds = (imported.data.list as Array<{ id: number }>).map((item) => item.id);
+  return { token, user, projectId, agentId: agentIds[0], agentIds };
 }
 
-test('中继管理页支持新建、下发与清单预览', async ({ page, request }) => {
+test('中继管理页支持新建、下发与清单预览（关闭指标无轮询）', async ({ page, request }) => {
   const seed = await seedRelayConsole(request);
+  const metricRequests: string[] = [];
+  page.on('request', (req) => {
+    const url = req.url();
+    if (/\/api\/v1\/projects\/\d+\/metrics(\?|$)/.test(url) && url.includes('relay.')) {
+      metricRequests.push(url);
+    }
+  });
   await loginAsSeededUser(page, seed);
   const suffix = Date.now().toString(36);
   const nodeName = `E2E 中继 ${suffix}`;
@@ -331,6 +337,15 @@ test('中继管理页支持新建、下发与清单预览', async ({ page, reque
   await expect(page.getByText(nodeName).first()).toBeVisible();
   await expect(page.getByText('拓扑预览')).toBeVisible();
 
+  // telemetry 关闭：无轮询提示、无 relay.* 指标请求；详情抽屉提示未开启指标。
+  await expect(page.getByText('运行态指标每', { exact: false })).toHaveCount(0);
+  const topologyRow = page.locator('.relay-topology__row', { hasText: nodeName });
+  await topologyRow.getByText('详情', { exact: true }).click();
+  await expect(page.getByText('该节点未开启运行态指标', { exact: false })).toBeVisible();
+  await page.locator('.relay-detail-close').click();
+  await expect(page.getByText('该节点未开启运行态指标', { exact: false })).toBeHidden();
+  expect(metricRequests).toHaveLength(0);
+
   // 打开编辑弹窗确认配置回填，再关闭（用例项目内只有这一条节点）。
   await page.locator('main').getByText('编辑', { exact: true }).first().click();
   await expect(page.getByText(`编辑中继节点 · ${nodeName}`)).toBeVisible();
@@ -345,6 +360,238 @@ test('中继管理页支持新建、下发与清单预览', async ({ page, reque
   // 下发：生成 plugin_action configure 运维任务。
   await page.locator('main').getByText('下发', { exact: true }).first().click();
   await expect(page.getByText('已下发（运维任务 #', { exact: false }).first()).toBeVisible();
+  expect(metricRequests).toHaveLength(0);
+});
+
+test('中继管理页开启指标后展示运行态、下发失败原因与 YAML 差异', async ({ page, request }) => {
+  const seed = await seedRelayConsole(request, 2);
+  const auth = { Authorization: `Bearer ${seed.token}` };
+  const suffix = Date.now().toString(36);
+  const rootPrefix = `/e2e-${suffix}/root`;
+  const childPrefix = `${rootPrefix}/child`;
+  const rootName = `E2E 根中继 ${suffix}`;
+  const childName = `E2E 子中继 ${suffix}`;
+  const nodeInput = (agentId: number, name: string, nodeId: string, links: Array<Record<string, string>>) => ({
+    agent_id: agentId,
+    name,
+    node_id: nodeId,
+    enabled: false,
+    listen: '127.0.0.1:19443',
+    links,
+    expose: [],
+    ingress: [],
+    limits: { max_streams: 1024, hop_limit: 16, open_timeout_ms: 5000 },
+    tls: { ca_file: '', cert_file: '', key_file: '', server_name: '' },
+    telemetry: { enabled: true, push_interval: '10s' },
+  });
+  const rootResp = await request.post(`${API}/api/v1/projects/${seed.projectId}/relay/nodes`, {
+    headers: auth,
+    data: nodeInput(seed.agentIds[0], rootName, rootPrefix, []),
+  });
+  expect(rootResp.ok()).toBeTruthy();
+  const rootId = (await rootResp.json()).data.node.id as number;
+  const childResp = await request.post(`${API}/api/v1/projects/${seed.projectId}/relay/nodes`, {
+    headers: auth,
+    data: nodeInput(seed.agentIds[1], childName, childPrefix, [
+      { peer_id: rootPrefix, addr: '127.0.0.1:19443', dial: 'self' },
+    ]),
+  });
+  expect(childResp.ok()).toBeTruthy();
+
+  const corsHeaders = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'access-control-allow-headers': '*',
+  };
+  const fulfillJson = (route: Route, data: unknown) =>
+    route.fulfill({
+      status: 200,
+      headers: { ...corsHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 0, message: 'ok', data }),
+    });
+  const handlePreflight = async (route: Route) => {
+    await route.fulfill({ status: 204, headers: corsHeaders });
+  };
+
+  const now = Math.floor(Date.now() / 1000);
+  const currentYaml = [
+    'name: relay',
+    'version: "1.0"',
+    'config:',
+    `  node_id: ${rootPrefix}`,
+    '  telemetry:',
+    '    enabled: true',
+    '    push_interval: 10s',
+    '',
+  ].join('\n');
+  let appliedYaml = currentYaml.replace('push_interval: 10s', 'push_interval: 30s');
+  let childParentConnected: number | null = null;
+  let taskStatus: 'failed' | 'success' = 'failed';
+  let trackedTaskId = 0;
+  const metricRequests: string[] = [];
+
+  // 指标 mock：根节点持续上报；子节点初始无样本（降级「未上报」），可通过刷新切换断链/在线。
+  await page.route(/\/api\/v1\/projects\/\d+\/metrics(\?|$)/, async (route, req) => {
+    if (req.method() === 'OPTIONS') return handlePreflight(route);
+    const metric = new URL(req.url()).searchParams.get('metric') || '';
+    metricRequests.push(metric);
+    const samples: Array<Record<string, unknown>> = [];
+    const push = (agentId: number, value: number, tags = '') => samples.push({
+      id: samples.length + 1,
+      agent_id: agentId,
+      metric,
+      value,
+      tags,
+      ts: now - 5,
+    });
+    const childReported = childParentConnected !== null;
+    switch (metric) {
+    case 'relay.parent_connected':
+      push(seed.agentIds[0], 0);
+      if (childReported) push(seed.agentIds[1], childParentConnected as number);
+      break;
+    case 'relay.children':
+      push(seed.agentIds[0], 2);
+      if (childReported) push(seed.agentIds[1], 0);
+      break;
+    case 'relay.streams_active':
+      push(seed.agentIds[0], 1);
+      if (childReported) push(seed.agentIds[1], 1);
+      break;
+    case 'relay.streams_total':
+      push(seed.agentIds[0], 5);
+      if (childReported) push(seed.agentIds[1], 3);
+      break;
+    case 'relay.reconnects_total':
+      push(seed.agentIds[0], 1);
+      if (childReported) push(seed.agentIds[1], 0);
+      break;
+    case 'relay.dial_failures_total':
+      push(seed.agentIds[0], 0);
+      if (childReported) push(seed.agentIds[1], 0);
+      break;
+    case 'relay.open_total':
+      push(seed.agentIds[0], 3, 'result=ok');
+      push(seed.agentIds[0], 1, 'result=denied');
+      if (childReported) push(seed.agentIds[1], 2, 'result=ok');
+      break;
+    default:
+      break;
+    }
+    await fulfillJson(route, { list: samples });
+  });
+
+  // YAML mock：当前配置固定；最近成功下发内容随用例切换（待下发 → 一致）。
+  await page.route(new RegExp(`/api/v1/relay/nodes/${rootId}/yaml$`), async (route, req) => {
+    if (req.method() === 'OPTIONS') return handlePreflight(route);
+    await fulfillJson(route, { yaml: currentYaml });
+  });
+
+  // 运维任务 mock：下发后先返回失败原因，随后切成功并携带最近下发 YAML。
+  await page.route(/\/api\/v1\/ops-tasks\/\d+(\?|$)/, async (route, req) => {
+    if (req.method() === 'OPTIONS') return handlePreflight(route);
+    const match = new URL(req.url()).pathname.match(/\/api\/v1\/ops-tasks\/(\d+)$/);
+    const taskId = match ? Number(match[1]) : trackedTaskId;
+    if (req.method() !== 'GET') return route.continue();
+    await fulfillJson(route, {
+      task: {
+        id: taskId,
+        project_id: seed.projectId,
+        action: 'plugin_action',
+        status: taskStatus,
+        summary: 'plugin_action configure relay',
+        payload: { plugin: 'relay', action: 'configure', config: appliedYaml },
+        creator_id: 1,
+        creator_name: 'e2e',
+        created_at: now,
+        reason: taskStatus === 'failed' ? 'relay 配置校验失败' : '',
+        targets: [{
+          id: taskId * 100,
+          task_id: taskId,
+          agent_id: seed.agentIds[0],
+          hostname: 'e2e-relay',
+          ip: '10.9.9.10',
+          status: taskStatus,
+          message: taskStatus === 'failed' ? 'relay 配置校验失败' : 'ok',
+        }],
+      },
+    });
+  });
+
+  await loginAsSeededUser(page, seed);
+  const relayUrl = `/#/manage/relay?project_id=${seed.projectId}`;
+  await page.goto(relayUrl);
+  const rootRow = page.locator('.relay-topology__row', { hasText: rootName });
+  const childRow = page.locator('.relay-topology__row', { hasText: childName });
+  await expect(rootRow).toBeVisible();
+  await expect(childRow).toBeVisible();
+
+  // 开启指标后自动轮询 7 个 relay.* 指标；根节点在线，子节点暂无样本显示「未上报」。
+  await expect(page.getByText('运行态指标每 15s 刷新', { exact: false })).toBeVisible();
+  await expect(rootRow).toContainText('根节点在线');
+  await expect(rootRow).toContainText('子会话 2 · 活跃流 1 · 累计流 5');
+  await expect(rootRow).toContainText('重连 1 / 拨号失败 0');
+  await expect(childRow).toContainText('未上报');
+  await expect.poll(() => metricRequests.length).toBeGreaterThanOrEqual(7);
+
+  // 无数据降级：子节点详情抽屉提示未上报，不报错。
+  await childRow.getByText('详情', { exact: true }).click();
+  await expect(page.getByText('未上报：节点尚未上报 relay.* 指标', { exact: false })).toBeVisible();
+  await page.locator('.relay-detail-close').click();
+  await expect(page.getByText('未上报：节点尚未上报 relay.* 指标', { exact: false })).toBeHidden();
+
+  // 断链 → 在线状态更新。
+  childParentConnected = 0;
+  await page.getByText('刷新状态', { exact: true }).click();
+  await expect(childRow).toContainText('上游断开');
+  childParentConnected = 1;
+  await page.getByText('刷新状态', { exact: true }).click();
+  await expect(childRow).toContainText('上游在线');
+  await expect(childRow).toContainText('子会话 0 · 活跃流 1 · 累计流 3');
+
+  // 根节点详情：指标格与最近 OPEN 结果分布。
+  await rootRow.getByText('详情', { exact: true }).click();
+  await expect(page.getByText('最近 OPEN 结果分布')).toBeVisible();
+  await expect(page.locator('.relay-detail-grid')).toContainText('无上游（根节点）');
+  await expect(page.locator('.relay-open-results')).toContainText('ok 3');
+  await expect(page.locator('.relay-open-results')).toContainText('denied 1');
+  await page.locator('.relay-detail-close').click();
+  await expect(page.getByText('最近 OPEN 结果分布')).toBeHidden();
+
+  // 下发失败：行内展示任务状态、失败原因，并可跳转运维任务详情。
+  const rootTableRow = page.locator('tbody tr', { hasText: rootName });
+  const applyRespPromise = page.waitForResponse(
+    (resp) => resp.url().includes(`/api/v1/relay/nodes/${rootId}/apply`) && resp.request().method() === 'POST',
+  );
+  await rootTableRow.getByText('下发', { exact: true }).click();
+  const applyResp = await applyRespPromise;
+  expect(applyResp.ok()).toBeTruthy();
+  trackedTaskId = (await applyResp.json()).data.task.id as number;
+  await expect(rootTableRow).toContainText(`任务 #${trackedTaskId}`);
+  await expect(rootTableRow).toContainText('下发失败');
+  await expect(rootTableRow).toContainText('relay 配置校验失败');
+  await rootTableRow.getByText('运维任务详情', { exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`task_id=${trackedTaskId}`));
+  await expect(page.getByText(`任务详情 · #${trackedTaskId}`, { exact: false })).toBeVisible();
+
+  // YAML 差异：待下发（+1 / -1，行级高亮）与一致两种状态。
+  taskStatus = 'success';
+  await page.goto(relayUrl);
+  const rootTableRow2 = page.locator('tbody tr', { hasText: rootName });
+  await expect(rootTableRow2).toBeVisible();
+  await rootTableRow2.getByText('YAML', { exact: true }).click();
+  await expect(page.locator('.relay-yaml')).toContainText(`node_id: ${rootPrefix}`);
+  await expect(page.getByText('待下发（+1 / -1）')).toBeVisible();
+  await expect(page.locator('.relay-diff-line.is-del')).toContainText('push_interval: 30s');
+  await expect(page.locator('.relay-diff-line.is-add')).toContainText('push_interval: 10s');
+  await page.getByRole('button', { name: '关闭' }).click();
+  await expect(page.getByText('待下发（+1 / -1）')).toBeHidden();
+
+  appliedYaml = currentYaml;
+  await rootTableRow2.getByText('YAML', { exact: true }).click();
+  await expect(page.getByText('一致', { exact: true })).toBeVisible();
+  await expect(page.getByText('当前配置与最近成功下发内容一致。', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: '关闭' }).click();
 });
 
 test('AI 智能助手聊天窗渲染欢迎页', async ({ page, request }) => {
