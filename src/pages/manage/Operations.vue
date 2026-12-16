@@ -127,6 +127,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -150,6 +151,7 @@ const actions = [
   { value: 'plugin_action', label: '插件操作（plugin_action）' },
 ];
 
+const route = useRoute();
 const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
 const rows = ref<OpsTask[]>([]);
@@ -407,6 +409,11 @@ onMounted(async () => {
   try {
     await bindScope();
     await Promise.all([loadAgents(), load()]);
+    // 支持从其他页面（如中继管理下发任务）带 task_id 直达任务详情。
+    const deepLinkTaskId = Number(route.query.task_id);
+    if (Number.isFinite(deepLinkTaskId) && deepLinkTaskId > 0) {
+      await openDetail({ id: deepLinkTaskId } as OpsTask);
+    }
     refreshTimer = setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 15000);

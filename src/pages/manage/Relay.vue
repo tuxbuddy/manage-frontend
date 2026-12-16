@@ -104,6 +104,18 @@
         <template #last_apply="{ row }">
           <div>{{ formatTime(row.last_applied_at, 'm') }}</div>
           <div v-if="needsApply(row)" class="relay-pending">配置已变更，待下发</div>
+          <template v-if="taskStates[row.id]">
+            <div class="relay-task-line">
+              <t-tag size="small" variant="light" :theme="taskStatusTheme(taskStates[row.id].status)">
+                {{ taskStatusLabel(taskStates[row.id].status) }}
+              </t-tag>
+              <span class="relay-muted">任务 #{{ taskStates[row.id].taskId }}</span>
+            </div>
+            <div v-if="taskStates[row.id].reason && isFailedTaskStatus(taskStates[row.id].status)" class="relay-task-error">
+              {{ taskStates[row.id].reason }}
+            </div>
+            <t-link theme="primary" @click="goTaskDetail(row)">运维任务详情</t-link>
+          </template>
           <div v-else-if="row.last_apply_task_id" class="relay-muted">
             任务 #{{ row.last_apply_task_id }}
           </div>
@@ -125,7 +137,13 @@
       <div class="relay-topology__head">
         <span class="relay-topology__title">拓扑预览</span>
         <span class="relay-muted">按 node_id 层级缩进展示（父 → 子即请求转发方向）</span>
+        <span v-if="anyTelemetryEnabled" class="relay-muted relay-topology__poll">
+          运行态指标每 {{ RUNTIME_POLL_MS / 1000 }}s 刷新
+          <template v-if="runtimeLastAt"> · 最近 {{ runtimeLastAt }}</template>
+        </span>
+        <t-link v-if="anyTelemetryEnabled" theme="primary" :loading="runtimeLoading" @click="refreshRuntime">刷新状态</t-link>
       </div>
+      <div v-if="runtimeError" class="relay-runtime-error">实时指标加载失败，当前显示最近一次状态</div>
       <div
         v-for="item in topology"
         :key="item.id"
@@ -139,9 +157,77 @@
           {{ item.enabled ? '启用' : '停用' }}
         </t-tag>
         <span class="relay-muted">{{ item.agent_hostname || item.agent_ip || `主机 #${item.agent_id}` }}</span>
+        <template v-if="anyTelemetryEnabled">
+          <t-tag size="small" variant="light" :theme="linkStateTheme(item)">{{ linkStateLabel(item) }}</t-tag>
+          <template v-if="item.runtime?.reported">
+            <span class="relay-muted">子会话 {{ item.runtime.children ?? '-' }} · 活跃流 {{ item.runtime.activeStreams ?? '-' }} · 累计流 {{ item.runtime.streamsTotal ?? '-' }}</span>
+            <span v-if="item.runtime.reconnects || item.runtime.dialFailures" class="relay-muted">
+              重连 {{ item.runtime.reconnects ?? 0 }} / 拨号失败 {{ item.runtime.dialFailures ?? 0 }}
+            </span>
+          </template>
+          <span v-else-if="!item.telemetry?.enabled" class="relay-muted">未开启指标</span>
+          <span v-else class="relay-muted">未上报</span>
+        </template>
         <span v-if="item.linkText" class="relay-topology__link">{{ item.linkText }}</span>
+        <t-link theme="primary" class="relay-topology__detail" @click="openNodeDetail(item)">详情</t-link>
       </div>
     </div>
+
+    <!-- 节点运行详情抽屉（#15）：实时链路状态 + 最近 OPEN 结果分布 -->
+    <t-drawer
+      v-model:visible="nodeDetailVisible"
+      :header="`节点运行详情 · ${nodeDetail?.name || ''}`"
+      size="660px"
+      :footer="false"
+    >
+      <template v-if="nodeDetail">
+        <div class="relay-detail-meta">
+          <code>{{ nodeDetail.node_id }}</code>
+          <span class="relay-muted">{{ nodeDetail.agent_hostname || nodeDetail.agent_ip || `主机 #${nodeDetail.agent_id}` }}</span>
+          <t-tag size="small" :theme="linkStateTheme(nodeDetail)" variant="light">{{ linkStateLabel(nodeDetail) }}</t-tag>
+        </div>
+        <t-alert
+          v-if="!nodeDetail.telemetry?.enabled"
+          theme="info"
+          message="该节点未开启运行态指标（telemetry.enabled=false）。开启并下发后这里会显示链路状态与 OPEN 结果分布。"
+        />
+        <t-alert
+          v-else-if="!nodeDetail.runtime?.reported"
+          theme="warning"
+          message="未上报：节点尚未上报 relay.* 指标（可能 agent 未升级、插件未开启 telemetry 或指标延迟）。"
+        />
+        <template v-else>
+          <div class="relay-detail-grid">
+            <div class="relay-detail-cell">
+              <span class="relay-muted">上游连接</span>
+              <strong>{{ nodeDetail.hasUpstream ? (Number(nodeDetail.runtime.parentConnected || 0) === 1 ? '在线' : '断开') : '无上游（根节点）' }}</strong>
+            </div>
+            <div class="relay-detail-cell"><span class="relay-muted">子会话</span><strong>{{ nodeDetail.runtime.children ?? '-' }}</strong></div>
+            <div class="relay-detail-cell"><span class="relay-muted">活跃 stream</span><strong>{{ nodeDetail.runtime.activeStreams ?? '-' }}</strong></div>
+            <div class="relay-detail-cell"><span class="relay-muted">累计 stream</span><strong>{{ nodeDetail.runtime.streamsTotal ?? '-' }}</strong></div>
+            <div class="relay-detail-cell"><span class="relay-muted">重连次数</span><strong>{{ nodeDetail.runtime.reconnects ?? '-' }}</strong></div>
+            <div class="relay-detail-cell"><span class="relay-muted">拨号失败</span><strong>{{ nodeDetail.runtime.dialFailures ?? '-' }}</strong></div>
+          </div>
+          <div class="relay-section-title">最近 OPEN 结果分布</div>
+          <div class="relay-open-results">
+            <span
+              v-for="code in RELAY_OPEN_RESULTS"
+              :key="code"
+              class="relay-result-chip"
+              :class="{
+                'is-ok': code === 'ok' && (nodeDetail.runtime.openResults[code] || 0) > 0,
+                'is-error': code !== 'ok' && (nodeDetail.runtime.openResults[code] || 0) > 0,
+              }"
+            >
+              {{ code }} {{ nodeDetail.runtime.openResults[code] || 0 }}
+            </span>
+          </div>
+          <div class="relay-muted relay-detail-time">
+            最近样本：{{ nodeDetail.runtime.lastTs ? formatTime(Math.floor(nodeDetail.runtime.lastTs / 1000)) : '-' }}
+          </div>
+        </template>
+      </template>
+    </t-drawer>
 
     <!-- 新建 / 编辑中继节点 -->
     <t-dialog
@@ -281,11 +367,33 @@
       v-model:visible="yamlVisible"
       :header="`下发清单预览 · ${yamlTitle}`"
       :footer="false"
-      width="760px"
+      width="860px"
       :close-on-overlay-click="false"
     >
       <t-loading :loading="yamlLoading" size="small">
+        <div class="relay-yaml-section-title">当前配置 YAML</div>
         <pre class="relay-yaml">{{ yamlText }}</pre>
+        <div class="relay-yaml-section-title relay-yaml-diff-head">
+          与最近成功下发配置的差异
+          <t-tag v-if="yamlDiff.status === 'same'" size="small" theme="success" variant="light">一致</t-tag>
+          <t-tag v-else-if="yamlDiff.status === 'different'" size="small" theme="warning" variant="light">
+            待下发（+{{ yamlDiff.added }} / -{{ yamlDiff.removed }}）
+          </t-tag>
+          <t-tag v-else size="small" theme="default" variant="light">暂无成功下发记录</t-tag>
+        </div>
+        <div v-if="yamlDiff.status === 'different'" class="relay-diff-box">
+          <div
+            v-for="(line, idx) in yamlDiff.lines"
+            :key="idx"
+            class="relay-diff-line"
+            :class="`is-${line.type}`"
+          >
+            <span class="relay-diff-mark">{{ line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ' }}</span>
+            <span>{{ line.text }}</span>
+          </div>
+        </div>
+        <div v-else-if="yamlDiff.status === 'same'" class="relay-muted">当前配置与最近成功下发内容一致。</div>
+        <div v-else class="relay-muted">该节点尚无成功下发记录，无法比对。</div>
       </t-loading>
       <div class="console-dialog-actions">
         <t-space size="10px">
@@ -298,13 +406,36 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { manageApi, relayApi, type Agent, type RelayNode, type RelayNodeInput } from '@/manage/api';
+import {
+  manageApi,
+  metricApi,
+  opsApi,
+  relayApi,
+  type Agent,
+  type OpsTask,
+  type RelayNode,
+  type RelayNodeInput,
+} from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { notifyError } from '@/manage/notify';
 import { useProjectScope } from '@/manage/projectScope';
+import {
+  RELAY_OPEN_RESULTS,
+  RELAY_RUNTIME_METRICS,
+  isTerminalTaskStatus,
+  latestSuccessfulRelayTask,
+  relayTaskConfig,
+  summarizeRelayRuntime,
+  summarizeYamlDiff,
+  taskFailureReason,
+  type DiffLine,
+  type RelayMetricInput,
+  type RelayRuntimeState,
+} from '@/pages/manage/utils/relay-observability';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
@@ -338,6 +469,7 @@ interface RelayForm {
 }
 
 const { projectId, bindScope } = useProjectScope();
+const router = useRouter();
 const rows = ref<RelayNode[]>([]);
 const agents = ref<Agent[]>([]);
 const loading = ref(false);
@@ -351,6 +483,31 @@ const yamlVisible = ref(false);
 const yamlLoading = ref(false);
 const yamlTitle = ref('');
 const yamlText = ref('');
+const yamlDiff = ref<{ status: 'same' | 'different' | 'none'; lines: DiffLine[]; added: number; removed: number }>({
+  status: 'none', lines: [], added: 0, removed: 0,
+});
+
+// 运行态指标轮询（仅当至少一个节点开启 telemetry.enabled 时发起请求；无节点/关闭时零请求）。
+const RUNTIME_POLL_MS = 15000;
+const runtimeByAgent = ref<Record<number, RelayRuntimeState>>({});
+const runtimeLoading = ref(false);
+const runtimeError = ref(false);
+const runtimeLastAt = ref('');
+let runtimeTimer: ReturnType<typeof setInterval> | null = null;
+let runtimeLoadingFlag = false;
+
+// 节点运行详情抽屉
+const nodeDetailVisible = ref(false);
+const nodeDetailId = ref(0);
+
+interface TaskTrackState {
+  taskId: number;
+  status: string;
+  reason: string;
+  updatedAt: number;
+}
+const taskStates = ref<Record<number, TaskTrackState>>({});
+const taskTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 function emptyForm(): RelayForm {
   return {
@@ -383,7 +540,7 @@ const columns = [
   { colKey: 'expose', title: '暴露服务', width: 150 },
   { colKey: 'status', title: '运行状态', width: 120 },
   { colKey: 'enabled', title: '启用', width: 80 },
-  { colKey: 'last_apply', title: '最近下发', width: 170 },
+  { colKey: 'last_apply', title: '最近下发', width: 220 },
   { colKey: 'action', title: '操作', width: 230 },
 ];
 
@@ -415,6 +572,8 @@ const enabledCount = computed(() => rows.value.filter((row) => row.enabled).leng
 const runningCount = computed(() => rows.value.filter((row) => row.plugin?.running).length);
 const pendingCount = computed(() => rows.value.filter((row) => needsApply(row)).length);
 
+const anyTelemetryEnabled = computed(() => rows.value.some((row) => row.telemetry?.enabled === true));
+
 const topology = computed(() =>
   [...rows.value]
     .sort((a, b) => a.node_id.localeCompare(b.node_id))
@@ -424,8 +583,183 @@ const topology = computed(() =>
       linkText: (row.links || [])
         .map((link) => `${link.dial === 'peer' ? '←' : '→'} ${link.peer_id}`)
         .join('  '),
+      hasUpstream: (row.links || []).length > 0,
+      runtime: runtimeByAgent.value[row.agent_id],
     })),
 );
+
+type TopologyItem = (typeof topology.value)[number];
+
+const nodeDetail = computed(() => {
+  const row = rows.value.find((item) => item.id === nodeDetailId.value);
+  if (!row) return null;
+  return {
+    ...row,
+    hasUpstream: (row.links || []).length > 0,
+    runtime: runtimeByAgent.value[row.agent_id],
+  };
+});
+
+function linkStateLabel(item: { telemetry?: { enabled?: boolean }; runtime?: RelayRuntimeState; hasUpstream?: boolean }): string {
+  if (!item.telemetry?.enabled) return '未开启指标';
+  if (!item.runtime?.reported) return '未上报';
+  if (!item.hasUpstream) {
+    return Number(item.runtime.children || 0) > 0 ? '根节点在线' : '无上下游会话';
+  }
+  return Number(item.runtime.parentConnected || 0) === 1 ? '上游在线' : '上游断开';
+}
+
+function linkStateTheme(item: { telemetry?: { enabled?: boolean }; runtime?: RelayRuntimeState; hasUpstream?: boolean }): 'success' | 'danger' | 'default' {
+  if (!item.telemetry?.enabled || !item.runtime?.reported) return 'default';
+  if (!item.hasUpstream) return Number(item.runtime.children || 0) > 0 ? 'success' : 'default';
+  return Number(item.runtime.parentConnected || 0) === 1 ? 'success' : 'danger';
+}
+
+async function loadRelayRuntime() {
+  if (!projectId.value || !anyTelemetryEnabled.value) return;
+  if (runtimeLoadingFlag) return;
+  runtimeLoadingFlag = true;
+  runtimeLoading.value = true;
+  const to = Math.floor(Date.now() / 1000);
+  const from = to - 300;
+  try {
+    const settled = await Promise.allSettled(
+      RELAY_RUNTIME_METRICS.map((metric) =>
+        metricApi.query(projectId.value as number, { metric, from, to, limit: 5000 }).then((res) => ({
+          metric,
+          samples: res.list || [],
+        })),
+      ),
+    );
+    const inputs: RelayMetricInput[] = [];
+    let rejected = 0;
+    settled.forEach((result) => {
+      if (result.status === 'fulfilled') inputs.push(result.value);
+      else rejected += 1;
+    });
+    if (!inputs.length) {
+      runtimeError.value = true;
+      return;
+    }
+    runtimeError.value = rejected > 0;
+    runtimeByAgent.value = summarizeRelayRuntime(inputs);
+    runtimeLastAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
+  } catch {
+    runtimeError.value = true;
+  } finally {
+    runtimeLoadingFlag = false;
+    runtimeLoading.value = false;
+  }
+}
+
+function stopRuntimePolling() {
+  if (runtimeTimer) {
+    clearInterval(runtimeTimer);
+    runtimeTimer = null;
+  }
+}
+
+function syncRuntimePolling() {
+  if (!projectId.value || !anyTelemetryEnabled.value) {
+    stopRuntimePolling();
+    runtimeByAgent.value = {};
+    runtimeError.value = false;
+    runtimeLastAt.value = '';
+    return;
+  }
+  if (runtimeTimer) return;
+  loadRelayRuntime();
+  runtimeTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') loadRelayRuntime();
+  }, RUNTIME_POLL_MS);
+}
+
+function refreshRuntime() {
+  loadRelayRuntime();
+}
+
+function openNodeDetail(item: TopologyItem) {
+  nodeDetailId.value = item.id;
+  nodeDetailVisible.value = true;
+}
+
+function setTaskState(nodeId: number, state: TaskTrackState) {
+  taskStates.value = { ...taskStates.value, [nodeId]: state };
+}
+
+function clearTaskTimer(nodeId: number) {
+  const timer = taskTimers.get(nodeId);
+  if (timer) {
+    clearTimeout(timer);
+    taskTimers.delete(nodeId);
+  }
+}
+
+function trackTask(nodeId: number, taskId: number) {
+  clearTaskTimer(nodeId);
+  const poll = async () => {
+    try {
+      const data = await opsApi.get(taskId);
+      const task = data.task as OpsTask;
+      const status = String(task.status || 'pending').toLowerCase();
+      setTaskState(nodeId, { taskId, status, reason: taskFailureReason(task), updatedAt: Date.now() });
+      if (!isTerminalTaskStatus(status)) {
+        taskTimers.set(nodeId, setTimeout(poll, 2000));
+        return;
+      }
+      taskTimers.delete(nodeId);
+      if (status === 'success') {
+        MessagePlugin.success(`下发完成（任务 #${taskId}）`);
+        await load();
+      } else {
+        MessagePlugin.warning(`下发任务 #${taskId} 未成功：${taskFailureReason(task) || status}`);
+      }
+    } catch (error: any) {
+      setTaskState(nodeId, {
+        taskId,
+        status: 'unknown',
+        reason: '任务状态查询失败，请跳转运维任务详情查看',
+        updatedAt: Date.now(),
+      });
+      taskTimers.delete(nodeId);
+    }
+  };
+  poll();
+}
+
+function taskStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending': return '等待执行';
+    case 'running': return '执行中';
+    case 'success': return '下发成功';
+    case 'failed': return '下发失败';
+    case 'partial_success': return '部分成功';
+    case 'timeout': return '执行超时';
+    case 'canceled': return '已取消';
+    case 'unknown': return '状态未知';
+    default: return status || '未知';
+  }
+}
+
+function taskStatusTheme(status: string): 'success' | 'warning' | 'danger' | 'primary' | 'default' {
+  if (status === 'success') return 'success';
+  if (status === 'pending' || status === 'running') return 'primary';
+  if (status === 'failed' || status === 'partial_success' || status === 'timeout' || status === 'canceled' || status === 'unknown') return 'danger';
+  return 'default';
+}
+
+function isFailedTaskStatus(status: string): boolean {
+  return ['failed', 'partial_success', 'timeout', 'canceled', 'unknown'].includes(status);
+}
+
+function goTaskDetail(row: RelayNode) {
+  const taskId = taskStates.value[row.id]?.taskId || row.last_apply_task_id;
+  if (!taskId) return;
+  router.push({
+    path: '/manage/operations',
+    query: { project_id: String(projectId.value), task_id: String(taskId) },
+  });
+}
 
 function pluginStatusLabel(row: RelayNode): string {
   const plugin = row.plugin;
@@ -469,6 +803,7 @@ async function load() {
   try {
     const data = await relayApi.list(projectId.value);
     rows.value = data.list || [];
+    syncRuntimePolling();
   } catch (error: any) {
     notifyError(error, '加载中继节点失败');
   } finally {
@@ -629,7 +964,8 @@ async function submitForm(applyAfter: boolean) {
     editorVisible.value = false;
     if (applyAfter) {
       const applied = await relayApi.apply(saved.node.id);
-      MessagePlugin.success(`已保存并下发（任务 #${applied.task.id}），agent 重启后生效`);
+      MessagePlugin.success(`已保存并下发（任务 #${applied.task.id}），正在跟踪执行状态`);
+      trackTask(saved.node.id, applied.task.id);
     } else {
       MessagePlugin.success('已保存；点击「下发」后写入绑定主机的 relay 插件清单');
     }
@@ -645,7 +981,8 @@ async function applyNode(row: RelayNode) {
   applyingId.value = row.id;
   try {
     const data = await relayApi.apply(row.id);
-    MessagePlugin.success(`已下发（运维任务 #${data.task.id}），agent 重启后生效`);
+    MessagePlugin.success(`已下发（运维任务 #${data.task.id}），正在跟踪执行状态`);
+    trackTask(row.id, data.task.id);
     await load();
   } catch (error: any) {
     notifyError(error, '下发失败');
@@ -674,14 +1011,41 @@ function onDelete(row: RelayNode) {
   });
 }
 
+async function loadLastSuccessfulYaml(row: RelayNode): Promise<string> {
+  if (!row.last_apply_task_id || !projectId.value) return '';
+  try {
+    const detail = await opsApi.get(row.last_apply_task_id);
+    if (String(detail.task?.status || '').toLowerCase() === 'success') {
+      const config = relayTaskConfig(detail.task);
+      if (config) return config;
+    }
+  } catch {
+    // fall through to task list lookup
+  }
+  try {
+    const list = await opsApi.list(projectId.value, {
+      page: 1,
+      page_size: 50,
+      action: 'plugin_action',
+      agent_id: row.agent_id,
+    });
+    return relayTaskConfig(latestSuccessfulRelayTask(list.list || []));
+  } catch {
+    return '';
+  }
+}
+
 async function previewYaml(row: RelayNode) {
   yamlTitle.value = row.name;
   yamlText.value = '';
+  yamlDiff.value = { status: 'none', lines: [], added: 0, removed: 0 };
   yamlVisible.value = true;
   yamlLoading.value = true;
   try {
     const data = await relayApi.yaml(row.id);
     yamlText.value = data.yaml || '';
+    const applied = await loadLastSuccessfulYaml(row);
+    yamlDiff.value = summarizeYamlDiff(yamlText.value, applied);
   } catch (error: any) {
     notifyError(error, '加载下发清单失败');
     yamlVisible.value = false;
@@ -701,6 +1065,12 @@ async function copyYaml() {
 
 watch(projectId, (id) => {
   if (id) load();
+});
+
+onBeforeUnmount(() => {
+  stopRuntimePolling();
+  taskTimers.forEach((timer) => clearTimeout(timer));
+  taskTimers.clear();
 });
 
 onMounted(async () => {
@@ -796,6 +1166,7 @@ onMounted(async () => {
 
 .relay-topology__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding-top: 4px;
@@ -867,7 +1238,7 @@ onMounted(async () => {
 }
 
 .relay-yaml {
-  max-height: 460px;
+  max-height: 360px;
   margin: 0;
   padding: 12px;
   overflow: auto;
@@ -877,5 +1248,140 @@ onMounted(async () => {
   background: #f7f8fa;
   border-radius: 4px;
   white-space: pre;
+}
+
+.relay-task-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.relay-task-error {
+  max-width: 220px;
+  margin: 4px 0;
+  color: var(--td-error-color);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.relay-topology__poll {
+  margin-left: auto;
+}
+
+.relay-topology__detail {
+  margin-left: 10px;
+  flex-shrink: 0;
+}
+
+.relay-runtime-error {
+  margin-bottom: 6px;
+  color: var(--td-warning-color);
+  font-size: 12px;
+}
+
+.relay-yaml-section-title {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.relay-yaml-diff-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.relay-diff-box {
+  max-height: 260px;
+  padding: 8px 0;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #f7f8fa;
+  border-radius: 4px;
+}
+
+.relay-diff-line {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px;
+  white-space: pre;
+
+  &.is-add {
+    color: #1a7f37;
+    background: #e6ffec;
+  }
+
+  &.is-del {
+    color: #cf222e;
+    background: #ffebe9;
+  }
+}
+
+.relay-diff-mark {
+  width: 10px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.relay-detail-meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.relay-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.relay-detail-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #fafbfc;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+
+  strong {
+    font-size: 16px;
+  }
+}
+
+.relay-open-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.relay-result-chip {
+  padding: 2px 8px;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--td-bg-color-component);
+  border-radius: 4px;
+
+  &.is-ok {
+    color: var(--td-success-color);
+    background: var(--td-success-color-light);
+  }
+
+  &.is-error {
+    color: var(--td-error-color);
+    background: var(--td-error-color-light);
+  }
+}
+
+.relay-detail-time {
+  margin-top: 6px;
 }
 </style>
