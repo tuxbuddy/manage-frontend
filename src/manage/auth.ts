@@ -31,7 +31,9 @@ export function resolveAuthMode(raw: unknown): AuthMode {
  * globalThis 间接读取（无则返回 undefined）。
  */
 function readViteEnv(name: string): string | undefined {
-  const { env } = import.meta as unknown as { env?: Record<string, string> };
+  // 必须直接写 import.meta.env 成员访问（不能解构 import.meta）：Vite dev 的
+  // importAnalysis 与生产构建 define 只识别字面 `import.meta.env`。
+  const env = (import.meta as unknown as { env?: Record<string, string> }).env;
   if (env && env[name] !== undefined) return env[name];
   const proc = (globalThis as { process?: { env?: Record<string, string> } }).process;
   return proc?.env?.[name];

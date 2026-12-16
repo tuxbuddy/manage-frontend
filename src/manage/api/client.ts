@@ -16,7 +16,10 @@ import { AUTH_MODE, CSRF_HEADER_NAME, manageSession, readCsrfToken, redirectToLo
 // 与 auth.ts 的 readViteEnv 同一读取逻辑（优先 import.meta.env，单测环境回落
 // process.env；浏览器包体无 Node process，回落通道恒为 undefined 不生效）。
 function readServiceBase(): string {
-  const { env } = import.meta as unknown as { env?: Record<string, string> };
+  // 注意必须直接写 import.meta.env 成员访问：Vite dev 的 importAnalysis 与
+  // 生产构建的 define 只识别字面形态；解构 `const { env } = import.meta`
+  // 会被原样保留导致运行时 env 恒 undefined。
+  const env = (import.meta as unknown as { env?: Record<string, string> }).env;
   if (env && env.VITE_SERVICE_API !== undefined) return env.VITE_SERVICE_API;
   const proc = (globalThis as { process?: { env?: Record<string, string> } }).process;
   return proc?.env?.VITE_SERVICE_API ?? '';
