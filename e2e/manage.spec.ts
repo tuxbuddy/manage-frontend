@@ -349,6 +349,8 @@ test('中继管理页支持新建、下发与清单预览（关闭指标无轮�
   // 打开编辑弹窗确认配置回填，再关闭（用例项目内只有这一条节点）。
   await page.locator('main').getByText('编辑', { exact: true }).first().click();
   await expect(page.getByText(`编辑中继节点 · ${nodeName}`)).toBeVisible();
+  // 证书签发开关关闭：页面只保留手工路径模式，不展示控制面签发来源选项。
+  await expect(page.getByText('控制面签发（推荐）', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '取消' }).click();
 
   // YAML 预览：与下发同源的插件清单。
@@ -592,6 +594,134 @@ test('中继管理页开启指标后展示运行态、下发失败原因与 YAML
   await expect(page.getByText('一致', { exact: true })).toBeVisible();
   await expect(page.getByText('当前配置与最近成功下发内容一致。', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: '关闭' }).click();
+});
+
+test('中继管理页控制面签发证书来源、状态展示与一键签发', async ({ page, request }) => {
+  const seed = await seedRelayConsole(request);
+  const nowIso = new Date().toISOString();
+  const nodeId = 901;
+  const baseNode = {
+    id: nodeId,
+    project_id: seed.projectId,
+    agent_id: seed.agentId,
+    agent_hostname: 'e2e-relay-cert',
+    agent_ip: '10.9.9.10',
+    name: '控制面中继证书节点',
+    node_id: '/dc9/cert-a',
+    enabled: true,
+    listen: '0.0.0.0:9443',
+    links: [],
+    expose: [{ name: 'http', addr: '127.0.0.1:18081', allow_from: [] }],
+    ingress: [],
+    limits: { max_streams: 1024, hop_limit: 16, open_timeout_ms: 5000 },
+    tls: {
+      cert_source: 'control_plane',
+      ca_file: '',
+      cert_file: '',
+      key_file: '',
+      server_name: '',
+      verify_identity: true,
+      crl_file: '',
+    },
+    telemetry: { enabled: false, push_interval: '60s' },
+    last_apply_task_id: 0,
+    created_at: nowIso,
+    updated_at: nowIso,
+    plugin: { reported: true, status: 'running', running: true, enabled: true },
+  };
+  const certState = {
+    issuance_enabled: true,
+    ca_configured: true,
+    cert_source: 'control_plane',
+    node_id: '/dc9/cert-a',
+    serial: 'abcdef123456',
+    fingerprint: 'a'.repeat(64),
+    not_before: nowIso,
+    not_after: new Date(Date.now() + 7 * 86400000).toISOString(),
+    revoked: false,
+    active: true,
+    renewal_due: false,
+    renew_before: new Date(Date.now() + 2 * 86400000).toISOString(),
+  };
+  const corsHeaders = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'access-control-allow-headers': '*',
+  };
+  const fulfill = (route, data) =>
+    route.fulfill({
+      status: 200,
+      headers: { ...corsHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 0, message: 'ok', data }),
+    });
+  const regexList = new RegExp(`/api/v1/projects/${seed.projectId}/relay/nodes$`);
+  await page.route(regexList, async (route, req) => {
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    await fulfill(route, { list: [baseNode], cert_issuance_enabled: true });
+  });
+  await page.route(new RegExp(`/api/v1/relay/nodes/${nodeId}/certificate$`), async (route, req) => {
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    await fulfill(route, { certificate: certState });
+  });
+  await page.route(new RegExp(`/api/v1/relay/nodes/${nodeId}/certificate/issue$`), async (route, req) => {
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    const issued = { ...certState, serial: 'fresh999serial' };
+    await fulfill(route, {
+      certificate: issued,
+      task: {
+        id: 555, project_id: seed.projectId, action: 'plugin_action', status: 'pending',
+        summary: 'plugin_action to 1 agents', payload: { plugin: 'relay', action: 'configure', certificate_id: 1 },
+        creator_id: 1, creator_name: 'e2e', created_at: Math.floor(Date.now() / 1000),
+      },
+      node: baseNode,
+    });
+  });
+  await page.route('**/api/v1/ops-tasks/555', async (route, req) => {
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    await fulfill(route, {
+      task: {
+        id: 555, project_id: seed.projectId, action: 'plugin_action', status: 'success',
+        summary: 'plugin_action to 1 agents', payload: { plugin: 'relay', action: 'configure', certificate_id: 1 },
+        creator_id: 1, creator_name: 'e2e', created_at: Math.floor(Date.now() / 1000),
+        targets: [{ id: 1, task_id: 555, agent_id: seed.agentId, status: 'success', message: 'ok' }],
+      },
+    });
+  });
+
+  await loginAsSeededUser(page, seed);
+  await page.goto(`/#/manage/relay?project_id=${seed.projectId}`);
+  await expect(page.getByText('控制面中继证书节点').first()).toBeVisible();
+  await page.locator('main').getByText('编辑', { exact: true }).first().click();
+  await expect(page.getByText('控制面签发（推荐）', { exact: true })).toBeVisible();
+
+  // 证书状态/过期时间/指纹展示（来自 GET /certificate）。
+  await expect(page.getByText('签发状态')).toBeVisible();
+  await expect(page.getByText('abcdef123456')).toBeVisible();
+  await expect(page.getByText('a'.repeat(64))).toBeVisible();
+  await expect(page.getByText('有效期至')).toBeVisible();
+
+  // 切到手工路径模式显示路径输入，再切回控制面模式。
+  await page.getByText('本机路径手工配置', { exact: true }).click();
+  await expect(page.getByPlaceholder('/etc/manage-agent/relay/ca.crt')).toBeVisible();
+  await page.getByText('控制面签发（推荐）', { exact: true }).click();
+  await expect(page.getByText('abcdef123456')).toBeVisible();
+
+  // 一键签发并下发：状态更新为新序列号并跟踪任务。
+  await page.getByRole('button', { name: '一键签发并下发' }).click();
+  await expect(page.getByText('fresh999serial')).toBeVisible();
+  await expect(page.getByText('签发并下发（运维任务 #555）', { exact: false }).first()).toBeVisible();
 });
 
 test('AI 智能助手聊天窗渲染欢迎页', async ({ page, request }) => {

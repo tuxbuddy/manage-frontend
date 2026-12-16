@@ -32,10 +32,15 @@ export interface RelayLimits {
 }
 
 export interface RelayTLS {
+  /** manual=本机路径手工配置；control_plane=控制面签发（manage-service#81） */
+  cert_source?: 'manual' | 'control_plane' | string;
   ca_file: string;
   cert_file: string;
   key_file: string;
   server_name: string;
+  /** 握手强制校验证书身份与 node_id 一致（默认 false 保持仅 CA 校验） */
+  verify_identity?: boolean;
+  crl_file?: string;
 }
 
 export interface RelayTelemetry {
@@ -97,10 +102,33 @@ export interface RelayApplyResult {
   node: RelayNode | null;
 }
 
+export interface RelayCertificateStatus {
+  issuance_enabled: boolean;
+  ca_configured: boolean;
+  cert_source: string;
+  node_id: string;
+  serial?: string;
+  fingerprint?: string;
+  not_before?: string;
+  not_after?: string;
+  revoked: boolean;
+  revoked_at?: string;
+  active: boolean;
+  renewal_due: boolean;
+  renew_before?: string;
+}
+
+export interface RelayCertificateIssueResult {
+  certificate: RelayCertificateStatus;
+  task: OpsTask;
+  node: RelayNode | null;
+}
+
 export const relayApi = {
   list: (projectId: number) =>
-    get<{ list: RelayNode[] }>(`/api/v1/projects/${projectId}/relay/nodes`),
-  get: (id: number) => get<{ node: RelayNode }>(`/api/v1/relay/nodes/${id}`),
+    get<{ list: RelayNode[]; cert_issuance_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/nodes`),
+  get: (id: number) =>
+    get<{ node: RelayNode; cert_issuance_enabled?: boolean }>(`/api/v1/relay/nodes/${id}`),
   create: (projectId: number, input: RelayNodeInput) =>
     post<{ node: RelayNode }>(`/api/v1/projects/${projectId}/relay/nodes`, input),
   update: (id: number, input: RelayNodeInput) =>
@@ -108,4 +136,12 @@ export const relayApi = {
   remove: (id: number) => del<{ ok: boolean }>(`/api/v1/relay/nodes/${id}`),
   apply: (id: number) => post<RelayApplyResult>(`/api/v1/relay/nodes/${id}/apply`),
   yaml: (id: number) => get<{ yaml: string }>(`/api/v1/relay/nodes/${id}/yaml`),
+  certificate: (id: number) =>
+    get<{ certificate: RelayCertificateStatus }>(`/api/v1/relay/nodes/${id}/certificate`),
+  issueCertificate: (id: number) =>
+    post<RelayCertificateIssueResult>(`/api/v1/relay/nodes/${id}/certificate/issue`),
+  renewCertificate: (id: number) =>
+    post<RelayCertificateIssueResult>(`/api/v1/relay/nodes/${id}/certificate/renew`),
+  revokeCertificate: (id: number) =>
+    post<{ certificate: RelayCertificateStatus }>(`/api/v1/relay/nodes/${id}/certificate/revoke`),
 };

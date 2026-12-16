@@ -157,6 +157,8 @@ export type {
   RelayTLS,
   RelayPluginState,
   RelayApplyResult,
+  RelayCertificateStatus,
+  RelayCertificateIssueResult,
 } from './relay';
 
 // 存储节点 / 组织

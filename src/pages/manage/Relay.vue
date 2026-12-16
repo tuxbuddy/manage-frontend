@@ -337,7 +337,75 @@
         </div>
 
         <div class="relay-section-title">逐跳 TLS（mTLS）</div>
-        <div class="relay-form-grid">
+        <div v-if="certIssuanceEnabled" class="relay-form-grid">
+          <t-form-item
+            label="证书来源"
+            help="控制面签发会自动落盘到 agent 的 data_dir/relay/tls 并写入清单；手工模式沿用本机路径"
+          >
+            <t-radio-group v-model="form.tls.cert_source" @change="onCertSourceChange">
+              <t-radio value="manual">本机路径手工配置</t-radio>
+              <t-radio value="control_plane">控制面签发（推荐）</t-radio>
+            </t-radio-group>
+          </t-form-item>
+        </div>
+        <template v-if="certIssuanceEnabled && form.tls.cert_source === 'control_plane'">
+          <t-alert
+            theme="info"
+            class="relay-tls-tip"
+            message="控制面将签发绑定 node_id 的证书（CN=relay:<node_id>，SAN URI=relay://<node_id>），下发后由 agent 落盘到 data_dir/relay/tls（0600）并写入 relay.yaml。保存配置后可一键签发/续签/吊销。"
+          />
+          <div v-if="editorId" class="relay-cert-box">
+            <div class="relay-cert-line">
+              <span class="relay-muted">签发状态</span>
+              <t-tag v-if="certStatus?.active" size="small" theme="success" variant="light">
+                {{ certStatus?.renewal_due ? '即将到期（建议续签）' : '有效' }}
+              </t-tag>
+              <t-tag v-else-if="certStatus?.revoked" size="small" theme="danger" variant="light">已吊销</t-tag>
+              <t-tag v-else size="small" theme="default" variant="light">未签发</t-tag>
+              <template v-if="certStatus?.serial">
+                <span class="relay-muted">序列号</span>
+                <code>{{ certStatus.serial }}</code>
+              </template>
+            </div>
+            <div v-if="certStatus?.serial" class="relay-cert-line">
+              <span class="relay-muted">有效期至</span>
+              <span>{{ formatTime(certStatus?.not_after, 'm') }}</span>
+              <span v-if="certStatus.revoked_at" class="relay-muted">
+                吊销时间 {{ formatTime(certStatus.revoked_at, 'm') }}
+              </span>
+            </div>
+            <div v-if="certStatus?.fingerprint" class="relay-cert-line">
+              <span class="relay-muted">指纹 (SHA-256)</span>
+              <code class="relay-cert-fp">{{ certStatus.fingerprint }}</code>
+            </div>
+            <t-space size="8px">
+              <t-button size="small" theme="primary" :loading="certLoading" @click="issueNodeCertificate(editorId)">
+                一键签发并下发
+              </t-button>
+              <t-button
+                size="small"
+                variant="outline"
+                :loading="certLoading"
+                :disabled="!certStatus?.active"
+                @click="renewNodeCertificate(editorId)"
+              >
+                续签
+              </t-button>
+              <t-button
+                size="small"
+                variant="outline"
+                theme="danger"
+                :loading="certLoading"
+                :disabled="!certStatus?.serial || certStatus?.revoked"
+                @click="revokeNodeCertificate(editorId)"
+              >
+                吊销
+              </t-button>
+            </t-space>
+          </div>
+          <div v-else class="relay-muted relay-cert-hint">保存配置后可在此一键签发并下发到绑定主机。</div>
+        </template>
+        <div v-else class="relay-form-grid">
           <t-form-item label="CA 文件">
             <t-input v-model="form.tls.ca_file" placeholder="/etc/manage-agent/relay/ca.crt" />
           </t-form-item>
@@ -351,8 +419,17 @@
             <t-input v-model="form.tls.server_name" placeholder="缺省取对端地址主机名" />
           </t-form-item>
         </div>
-        <t-alert theme="warning" class="relay-tls-tip">
+        <div class="relay-form-grid">
+          <t-form-item
+            label="证书身份绑定校验（verify_identity）"
+            help="默认关闭（仅 CA 校验）；开启后握手强制校验对端证书身份 == Hello node_id（控制面签发证书使用 SAN URI relay://<node_id>）"
+          >
+            <t-switch v-model="form.tls.verify_identity" />
+          </t-form-item>
+        </div>
+        <t-alert v-if="!certIssuanceEnabled || form.tls.cert_source !== 'control_plane'" theme="warning" class="relay-tls-tip">
           ca_file / cert_file / key_file 必须三项同时配置才启用 mTLS；全部留空表示明文传输，仅限可信内网或实验环境。
+          verify_identity 开启时必须配置 mTLS。
         </t-alert>
 
         <div class="console-dialog-actions">
@@ -420,6 +497,7 @@ import {
   relayApi,
   type Agent,
   type OpsTask,
+  type RelayCertificateStatus,
   type RelayNode,
   type RelayNodeInput,
 } from '@/manage/api';
@@ -467,7 +545,15 @@ interface RelayForm {
   expose: ExposeFormRow[];
   ingress: IngressFormRow[];
   limits: { max_streams: number; hop_limit: number; open_timeout_ms: number };
-  tls: { ca_file: string; cert_file: string; key_file: string; server_name: string };
+  tls: {
+    cert_source: string;
+    ca_file: string;
+    cert_file: string;
+    key_file: string;
+    server_name: string;
+    verify_identity: boolean;
+    crl_file: string;
+  };
   telemetry: { enabled: boolean; push_interval: string };
 }
 
@@ -489,6 +575,10 @@ const yamlText = ref('');
 const yamlDiff = ref<{ status: 'same' | 'different' | 'none'; lines: DiffLine[]; added: number; removed: number }>({
   status: 'none', lines: [], added: 0, removed: 0,
 });
+// 控制面证书签发（manage-service#81）：开关关闭时页面只保留手工路径模式。
+const certIssuanceEnabled = ref(false);
+const certStatus = ref<RelayCertificateStatus | null>(null);
+const certLoading = ref(false);
 
 // 运行态指标轮询（仅当至少一个节点开启 telemetry.enabled 时发起请求；无节点/关闭时零请求）。
 const RUNTIME_POLL_MS = 15000;
@@ -523,7 +613,15 @@ function emptyForm(): RelayForm {
     expose: [],
     ingress: [],
     limits: { max_streams: 1024, hop_limit: 16, open_timeout_ms: 5000 },
-    tls: { ca_file: '', cert_file: '', key_file: '', server_name: '' },
+    tls: {
+      cert_source: 'manual',
+      ca_file: '',
+      cert_file: '',
+      key_file: '',
+      server_name: '',
+      verify_identity: false,
+      crl_file: '',
+    },
     telemetry: { enabled: false, push_interval: '60s' },
   };
 }
@@ -806,6 +904,7 @@ async function load() {
   try {
     const data = await relayApi.list(projectId.value);
     rows.value = data.list || [];
+    certIssuanceEnabled.value = data.cert_issuance_enabled === true;
     syncRuntimePolling();
   } catch (error: any) {
     notifyError(error, '加载中继节点失败');
@@ -848,10 +947,13 @@ function resetForm(row?: RelayNode) {
       open_timeout_ms: row.limits?.open_timeout_ms || 5000,
     },
     tls: {
+      cert_source: certIssuanceEnabled.value && row.tls?.cert_source === 'control_plane' ? 'control_plane' : 'manual',
       ca_file: row.tls?.ca_file || '',
       cert_file: row.tls?.cert_file || '',
       key_file: row.tls?.key_file || '',
       server_name: row.tls?.server_name || '',
+      verify_identity: row.tls?.verify_identity === true,
+      crl_file: row.tls?.crl_file || '',
     },
     telemetry: {
       enabled: row.telemetry?.enabled || false,
@@ -862,8 +964,81 @@ function resetForm(row?: RelayNode) {
 
 function openCreate() {
   editorId.value = 0;
+  certStatus.value = null;
   resetForm();
   editorVisible.value = true;
+}
+
+async function loadCertificateStatus(nodeId: number) {
+  try {
+    const data = await relayApi.certificate(nodeId);
+    certStatus.value = data.certificate;
+  } catch {
+    certStatus.value = null;
+  }
+}
+
+function onCertSourceChange(value: unknown) {
+  if (String(value) === 'control_plane' && editorId.value && certIssuanceEnabled.value) {
+    loadCertificateStatus(editorId.value);
+    return;
+  }
+  if (String(value) !== 'control_plane') certStatus.value = null;
+}
+
+function issueNodeCertificate(nodeId: number) {
+  if (!nodeId) return;
+  certLoading.value = true;
+  Promise.resolve()
+    .then(() => relayApi.issueCertificate(nodeId))
+    .then(async (data) => {
+      certStatus.value = data.certificate;
+      MessagePlugin.success(`已签发并下发（运维任务 #${data.task.id}），正在跟踪执行状态`);
+      trackTask(nodeId, data.task.id);
+      await load();
+    })
+    .catch((error: any) => notifyError(error, '签发失败'))
+    .finally(() => { certLoading.value = false; });
+}
+
+function renewNodeCertificate(nodeId: number) {
+  if (!nodeId) return;
+  certLoading.value = true;
+  Promise.resolve()
+    .then(() => relayApi.renewCertificate(nodeId))
+    .then(async (data) => {
+      certStatus.value = data.certificate;
+      MessagePlugin.success(`已续签并下发（运维任务 #${data.task.id}），正在跟踪执行状态`);
+      trackTask(nodeId, data.task.id);
+      await load();
+    })
+    .catch((error: any) => notifyError(error, '续签失败'))
+    .finally(() => { certLoading.value = false; });
+}
+
+function revokeNodeCertificate(nodeId: number) {
+  if (!nodeId) return;
+  const dialog = DialogPlugin.confirm({
+    header: '吊销中继证书',
+    body: '吊销后该节点当前证书会立即进入 CRL，后续新握手将被拒绝；如需恢复请重新签发。',
+    confirmBtn: { content: '吊销', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      certLoading.value = true;
+      try {
+        const data = await relayApi.revokeCertificate(nodeId);
+        certStatus.value = data.certificate;
+        MessagePlugin.success('证书已吊销');
+        dialog.destroy();
+        await load();
+      } catch (error: any) {
+        notifyError(error, '吊销失败');
+      } finally {
+        certLoading.value = false;
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
 }
 
 // 主机列表异步加载完成时若新建弹窗仍开着且只有一台候选主机，补上默认绑定。
@@ -875,8 +1050,12 @@ watch(projectAgents, (list) => {
 
 function openEdit(row: RelayNode) {
   editorId.value = row.id;
+  certStatus.value = null;
   resetForm(row);
   editorVisible.value = true;
+  if (certIssuanceEnabled.value && row.tls?.cert_source === 'control_plane') {
+    loadCertificateStatus(row.id);
+  }
 }
 
 function addLink() {
@@ -929,10 +1108,13 @@ function buildPayload(): RelayNodeInput {
       open_timeout_ms: Number(form.limits.open_timeout_ms) || 0,
     },
     tls: {
+      cert_source: form.tls.cert_source || 'manual',
       ca_file: form.tls.ca_file.trim(),
       cert_file: form.tls.cert_file.trim(),
       key_file: form.tls.key_file.trim(),
       server_name: form.tls.server_name.trim(),
+      verify_identity: Boolean(form.tls.verify_identity),
+      crl_file: form.tls.crl_file ? form.tls.crl_file.trim() : '',
     },
     telemetry: {
       enabled: form.telemetry.enabled,
@@ -1238,6 +1420,36 @@ onMounted(async () => {
 
 .relay-tls-tip {
   margin-top: 4px;
+}
+
+.relay-cert-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #fafbfc;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+}
+
+.relay-cert-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.relay-cert-line code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.relay-cert-fp {
+  word-break: break-all;
+}
+
+.relay-cert-hint {
+  margin-top: 8px;
 }
 
 .relay-yaml {
