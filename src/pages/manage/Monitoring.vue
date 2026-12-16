@@ -1073,6 +1073,8 @@ async function loadAgents() {
 // 瓶颈分布/最热主机与所选指标无关（固定 HOT_METRICS），随查询一并刷新，
 // 避免清空指标选择后分布区停在旧数据。
 async function query() {
+  // 指标选择弹层里的「查询 / 整机指标」也走这里：发起查询即收起弹层，避免遮挡刚刷新的图表。
+  metricPopupVisible.value = false;
   if (!projectId.value) {
     // 无项目作用域时不发起查询：如实结束加载态，分布区显示空态而非永久占位；
     // 同时作废在途请求，避免旧响应在无作用域/切项目后回填。
