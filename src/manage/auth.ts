@@ -17,6 +17,8 @@
  * 治理（process env 覆盖 .env 文件），见迁移文档第 4/5 节。
  */
 
+import { shallowRef } from 'vue';
+
 export type AuthMode = 'storage' | 'cookie';
 
 /** 读取 VITE_AUTH_MODE；非法值一律回落 storage（不破坏现有流程）。 */
@@ -116,18 +118,21 @@ const storageSession: ManageSession = {
 // ---------------- cookie 模式（BFF 会话脚手架） ----------------
 
 // 内存缓存用户信息：仅运行期可读，不落 localStorage/sessionStorage。
-let cookieUser: ManageUser | null = null;
+// 使用 shallowRef 而非普通变量：cookie 模式下 restoreSession 是异步的，
+// 布局/侧栏/页面里的 computed(() => manageSession.user()) 必须能在 /auth/me
+// 恢复用户后自动重新求值，否则整页刷新后超管菜单与权限判断会被缓存为 null。
+const cookieUser = shallowRef<ManageUser | null>(null);
 
 const cookieSession: ManageSession = {
   token: (): string => '',
-  user: (): ManageUser | null => cookieUser,
+  user: (): ManageUser | null => cookieUser.value,
   save(_token: string | undefined, user: ManageUser): void {
-    cookieUser = user;
+    cookieUser.value = user;
   },
   clear(): void {
-    cookieUser = null;
+    cookieUser.value = null;
   },
-  isAuthenticated: (): boolean => cookieUser !== null,
+  isAuthenticated: (): boolean => cookieUser.value !== null,
 };
 
 export const manageSession: ManageSession = AUTH_MODE === 'cookie' ? cookieSession : storageSession;

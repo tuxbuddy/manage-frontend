@@ -106,6 +106,19 @@ describe('auth module (cookie mode, BFF session)', () => {
     expect(auth.manageSession.isAuthenticated()).toBe(false);
   });
 
+  it('exposes the in-memory user reactively so computed permissions update after restore', async () => {
+    const { computed } = await import('vue');
+    const auth = await loadAuthModule('cookie');
+    const isSuperAdmin = computed(() => auth.manageSession.user()?.is_super_admin === true);
+    expect(isSuperAdmin.value).toBe(false);
+
+    auth.manageSession.save(undefined, USER);
+    expect(isSuperAdmin.value).toBe(true);
+
+    auth.manageSession.clear();
+    expect(isSuperAdmin.value).toBe(false);
+  });
+
   it('authFetchOptions requests credentials and echoes the CSRF token on unsafe methods', async () => {
     const auth = await loadAuthModule('cookie');
 

@@ -49,7 +49,7 @@
       </t-head-menu>
     </div>
 
-    <div class="console-body">
+    <div v-if="sessionReady" class="console-body">
       <aside v-if="showSidebar" class="console-sidebar">
         <!-- 侧栏按 nav.ts 的观测域结构渲染（issue #10 + epic TuxBuddy#17 验收①）：
              观测域分组居前（含 §十 四层观测导航），管理域（含软件仓库）收敛进
@@ -139,6 +139,8 @@ const passwordSaving = ref(false);
 const passwordForm = reactive({ old_password: '', new_password: '' });
 const reloadKey = ref(0);
 const collapsed = ref(false);
+// cookie 模式会话恢复异步完成：恢复前不挂载子页面，避免页面 setup 把用户判成未登录。
+const sessionReady = ref(false);
 
 // 403 页不带侧栏；AI 助手保留侧栏但隐藏页签（聊天窗自带标题栏、自带会话列表）。
 const showSidebar = computed(() => route.path !== '/manage/403');
@@ -160,8 +162,12 @@ onMounted(async () => {
   // 刷新后恢复会话（issue #3）：storage 模式同步读 localStorage；cookie 模式
   // HttpOnly 会话前端不可读，由 restoreSession 调 GET /api/v1/auth/me 恢复
   // 内存用户，401/会话失效在其内部统一清理并跳登录页。
-  if (!manageSession.isAuthenticated()) {
-    await restoreSession();
+  try {
+    if (!manageSession.isAuthenticated()) {
+      await restoreSession();
+    }
+  } finally {
+    sessionReady.value = true;
   }
 });
 onBeforeUnmount(() => window.removeEventListener('resize', autoCollapse));
