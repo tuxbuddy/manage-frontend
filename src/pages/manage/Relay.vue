@@ -173,6 +173,85 @@
       </div>
     </div>
 
+    <div v-if="aclEnabled || auditEnabled" class="relay-acl">
+      <div class="relay-acl__head">
+        <span class="relay-topology__title">访问控制与 OPEN 审计</span>
+        <span class="relay-muted">ACL 默认拒绝、deny 规则优先；修改规则后请对节点重新「下发」生效。</span>
+      </div>
+      <div v-if="aclEnabled" class="relay-acl__section">
+        <div class="relay-acl__subhead">
+          <span>ACL 规则（{{ aclRules.length }}）</span>
+          <t-button size="small" theme="primary" @click="openAclCreate">新建规则</t-button>
+        </div>
+        <t-table row-key="id" size="small" :data="aclRules" :columns="aclColumns" stripe hover>
+          <template #services="{ row }">
+            <span v-if="row.services && row.services.length">{{ row.services.join(', ') }}</span>
+            <span v-else class="relay-muted">全部服务</span>
+          </template>
+          <template #enabled="{ row }">
+            <t-tag size="small" :theme="row.enabled ? 'success' : 'default'" variant="light">
+              {{ row.enabled ? '启用' : '停用' }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <t-space size="8px" separator="|">
+              <t-link theme="primary" @click="openAclEdit(row)">编辑</t-link>
+              <t-link theme="danger" @click="removeAclRule(row)">删除</t-link>
+            </t-space>
+          </template>
+        </t-table>
+        <t-empty v-if="!aclRules.length" title="暂无 ACL 规则：开启 ACL 后未匹配规则的 OPEN 默认拒绝" />
+      </div>
+      <div v-if="auditEnabled" class="relay-acl__section">
+        <div class="relay-acl__subhead">
+          <span>OPEN 审计（共 {{ auditTotal }} 条）</span>
+          <t-space size="8px">
+            <t-input v-model="auditFilter.node_id" clearable placeholder="节点 node_id" style="width: 170px" size="small" />
+            <t-select v-model="auditFilter.result" clearable :options="auditResultOptions" placeholder="结果" size="small" style="width: 140px" />
+            <t-button size="small" :loading="auditLoading" @click="loadOpenAudit">查询</t-button>
+          </t-space>
+        </div>
+        <t-table row-key="id" size="small" :data="auditRows" :columns="auditColumns" stripe hover>
+          <template #result="{ row }">
+            <t-tag size="small" variant="light" :theme="row.result === 'ok' ? 'success' : 'danger'">{{ row.result }}</t-tag>
+          </template>
+          <template #observed_at="{ row }">{{ formatTime(row.observed_at, 's') }}</template>
+        </t-table>
+        <t-empty v-if="!auditRows.length" title="暂无 OPEN 审计记录" />
+      </div>
+    </div>
+
+    <t-dialog
+      v-model:visible="aclDialogVisible"
+      :header="aclEditingId ? '编辑 ACL 规则' : '新建 ACL 规则'"
+      width="540px"
+      :close-on-overlay-click="false"
+    >
+      <t-form label-width="120px">
+        <t-form-item label="来源前缀">
+          <t-input v-model="aclForm.source_prefix" placeholder="如 /dc1/relay-a；/ 表示任意来源" />
+        </t-form-item>
+        <t-form-item label="目标前缀">
+          <t-input v-model="aclForm.target_prefix" placeholder="如 /dc1/relay-b；/ 表示任意目标" />
+        </t-form-item>
+        <t-form-item label="服务（逗号分隔）">
+          <t-input v-model="aclForm.services_text" placeholder="留空表示全部服务，如 http, ssh" />
+        </t-form-item>
+        <t-form-item label="动作">
+          <t-select v-model="aclForm.action" :options="aclActionOptions" style="width: 180px" />
+        </t-form-item>
+        <t-form-item label="启用">
+          <t-switch v-model="aclForm.enabled" />
+        </t-form-item>
+      </t-form>
+      <div class="console-dialog-actions">
+        <t-space size="10px">
+          <t-button variant="outline" @click="aclDialogVisible = false">取消</t-button>
+          <t-button theme="primary" :loading="aclSaving" @click="submitAclRule">保存</t-button>
+        </t-space>
+      </div>
+    </t-dialog>
+
     <!-- 节点运行详情抽屉（#15）：实时链路状态 + 最近 OPEN 结果分布 -->
     <t-drawer
       v-model:visible="nodeDetailVisible"
@@ -497,9 +576,11 @@ import {
   relayApi,
   type Agent,
   type OpsTask,
+  type RelayACLRule,
   type RelayCertificateStatus,
   type RelayNode,
   type RelayNodeInput,
+  type RelayOpenAuditEvent,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { notifyError } from '@/manage/notify';
@@ -579,6 +660,49 @@ const yamlDiff = ref<{ status: 'same' | 'different' | 'none'; lines: DiffLine[];
 const certIssuanceEnabled = ref(false);
 const certStatus = ref<RelayCertificateStatus | null>(null);
 const certLoading = ref(false);
+
+// 中继 ACL 与 OPEN 审计（manage-service#82）：开关关闭时不展示对应面板。
+const aclEnabled = ref(false);
+const auditEnabled = ref(false);
+const aclRules = ref<RelayACLRule[]>([]);
+const aclDialogVisible = ref(false);
+const aclEditingId = ref(0);
+const aclSaving = ref(false);
+const aclForm = reactive({
+  source_prefix: '',
+  target_prefix: '',
+  services_text: '',
+  action: 'allow',
+  enabled: true,
+});
+const aclActionOptions = [
+  { value: 'allow', label: '允许 allow' },
+  { value: 'deny', label: '拒绝 deny' },
+];
+const aclColumns = [
+  { colKey: 'source_prefix', title: '来源前缀' },
+  { colKey: 'target_prefix', title: '目标前缀' },
+  { colKey: 'services', title: '服务' },
+  { colKey: 'action', title: '动作', width: 90 },
+  { colKey: 'enabled', title: '启用', width: 90 },
+  { colKey: 'actions', title: '操作', width: 140 },
+];
+const auditRows = ref<RelayOpenAuditEvent[]>([]);
+const auditTotal = ref(0);
+const auditLoading = ref(false);
+const auditFilter = reactive({ node_id: '', result: '' });
+const auditResultOptions = RELAY_OPEN_RESULTS.map((value) => ({ value, label: value }));
+const auditColumns = [
+  { colKey: 'observed_at', title: '时间', width: 170 },
+  { colKey: 'node_id', title: '节点' },
+  { colKey: 'origin', title: '来源' },
+  { colKey: 'target', title: '目标' },
+  { colKey: 'service', title: '服务', width: 90 },
+  { colKey: 'result', title: '结果', width: 100 },
+  { colKey: 'bytes', title: '字节', width: 90 },
+  { colKey: 'duration_ms', title: '耗时(ms)', width: 100 },
+  { colKey: 'trace_id', title: 'trace_id', width: 170 },
+];
 
 // 运行态指标轮询（仅当至少一个节点开启 telemetry.enabled 时发起请求；无节点/关闭时零请求）。
 const RUNTIME_POLL_MS = 15000;
@@ -889,6 +1013,93 @@ function pluginStatusTheme(row: RelayNode): string {
   return 'default';
 }
 
+async function loadACL() {
+  if (!projectId.value) return;
+  try {
+    const data = await relayApi.listACL(projectId.value);
+    aclRules.value = data.list || [];
+  } catch (error: any) {
+    notifyError(error, '加载 ACL 规则失败');
+  }
+}
+
+async function loadOpenAudit() {
+  if (!projectId.value) return;
+  auditLoading.value = true;
+  try {
+    const data = await relayApi.openAudit(projectId.value, {
+      node_id: auditFilter.node_id.trim(),
+      result: auditFilter.result,
+      page: 1,
+      page_size: 50,
+    });
+    auditRows.value = data.list || [];
+    auditTotal.value = data.total || 0;
+  } catch (error: any) {
+    notifyError(error, '加载 OPEN 审计失败');
+  } finally {
+    auditLoading.value = false;
+  }
+}
+
+function openAclCreate() {
+  aclEditingId.value = 0;
+  Object.assign(aclForm, { source_prefix: '', target_prefix: '', services_text: '', action: 'allow', enabled: true });
+  aclDialogVisible.value = true;
+}
+
+function openAclEdit(row: RelayACLRule) {
+  aclEditingId.value = row.id;
+  Object.assign(aclForm, {
+    source_prefix: row.source_prefix,
+    target_prefix: row.target_prefix,
+    services_text: (row.services || []).join(', '),
+    action: row.action,
+    enabled: row.enabled,
+  });
+  aclDialogVisible.value = true;
+}
+
+async function submitAclRule() {
+  if (aclSaving.value) return;
+  if (!aclForm.source_prefix.trim() || !aclForm.target_prefix.trim()) {
+    MessagePlugin.warning('请填写来源前缀与目标前缀');
+    return;
+  }
+  aclSaving.value = true;
+  try {
+    const input = {
+      source_prefix: aclForm.source_prefix.trim(),
+      target_prefix: aclForm.target_prefix.trim(),
+      services: aclForm.services_text.split(',').map((item) => item.trim()).filter(Boolean),
+      action: aclForm.action,
+      enabled: aclForm.enabled,
+    };
+    if (aclEditingId.value) {
+      await relayApi.updateACL(aclEditingId.value, input);
+    } else {
+      await relayApi.createACL(projectId.value, input);
+    }
+    MessagePlugin.success('ACL 规则已保存，请对节点重新「下发」生效');
+    aclDialogVisible.value = false;
+    await loadACL();
+  } catch (error: any) {
+    notifyError(error, '保存 ACL 规则失败');
+  } finally {
+    aclSaving.value = false;
+  }
+}
+
+async function removeAclRule(row: RelayACLRule) {
+  try {
+    await relayApi.removeACL(row.id);
+    MessagePlugin.success('ACL 规则已删除');
+    await loadACL();
+  } catch (error: any) {
+    notifyError(error, '删除 ACL 规则失败');
+  }
+}
+
 async function loadAgents() {
   try {
     const data = await manageApi.listAgents({ page: 1, page_size: 500 });
@@ -905,7 +1116,11 @@ async function load() {
     const data = await relayApi.list(projectId.value);
     rows.value = data.list || [];
     certIssuanceEnabled.value = data.cert_issuance_enabled === true;
+    aclEnabled.value = data.acl_enabled === true;
+    auditEnabled.value = data.audit_enabled === true;
     syncRuntimePolling();
+    if (aclEnabled.value) await loadACL();
+    if (auditEnabled.value) await loadOpenAudit();
   } catch (error: any) {
     notifyError(error, '加载中继节点失败');
   } finally {
@@ -1598,5 +1813,34 @@ onMounted(async () => {
 
 .relay-detail-time {
   margin-top: 6px;
+}
+
+.relay-acl {
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--td-component-border);
+  border-radius: 8px;
+}
+
+.relay-acl__head,
+.relay-acl__subhead {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.relay-acl__head {
+  justify-content: flex-start;
+}
+
+.relay-acl__section {
+  margin-top: 12px;
+}
+
+.relay-acl__subhead {
+  font-weight: 600;
 }
 </style>

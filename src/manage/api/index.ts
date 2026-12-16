@@ -159,6 +159,10 @@ export type {
   RelayApplyResult,
   RelayCertificateStatus,
   RelayCertificateIssueResult,
+  RelayACLRule,
+  RelayACLRuleInput,
+  RelayOpenAuditEvent,
+  RelayOpenAuditQuery,
 } from './relay';
 
 // 存储节点 / 组织

@@ -124,9 +124,55 @@ export interface RelayCertificateIssueResult {
   node: RelayNode | null;
 }
 
+export interface RelayACLRule {
+  id: number;
+  project_id: number;
+  source_prefix: string;
+  target_prefix: string;
+  services: string[];
+  action: 'allow' | 'deny' | string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RelayACLRuleInput {
+  source_prefix: string;
+  target_prefix: string;
+  services: string[];
+  action: string;
+  enabled?: boolean;
+}
+
+export interface RelayOpenAuditEvent {
+  id: number;
+  project_id: number;
+  agent_id: number;
+  node_id: string;
+  trace_id: string;
+  origin: string;
+  target: string;
+  service: string;
+  result: string;
+  duration_ms: number;
+  bytes: number;
+  observed_at: string;
+  created_at: string;
+}
+
+export interface RelayOpenAuditQuery {
+  node_id?: string;
+  result?: string;
+  trace_id?: string;
+  target?: string;
+  service?: string;
+  page?: number;
+  page_size?: number;
+}
+
 export const relayApi = {
   list: (projectId: number) =>
-    get<{ list: RelayNode[]; cert_issuance_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/nodes`),
+    get<{ list: RelayNode[]; cert_issuance_enabled?: boolean; acl_enabled?: boolean; audit_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/nodes`),
   get: (id: number) =>
     get<{ node: RelayNode; cert_issuance_enabled?: boolean }>(`/api/v1/relay/nodes/${id}`),
   create: (projectId: number, input: RelayNodeInput) =>
@@ -144,4 +190,21 @@ export const relayApi = {
     post<RelayCertificateIssueResult>(`/api/v1/relay/nodes/${id}/certificate/renew`),
   revokeCertificate: (id: number) =>
     post<{ certificate: RelayCertificateStatus }>(`/api/v1/relay/nodes/${id}/certificate/revoke`),
+  listACL: (projectId: number) =>
+    get<{ list: RelayACLRule[]; acl_enabled?: boolean; audit_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/acl`),
+  createACL: (projectId: number, input: RelayACLRuleInput) =>
+    post<{ rule: RelayACLRule }>(`/api/v1/projects/${projectId}/relay/acl`, input),
+  updateACL: (id: number, input: RelayACLRuleInput) =>
+    put<{ rule: RelayACLRule }>(`/api/v1/relay/acl/${id}`, input),
+  removeACL: (id: number) => del<{ ok: boolean }>(`/api/v1/relay/acl/${id}`),
+  openAudit: (projectId: number, query: RelayOpenAuditQuery = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const qs = params.toString();
+    return get<{ list: RelayOpenAuditEvent[]; total: number; page: number; page_size: number; audit_enabled?: boolean }>(
+      `/api/v1/projects/${projectId}/relay/audit${qs ? `?${qs}` : ''}`,
+    );
+  },
 };
