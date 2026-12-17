@@ -160,6 +160,35 @@ export interface RelayOpenAuditEvent {
   created_at: string;
 }
 
+export interface RelayIngressTLS {
+  ca_file: string;
+  cert_file: string;
+  key_file: string;
+  server_name: string;
+  verify_identity?: boolean;
+  crl_file?: string;
+}
+
+export interface RelayIngressConfig {
+  id: number;
+  project_id: number;
+  enabled: boolean;
+  node_id: string;
+  listen: string;
+  links: RelayLink[];
+  tls: RelayIngressTLS;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RelayIngressInput {
+  enabled: boolean;
+  node_id: string;
+  listen: string;
+  links: RelayLink[];
+  tls: RelayIngressTLS;
+}
+
 export interface RelayOpenAuditQuery {
   node_id?: string;
   result?: string;
@@ -172,7 +201,7 @@ export interface RelayOpenAuditQuery {
 
 export const relayApi = {
   list: (projectId: number) =>
-    get<{ list: RelayNode[]; cert_issuance_enabled?: boolean; acl_enabled?: boolean; audit_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/nodes`),
+    get<{ list: RelayNode[]; cert_issuance_enabled?: boolean; acl_enabled?: boolean; audit_enabled?: boolean; ingress_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/nodes`),
   get: (id: number) =>
     get<{ node: RelayNode; cert_issuance_enabled?: boolean }>(`/api/v1/relay/nodes/${id}`),
   create: (projectId: number, input: RelayNodeInput) =>
@@ -197,6 +226,10 @@ export const relayApi = {
   updateACL: (id: number, input: RelayACLRuleInput) =>
     put<{ rule: RelayACLRule }>(`/api/v1/relay/acl/${id}`, input),
   removeACL: (id: number) => del<{ ok: boolean }>(`/api/v1/relay/acl/${id}`),
+  getIngress: (projectId: number) =>
+    get<{ ingress: RelayIngressConfig; ingress_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/ingress`),
+  updateIngress: (projectId: number, input: RelayIngressInput) =>
+    put<{ ingress: RelayIngressConfig; ingress_enabled?: boolean }>(`/api/v1/projects/${projectId}/relay/ingress`, input),
   openAudit: (projectId: number, query: RelayOpenAuditQuery = {}) => {
     const params = new URLSearchParams();
     Object.entries(query).forEach(([key, value]) => {

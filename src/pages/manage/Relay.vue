@@ -221,6 +221,55 @@
       </div>
     </div>
 
+    <div v-if="ingressEnabled" class="relay-acl">
+      <div class="relay-acl__head">
+        <span class="relay-topology__title">内置中继入口（manage-service 进程内）</span>
+        <span class="relay-muted">保存即热重载入口节点，无需重启 service；代理 API：/api/v1/projects/:project_id/relay/ingress/proxy/*path?target=...&service=...</span>
+      </div>
+      <t-form label-width="130px">
+        <div class="relay-form-grid">
+          <t-form-item label="启用">
+            <t-switch v-model="ingressForm.enabled" />
+          </t-form-item>
+          <t-form-item label="入口 node_id">
+            <t-input v-model="ingressForm.node_id" placeholder="如 /svc（需为目标节点祖先前缀）" />
+          </t-form-item>
+          <t-form-item label="监听地址">
+            <t-input v-model="ingressForm.listen" placeholder="host:port（允许子节点 dial 入时填写）" />
+          </t-form-item>
+          <t-form-item label="Links">
+            <t-textarea
+              v-model="ingressForm.links_text"
+              :autosize="{ minRows: 2, maxRows: 5 }"
+              placeholder="每行：peer_id addr dial，如 /chain/a 10.60.226.43:19443 self"
+            />
+          </t-form-item>
+          <t-form-item label="TLS ca_file">
+            <t-input v-model="ingressForm.ca_file" placeholder="可留空；mTLS 三项需同时配置" />
+          </t-form-item>
+          <t-form-item label="TLS cert_file">
+            <t-input v-model="ingressForm.cert_file" placeholder="证书路径" />
+          </t-form-item>
+          <t-form-item label="TLS key_file">
+            <t-input v-model="ingressForm.key_file" placeholder="私钥路径" />
+          </t-form-item>
+          <t-form-item label="TLS server_name">
+            <t-input v-model="ingressForm.server_name" placeholder="缺省取对端地址主机名" />
+          </t-form-item>
+          <t-form-item label="校验证书身份">
+            <t-switch v-model="ingressForm.verify_identity" />
+          </t-form-item>
+          <t-form-item label="TLS crl_file">
+            <t-input v-model="ingressForm.crl_file" placeholder="可留空；配置后校验对端证书吊销状态" />
+          </t-form-item>
+        </div>
+        <t-space size="10px">
+          <t-button theme="primary" :loading="ingressSaving" @click="submitIngress">保存并热生效</t-button>
+          <t-button variant="outline" :loading="ingressLoading" @click="loadIngress">刷新</t-button>
+        </t-space>
+      </t-form>
+    </div>
+
     <t-dialog
       v-model:visible="aclDialogVisible"
       :header="aclEditingId ? '编辑 ACL 规则' : '新建 ACL 规则'"
@@ -661,6 +710,23 @@ const certIssuanceEnabled = ref(false);
 const certStatus = ref<RelayCertificateStatus | null>(null);
 const certLoading = ref(false);
 
+// 内置中继入口（manage-service#83）：开关关闭时不展示面板。
+const ingressEnabled = ref(false);
+const ingressLoading = ref(false);
+const ingressSaving = ref(false);
+const ingressForm = reactive({
+  enabled: false,
+  node_id: '',
+  listen: '',
+  links_text: '',
+  ca_file: '',
+  cert_file: '',
+  key_file: '',
+  server_name: '',
+  verify_identity: false,
+  crl_file: '',
+});
+
 // 中继 ACL 与 OPEN 审计（manage-service#82）：开关关闭时不展示对应面板。
 const aclEnabled = ref(false);
 const auditEnabled = ref(false);
@@ -1013,6 +1079,69 @@ function pluginStatusTheme(row: RelayNode): string {
   return 'default';
 }
 
+async function loadIngress() {
+  if (!projectId.value) return;
+  ingressLoading.value = true;
+  try {
+    const data = await relayApi.getIngress(projectId.value);
+    const cfg = data.ingress;
+    ingressForm.enabled = cfg.enabled === true;
+    ingressForm.node_id = cfg.node_id || '';
+    ingressForm.listen = cfg.listen || '';
+    ingressForm.links_text = (cfg.links || [])
+      .map((link) => [link.peer_id, link.addr, link.dial || 'self'].join(' '))
+      .join('\n');
+    ingressForm.ca_file = cfg.tls?.ca_file || '';
+    ingressForm.cert_file = cfg.tls?.cert_file || '';
+    ingressForm.key_file = cfg.tls?.key_file || '';
+    ingressForm.server_name = cfg.tls?.server_name || '';
+    ingressForm.verify_identity = cfg.tls?.verify_identity === true;
+    ingressForm.crl_file = cfg.tls?.crl_file || '';
+  } catch (error: any) {
+    notifyError(error, '加载内置入口配置失败');
+  } finally {
+    ingressLoading.value = false;
+  }
+}
+
+async function submitIngress() {
+  if (ingressSaving.value || !projectId.value) return;
+  const links = [];
+  for (const rawLine of ingressForm.links_text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 2) {
+      MessagePlugin.warning('Links 每行格式：peer_id addr [dial]，如 /chain/a 10.60.226.43:19443 self');
+      return;
+    }
+    links.push({ peer_id: parts[0], addr: parts[1], dial: parts[2] || 'self' });
+  }
+  ingressSaving.value = true;
+  try {
+    await relayApi.updateIngress(projectId.value, {
+      enabled: ingressForm.enabled,
+      node_id: ingressForm.node_id.trim(),
+      listen: ingressForm.listen.trim(),
+      links,
+      tls: {
+        ca_file: ingressForm.ca_file.trim(),
+        cert_file: ingressForm.cert_file.trim(),
+        key_file: ingressForm.key_file.trim(),
+        server_name: ingressForm.server_name.trim(),
+        verify_identity: ingressForm.verify_identity,
+        crl_file: ingressForm.crl_file.trim(),
+      },
+    });
+    MessagePlugin.success('内置入口配置已保存并热生效');
+    await loadIngress();
+  } catch (error: any) {
+    notifyError(error, '保存内置入口配置失败');
+  } finally {
+    ingressSaving.value = false;
+  }
+}
+
 async function loadACL() {
   if (!projectId.value) return;
   try {
@@ -1118,9 +1247,11 @@ async function load() {
     certIssuanceEnabled.value = data.cert_issuance_enabled === true;
     aclEnabled.value = data.acl_enabled === true;
     auditEnabled.value = data.audit_enabled === true;
+    ingressEnabled.value = data.ingress_enabled === true;
     syncRuntimePolling();
     if (aclEnabled.value) await loadACL();
     if (auditEnabled.value) await loadOpenAudit();
+    if (ingressEnabled.value) await loadIngress();
   } catch (error: any) {
     notifyError(error, '加载中继节点失败');
   } finally {

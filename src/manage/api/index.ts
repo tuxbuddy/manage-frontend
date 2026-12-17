@@ -163,6 +163,9 @@ export type {
   RelayACLRuleInput,
   RelayOpenAuditEvent,
   RelayOpenAuditQuery,
+  RelayIngressConfig,
+  RelayIngressInput,
+  RelayIngressTLS,
 } from './relay';
 
 // 存储节点 / 组织
