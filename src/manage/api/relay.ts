@@ -11,6 +11,8 @@ export interface RelayLink {
   addr: string;
   /** self = 本节点出站连对端（默认，穿 NAT）；peer = 对端连本节点 */
   dial: string;
+  /** 同一父 peer_id 多链路时的优先级（0 最高，默认 0；需 ha.enabled=true） */
+  priority?: number;
 }
 
 export interface RelayExpose {
@@ -45,6 +47,13 @@ export interface RelayTLS {
   /** 握手强制校验证书身份与 node_id 一致（默认 false 保持仅 CA 校验） */
   verify_identity?: boolean;
   crl_file?: string;
+}
+
+export interface RelayHA {
+  /** 双上游主备总开关（默认 false；关闭时同一 peer_id 仅允许一条链路） */
+  enabled: boolean;
+  /** 主链路恢复后是否自动回切（默认 false：仅预热为主备，不自动回切） */
+  failback: boolean;
 }
 
 export interface RelayTelemetry {
@@ -94,6 +103,7 @@ export interface RelayNode {
   tls: RelayTLS;
   telemetry: RelayTelemetry;
   e2e: RelayE2E;
+  ha: RelayHA;
   last_apply_task_id: number;
   last_applied_at?: string;
   created_at: string;
@@ -114,6 +124,7 @@ export interface RelayNodeInput {
   tls: RelayTLS;
   telemetry: RelayTelemetry;
   e2e: RelayE2E;
+  ha: RelayHA;
 }
 
 export interface RelayApplyResult {

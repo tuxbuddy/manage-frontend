@@ -396,6 +396,19 @@
           </t-form-item>
         </div>
 
+        <div class="relay-section-title">高可用（双上游主备）</div>
+        <div class="relay-form-grid">
+          <t-form-item
+            label="HA 双上游主备"
+            help="默认关闭；关闭时同一 peer_id 仅允许一条链路。开启后允许同一父 peer_id 多条链路按 priority 主备预热，主链路断开后备链路立即接管（两端需同时开启 HA）"
+          >
+            <t-switch v-model="form.ha.enabled" />
+          </t-form-item>
+          <t-form-item label="主链路恢复自动回切（failback）" help="默认关闭：主链路恢复后仅作为备链路预热，不自动回切以避免抖动">
+            <t-switch v-model="form.ha.failback" :disabled="!form.ha.enabled" />
+          </t-form-item>
+        </div>
+
         <div class="relay-section-head">
           <span class="relay-section-title">上游链路</span>
           <t-link theme="primary" @click="addLink">+ 添加链路</t-link>
@@ -410,6 +423,14 @@
             <t-option value="self" label="本节点出站 dial" />
             <t-option value="peer" label="对端 dial 本节点" />
           </t-select>
+          <t-input-number
+            v-model="link.priority"
+            :min="0"
+            :max="65535"
+            :disabled="!form.ha.enabled"
+            style="width: 110px"
+          />
+          <span class="relay-muted">priority</span>
           <t-link theme="danger" @click="form.links.splice(idx, 1)">删除</t-link>
         </div>
 
@@ -683,6 +704,7 @@ interface LinkFormRow {
   peer_id: string;
   addr: string;
   dial: string;
+  priority: number;
 }
 interface ExposeFormRow {
   name: string;
@@ -716,6 +738,7 @@ interface RelayForm {
     crl_file: string;
   };
   telemetry: { enabled: boolean; push_interval: string };
+  ha: { enabled: boolean; failback: boolean };
   e2e: {
     enabled: boolean;
     ca_file: string;
@@ -851,6 +874,7 @@ function emptyForm(): RelayForm {
       crl_file: '',
     },
     telemetry: { enabled: false, push_interval: '60s' },
+    ha: { enabled: false, failback: false },
     e2e: { enabled: false, ca_file: '', cert_file: '', key_file: '', server_name: '' },
   };
 }
@@ -1315,6 +1339,7 @@ function resetForm(row?: RelayNode) {
       peer_id: link.peer_id || '',
       addr: link.addr || '',
       dial: link.dial || 'self',
+      priority: Number(link.priority) || 0,
     })),
     expose: (row.expose || []).map((item) => ({
       name: item.name || '',
@@ -1345,6 +1370,10 @@ function resetForm(row?: RelayNode) {
     telemetry: {
       enabled: row.telemetry?.enabled || false,
       push_interval: row.telemetry?.push_interval || '60s',
+    },
+    ha: {
+      enabled: row.ha?.enabled === true,
+      failback: row.ha?.failback === true,
     },
     e2e: {
       enabled: row.e2e?.enabled === true,
@@ -1453,7 +1482,7 @@ function openEdit(row: RelayNode) {
 }
 
 function addLink() {
-  form.links.push({ peer_id: '', addr: '', dial: 'self' });
+  form.links.push({ peer_id: '', addr: '', dial: 'self', priority: 0 });
 }
 function addExpose() {
   form.expose.push({ name: '', addr: '', allow_from_text: '', e2e: false });
@@ -1463,12 +1492,14 @@ function addIngress() {
 }
 
 function buildPayload(): RelayNodeInput {
+  const haEnabled = form.ha.enabled;
   const links = form.links
     .filter((item) => item.peer_id.trim() || item.addr.trim())
     .map((item) => ({
       peer_id: item.peer_id.trim(),
       addr: item.addr.trim(),
       dial: item.dial || 'self',
+      ...(haEnabled && Number(item.priority) > 0 ? { priority: Number(item.priority) } : {}),
     }));
   const expose = form.expose
     .filter((item) => item.name.trim() || item.addr.trim())
@@ -1527,6 +1558,10 @@ function buildPayload(): RelayNodeInput {
       push_interval: form.telemetry.push_interval.trim() || '60s',
     },
     e2e,
+    ha: {
+      enabled: haEnabled,
+      failback: haEnabled ? Boolean(form.ha.failback) : false,
+    },
   };
 }
 
