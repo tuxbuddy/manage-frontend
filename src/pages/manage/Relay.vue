@@ -424,6 +424,7 @@
           <t-input v-model="item.name" placeholder="服务名，如 http" style="width: 150px" />
           <t-input v-model="item.addr" placeholder="本地地址 127.0.0.1:18081" />
           <t-input v-model="item.allow_from_text" placeholder="允许来源前缀，逗号分隔，如 /dc1" />
+          <t-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</t-checkbox>
           <t-link theme="danger" @click="form.expose.splice(idx, 1)">删除</t-link>
         </div>
 
@@ -438,6 +439,7 @@
           <t-input v-model="item.listen" placeholder="本地监听 127.0.0.1:18090" />
           <t-input v-model="item.target" placeholder="目标节点前缀 /dc1/relay-c/host-d" />
           <t-input v-model="item.service" placeholder="服务名 http" style="width: 150px" />
+          <t-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</t-checkbox>
           <t-link theme="danger" @click="form.ingress.splice(idx, 1)">删除</t-link>
         </div>
 
@@ -463,6 +465,33 @@
             <t-input v-model="form.telemetry.push_interval" :disabled="!form.telemetry.enabled" placeholder="60s" />
           </t-form-item>
         </div>
+
+        <div class="relay-section-title">端到端内层加密（A↔D）</div>
+        <div class="relay-form-grid">
+          <t-form-item
+            label="E2E 总开关"
+            help="默认关闭；开启后入口 ingress 与端点 expose 条目须同时勾选 E2E，中继节点仅见路由头与 TLS 密文"
+          >
+            <t-switch v-model="form.e2e.enabled" />
+          </t-form-item>
+        </div>
+        <template v-if="form.e2e.enabled">
+          <div class="relay-form-grid">
+            <t-form-item label="内层 CA 文件">
+              <t-input v-model="form.e2e.ca_file" placeholder="/etc/relay-tls/ca.crt" />
+            </t-form-item>
+            <t-form-item label="内层证书文件">
+              <t-input v-model="form.e2e.cert_file" placeholder="/etc/relay-tls/a.crt" />
+            </t-form-item>
+            <t-form-item label="内层私钥文件">
+              <t-input v-model="form.e2e.key_file" placeholder="/etc/relay-tls/a.key" />
+            </t-form-item>
+            <t-form-item label="内层 ServerName">
+              <t-input v-model="form.e2e.server_name" placeholder="对端证书 SAN，如 relay-d" />
+            </t-form-item>
+          </div>
+          <t-alert theme="info" class="relay-tls-tip" message="内层为 TLS 1.3 双向认证（A 校 D、D 校 A）；四项均手摆路径，需在 agent 主机上存在。两端条目 E2E 不一致会明确拒绝，握手失败返回 e2e_failed，不降级明文。" />
+        </template>
 
         <div class="relay-section-title">逐跳 TLS（mTLS）</div>
         <div v-if="certIssuanceEnabled" class="relay-form-grid">
@@ -659,11 +688,13 @@ interface ExposeFormRow {
   name: string;
   addr: string;
   allow_from_text: string;
+  e2e: boolean;
 }
 interface IngressFormRow {
   listen: string;
   target: string;
   service: string;
+  e2e: boolean;
 }
 interface RelayForm {
   agent_id: number;
@@ -685,6 +716,13 @@ interface RelayForm {
     crl_file: string;
   };
   telemetry: { enabled: boolean; push_interval: string };
+  e2e: {
+    enabled: boolean;
+    ca_file: string;
+    cert_file: string;
+    key_file: string;
+    server_name: string;
+  };
 }
 
 const { projectId, bindScope } = useProjectScope();
@@ -813,6 +851,7 @@ function emptyForm(): RelayForm {
       crl_file: '',
     },
     telemetry: { enabled: false, push_interval: '60s' },
+    e2e: { enabled: false, ca_file: '', cert_file: '', key_file: '', server_name: '' },
   };
 }
 const form = reactive<RelayForm>(emptyForm());
@@ -1281,11 +1320,13 @@ function resetForm(row?: RelayNode) {
       name: item.name || '',
       addr: item.addr || '',
       allow_from_text: (item.allow_from || []).join(', '),
+      e2e: item.e2e === true,
     })),
     ingress: (row.ingress || []).map((item) => ({
       listen: item.listen || '',
       target: item.target || '',
       service: item.service || '',
+      e2e: item.e2e === true,
     })),
     limits: {
       max_streams: row.limits?.max_streams || 1024,
@@ -1304,6 +1345,13 @@ function resetForm(row?: RelayNode) {
     telemetry: {
       enabled: row.telemetry?.enabled || false,
       push_interval: row.telemetry?.push_interval || '60s',
+    },
+    e2e: {
+      enabled: row.e2e?.enabled === true,
+      ca_file: row.e2e?.tls?.ca_file || '',
+      cert_file: row.e2e?.tls?.cert_file || '',
+      key_file: row.e2e?.tls?.key_file || '',
+      server_name: row.e2e?.tls?.server_name || '',
     },
   });
 }
@@ -1408,10 +1456,10 @@ function addLink() {
   form.links.push({ peer_id: '', addr: '', dial: 'self' });
 }
 function addExpose() {
-  form.expose.push({ name: '', addr: '', allow_from_text: '' });
+  form.expose.push({ name: '', addr: '', allow_from_text: '', e2e: false });
 }
 function addIngress() {
-  form.ingress.push({ listen: '', target: '', service: '' });
+  form.ingress.push({ listen: '', target: '', service: '', e2e: false });
 }
 
 function buildPayload(): RelayNodeInput {
@@ -1431,6 +1479,7 @@ function buildPayload(): RelayNodeInput {
         .split(/[,\s]+/)
         .map((part) => part.trim())
         .filter(Boolean),
+      ...(form.e2e.enabled && item.e2e ? { e2e: true } : {}),
     }));
   const ingress = form.ingress
     .filter((item) => item.listen.trim() || item.target.trim() || item.service.trim())
@@ -1438,7 +1487,18 @@ function buildPayload(): RelayNodeInput {
       listen: item.listen.trim(),
       target: item.target.trim(),
       service: item.service.trim(),
+      ...(form.e2e.enabled && item.e2e ? { e2e: true } : {}),
     }));
+  const e2eEnabled = form.e2e.enabled;
+  const e2e = {
+    enabled: e2eEnabled,
+    tls: {
+      ca_file: e2eEnabled ? form.e2e.ca_file.trim() : '',
+      cert_file: e2eEnabled ? form.e2e.cert_file.trim() : '',
+      key_file: e2eEnabled ? form.e2e.key_file.trim() : '',
+      server_name: e2eEnabled ? form.e2e.server_name.trim() : '',
+    },
+  };
   return {
     agent_id: form.agent_id,
     name: form.name.trim(),
@@ -1466,6 +1526,7 @@ function buildPayload(): RelayNodeInput {
       enabled: form.telemetry.enabled,
       push_interval: form.telemetry.push_interval.trim() || '60s',
     },
+    e2e,
   };
 }
 
@@ -1481,6 +1542,16 @@ async function submitForm(applyAfter: boolean) {
   if (!form.node_id.trim()) {
     MessagePlugin.warning('请填写节点前缀 node_id');
     return;
+  }
+  if (form.e2e.enabled) {
+    if (!form.e2e.ca_file.trim() || !form.e2e.cert_file.trim() || !form.e2e.key_file.trim()) {
+      MessagePlugin.warning('E2E 开启时需填写内层 CA、证书与私钥文件');
+      return;
+    }
+    if (!form.e2e.server_name.trim()) {
+      MessagePlugin.warning('E2E 开启时需填写内层 ServerName');
+      return;
+    }
   }
   const payload = buildPayload();
   if (payload.enabled && payload.links.length === 0 && payload.expose.length === 0 && payload.ingress.length === 0) {

@@ -17,12 +17,16 @@ export interface RelayExpose {
   name: string;
   addr: string;
   allow_from: string[];
+  /** 要求 A↔D 内层 TLS 加密（需节点 e2e.enabled=true） */
+  e2e?: boolean;
 }
 
 export interface RelayIngress {
   listen: string;
   target: string;
   service: string;
+  /** 入口转发使用 A↔D 内层 TLS 加密（需节点 e2e.enabled=true） */
+  e2e?: boolean;
 }
 
 export interface RelayLimits {
@@ -48,6 +52,19 @@ export interface RelayTelemetry {
   enabled: boolean;
   /** 上报周期（Go duration 字符串，如 60s；默认 60s）。 */
   push_interval: string;
+}
+
+export interface RelayE2ETLS {
+  ca_file: string;
+  cert_file: string;
+  key_file: string;
+  server_name: string;
+}
+
+export interface RelayE2E {
+  /** 端到端内层加密总开关（默认 false：不加载内层证书、零额外握手） */
+  enabled: boolean;
+  tls: RelayE2ETLS;
 }
 
 export interface RelayPluginState {
@@ -76,6 +93,7 @@ export interface RelayNode {
   limits: RelayLimits;
   tls: RelayTLS;
   telemetry: RelayTelemetry;
+  e2e: RelayE2E;
   last_apply_task_id: number;
   last_applied_at?: string;
   created_at: string;
@@ -95,6 +113,7 @@ export interface RelayNodeInput {
   limits: RelayLimits;
   tls: RelayTLS;
   telemetry: RelayTelemetry;
+  e2e: RelayE2E;
 }
 
 export interface RelayApplyResult {

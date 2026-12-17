@@ -59,6 +59,7 @@ describe('summarizeRelayRuntime', () => {
     expect(runtime[2].openResults.ok).toBe(4);
     expect(runtime[2].openResults.denied).toBe(1);
     expect(runtime[2].openResults.no_route).toBe(0);
+    expect(runtime[2].openResults.e2e_failed).toBe(0);
     expect(runtime[3].parentConnected).toBe(0);
   });
 

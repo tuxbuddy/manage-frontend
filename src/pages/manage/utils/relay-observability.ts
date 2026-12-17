@@ -13,6 +13,7 @@ export const RELAY_OPEN_RESULTS = [
   'loop',
   'busy',
   'bad_request',
+  'e2e_failed',
 ] as const;
 
 export const RELAY_RUNTIME_METRICS = [
