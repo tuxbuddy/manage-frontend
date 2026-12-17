@@ -35,6 +35,10 @@ export interface RelayLimits {
   max_streams: number;
   hop_limit: number;
   open_timeout_ms: number;
+  /** 节点级总带宽上限（Mbps，0=不限，manage-agent#105） */
+  bandwidth_mbps?: number;
+  /** 单代理 stream 空闲超时毫秒（0=关闭，manage-agent#105） */
+  idle_timeout_ms?: number;
 }
 
 export interface RelayTLS {

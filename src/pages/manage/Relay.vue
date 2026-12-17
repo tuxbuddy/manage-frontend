@@ -476,6 +476,20 @@
             <t-input-number v-model="form.limits.open_timeout_ms" :min="100" :max="600000" theme="column" />
           </t-form-item>
         </div>
+        <div class="relay-form-grid">
+          <t-form-item
+            label="节点带宽上限（Mbps）"
+            help="0 = 不限；开启后 ingress/中继/端点 copy 路径共享节点级令牌桶（manage-agent#105）"
+          >
+            <t-input-number v-model="form.limits.bandwidth_mbps" :min="0" :step="0.5" theme="column" />
+          </t-form-item>
+          <t-form-item
+            label="流空闲超时（毫秒）"
+            help="0 = 关闭；代理 stream 无读写超过该时长后关闭并释放本地连接，不影响 yamux keepalive"
+          >
+            <t-input-number v-model="form.limits.idle_timeout_ms" :min="0" :step="500" theme="column" />
+          </t-form-item>
+        </div>
 
         <div class="relay-section-title">运行态指标（自观测）</div>
         <div class="relay-form-grid">
@@ -727,7 +741,13 @@ interface RelayForm {
   links: LinkFormRow[];
   expose: ExposeFormRow[];
   ingress: IngressFormRow[];
-  limits: { max_streams: number; hop_limit: number; open_timeout_ms: number };
+  limits: {
+    max_streams: number;
+    hop_limit: number;
+    open_timeout_ms: number;
+    bandwidth_mbps: number;
+    idle_timeout_ms: number;
+  };
   tls: {
     cert_source: string;
     ca_file: string;
@@ -863,7 +883,7 @@ function emptyForm(): RelayForm {
     links: [],
     expose: [],
     ingress: [],
-    limits: { max_streams: 1024, hop_limit: 16, open_timeout_ms: 5000 },
+    limits: { max_streams: 1024, hop_limit: 16, open_timeout_ms: 5000, bandwidth_mbps: 0, idle_timeout_ms: 0 },
     tls: {
       cert_source: 'manual',
       ca_file: '',
@@ -1357,6 +1377,8 @@ function resetForm(row?: RelayNode) {
       max_streams: row.limits?.max_streams || 1024,
       hop_limit: row.limits?.hop_limit || 16,
       open_timeout_ms: row.limits?.open_timeout_ms || 5000,
+      bandwidth_mbps: row.limits?.bandwidth_mbps || 0,
+      idle_timeout_ms: row.limits?.idle_timeout_ms || 0,
     },
     tls: {
       cert_source: certIssuanceEnabled.value && row.tls?.cert_source === 'control_plane' ? 'control_plane' : 'manual',
@@ -1543,6 +1565,8 @@ function buildPayload(): RelayNodeInput {
       max_streams: Number(form.limits.max_streams) || 0,
       hop_limit: Number(form.limits.hop_limit) || 0,
       open_timeout_ms: Number(form.limits.open_timeout_ms) || 0,
+      bandwidth_mbps: Number(form.limits.bandwidth_mbps) || 0,
+      idle_timeout_ms: Number(form.limits.idle_timeout_ms) || 0,
     },
     tls: {
       cert_source: form.tls.cert_source || 'manual',
