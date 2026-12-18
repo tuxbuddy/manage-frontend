@@ -211,7 +211,22 @@ describe('restoreSession (cookie mode: GET /api/v1/auth/me)', () => {
     expect(user).toBeNull();
     expect(auth.manageSession.user()).toBeNull();
     expect(auth.manageSession.isAuthenticated()).toBe(false);
-    expect(window.location.hash).toBe('#/manage/login');
+    expect(window.location.hash).toBe('#/manage/login?redirect=%2Fmanage%2Fdashboard');
+  });
+
+  it('does not navigate when redirectOnFail=false (SSO callback page handles errors)', async () => {
+    const auth = await loadCookieAuth();
+    window.location.hash = '#/manage/sso/callback?redirect=%2Fmanage%2Finstances%2F1';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ code: 1002, message: '未登录' }) })),
+    );
+
+    const user = await auth.restoreSession({ redirectOnFail: false });
+
+    expect(user).toBeNull();
+    expect(auth.manageSession.isAuthenticated()).toBe(false);
+    expect(window.location.hash).toBe('#/manage/sso/callback?redirect=%2Fmanage%2Finstances%2F1');
   });
 
   it('treats network failures the same as being logged out', async () => {
@@ -227,7 +242,7 @@ describe('restoreSession (cookie mode: GET /api/v1/auth/me)', () => {
 
     expect(user).toBeNull();
     expect(auth.manageSession.user()).toBeNull();
-    expect(window.location.hash).toBe('#/manage/login');
+    expect(window.location.hash).toBe('#/manage/login?redirect=%2Fmanage%2Fdashboard');
   });
 
   it('skips the /auth/me round-trip when the user is already in memory', async () => {
@@ -272,7 +287,37 @@ describe('restoreSession (storage mode: sync restore from localStorage)', () => 
     const user = await auth.restoreSession();
 
     expect(user).toBeNull();
+    expect(window.location.hash).toBe('#/manage/login?redirect=%2Fmanage%2Fdashboard');
+  });
+});
+
+describe('redirectToLogin deep link preservation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.unstubAllEnvs();
+  });
+
+  it('carries the current deep link (with query) in the redirect parameter', async () => {
+    const auth = await loadAuthModule('storage');
+    window.location.hash = '#/manage/instances/1?tab=overview';
+    auth.redirectToLogin();
+    expect(window.location.hash).toBe(
+      `#/manage/login?redirect=${encodeURIComponent('/manage/instances/1?tab=overview')}`,
+    );
+  });
+
+  it('is a no-op when already on the login page', async () => {
+    const auth = await loadAuthModule('storage');
+    window.location.hash = '#/manage/login';
+    auth.redirectToLogin();
     expect(window.location.hash).toBe('#/manage/login');
+  });
+
+  it('drops non-station hashes', async () => {
+    const auth = await loadAuthModule('storage');
+    window.location.hash = '#/';
+    auth.redirectToLogin();
+    expect(window.location.hash).toBe('#/manage/login?redirect=%2F');
   });
 });
 

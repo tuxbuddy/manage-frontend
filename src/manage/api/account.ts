@@ -6,7 +6,13 @@
 import { del, get, patch, post, put } from './client';
 import type { PageData } from './types';
 import { AUTH_MODE, type ManageUser } from '../auth';
+import { OIDC_LOGOUT_URL } from '../oidc';
 import type { Agent } from './instances';
+
+export interface OidcStatus {
+  enabled: boolean;
+  issuer?: string;
+}
 
 export interface Project {
   id: number;
@@ -63,6 +69,10 @@ export const manageApi = {
   /** 登出：cookie 模式必须调服务端吊销会话（否则复制的 Cookie 仍有效）；storage 模式仅本地清理。 */
   logout: (): Promise<{ ok: boolean }> =>
     AUTH_MODE === 'cookie' ? post<{ ok: boolean }>('/api/v1/auth/logout', {}) : Promise.resolve({ ok: true }),
+  /** OIDC 登录入口是否可用（后端 status.enabled；不可用时登录页不渲染 SSO 按钮）。 */
+  oidcStatus: () => get<OidcStatus>('/api/v1/auth/oidc/status'),
+  /** 统一身份登出地址（全页跳转；服务端先清本地会话再跳 zeus endsession）。 */
+  oidcLogoutUrl: (): string => OIDC_LOGOUT_URL,
   me: () => get<{ user: ManageUser }>('/api/v1/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
     post<{ ok: boolean }>('/api/v1/auth/password', { old_password: oldPassword, new_password: newPassword }),

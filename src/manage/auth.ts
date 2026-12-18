@@ -193,11 +193,16 @@ export function buildAuthHeaders(): Record<string, string> {
 /**
  * 跳转登录页（hash 路由）。401 / 会话恢复失败统一落到这里；
  * 已在登录页时不重复触发，避免与路由守卫互相踩踏。
+ * 当前位于站内深链（如 #/manage/instances/1?tab=x）时把路径写入 redirect
+ * query，本地登录与统一身份登录成功后都回到原页面。
  */
 export function redirectToLogin(): void {
-  if (!window.location.hash.startsWith('#/manage/login')) {
-    window.location.hash = '#/manage/login';
-  }
+  const hash = window.location.hash.replace(/^#/, '');
+  if (hash.startsWith('/manage/login')) return;
+  const redirect = hash.startsWith('/') && !hash.startsWith('//') ? hash : '';
+  window.location.hash = redirect
+    ? `#/manage/login?redirect=${encodeURIComponent(redirect)}`
+    : '#/manage/login';
 }
 
 /**
@@ -213,10 +218,16 @@ export function redirectToLogin(): void {
  *
  * 返回恢复出的用户；失败返回 null（跳转已在函数内完成，调用方无需重复处理）。
  */
-export async function restoreSession(): Promise<ManageUser | null> {
+export interface RestoreSessionOptions {
+  /** 失败时是否自动跳转登录页；默认 true。SSO 回调页传 false 以自行展示错误态。 */
+  redirectOnFail?: boolean;
+}
+
+export async function restoreSession(options: RestoreSessionOptions = {}): Promise<ManageUser | null> {
+  const redirectOnFail = options.redirectOnFail !== false;
   if (AUTH_MODE !== 'cookie') {
     const user = manageSession.user();
-    if (!user) redirectToLogin();
+    if (!user && redirectOnFail) redirectToLogin();
     return user;
   }
   if (manageSession.isAuthenticated()) return manageSession.user();
@@ -235,6 +246,6 @@ export async function restoreSession(): Promise<ManageUser | null> {
     // 网络异常与 401 同样按未登录处理，走统一清理 + 跳登录。
   }
   manageSession.clear();
-  redirectToLogin();
+  if (redirectOnFail) redirectToLogin();
   return null;
 }

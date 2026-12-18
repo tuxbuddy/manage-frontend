@@ -35,6 +35,13 @@
                 <li class="t-menu__item t-menu__item--plain header-pop-content" @click="passwordVisible = true">
                   <a class="info-list">重置密码</a>
                 </li>
+                <li
+                  v-if="oidcEnabled"
+                  class="t-menu__item t-menu__item--plain header-pop-content"
+                  @click="ssoLogout"
+                >
+                  <a class="info-list">退出统一身份</a>
+                </li>
                 <li class="t-menu__item t-menu__item--plain header-pop-content" @click="logout">
                   <a class="info-list">退出</a>
                 </li>
@@ -141,6 +148,7 @@ const reloadKey = ref(0);
 const collapsed = ref(false);
 // cookie 模式会话恢复异步完成：恢复前不挂载子页面，避免页面 setup 把用户判成未登录。
 const sessionReady = ref(false);
+const oidcEnabled = ref(false);
 
 // 403 页不带侧栏；AI 助手保留侧栏但隐藏页签（聊天窗自带标题栏、自带会话列表）。
 const showSidebar = computed(() => route.path !== '/manage/403');
@@ -168,6 +176,13 @@ onMounted(async () => {
     }
   } finally {
     sessionReady.value = true;
+  }
+  // 退出统一身份入口仅在 OIDC 启用时展示（探测失败静默隐藏，不影响本地退出）。
+  try {
+    const status = await manageApi.oidcStatus();
+    oidcEnabled.value = !!status?.enabled;
+  } catch {
+    oidcEnabled.value = false;
   }
 });
 onBeforeUnmount(() => window.removeEventListener('resize', autoCollapse));
@@ -210,12 +225,19 @@ async function submitPassword() {
 
 function logout() {
   // cookie 模式必须让服务端吊销会话（否则复制的 Cookie 依然有效）；storage 模式为本地清理。
-  void manageApi.logout().catch(() => {});
+  manageApi.logout().catch(() => {});
   manageSession.clear();
   // 退出时一并清掉部门列表缓存与 LAST_PROJECT_ID，避免下一个账号继承作用域。
   resetProjectScope();
   MessagePlugin.success('已退出登录');
   router.replace('/manage/login');
+}
+
+function ssoLogout() {
+  // 后端 /oidc/logout 先清本地会话 Cookie 再跳 zeus endsession；前端同步清本地状态。
+  manageSession.clear();
+  resetProjectScope();
+  window.location.assign(manageApi.oidcLogoutUrl());
 }
 </script>
 

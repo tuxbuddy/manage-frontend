@@ -41,6 +41,18 @@ const defaultRouterList = [
     component: () => import('@/pages/manage/Login.vue'),
   },
   {
+    path: '/manage/sso/redirect',
+    name: 'ManageSsoRedirect',
+    meta: { title: '统一身份登录' },
+    component: () => import('@/pages/manage/SsoRedirect.vue'),
+  },
+  {
+    path: '/manage/sso/callback',
+    name: 'ManageSsoCallback',
+    meta: { title: '统一身份登录' },
+    component: () => import('@/pages/manage/SsoCallback.vue'),
+  },
+  {
     path: '/manage',
     component: () => import('@/pages/manage/ManageLayout.vue'),
     redirect: '/manage/dashboard',

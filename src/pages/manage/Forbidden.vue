@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
-import { manageSession } from '@/manage/api';
+import { manageApi, manageSession } from '@/manage/api';
 import { resetProjectScope } from '@/manage/projectScope';
 
 const router = useRouter();
@@ -22,6 +22,8 @@ function back() {
   router.push('/manage/projects');
 }
 function logout() {
+  // cookie 模式必须让服务端吊销会话（与顶部用户菜单退出同口径）。
+  manageApi.logout().catch(() => {});
   manageSession.clear();
   resetProjectScope();
   router.replace('/manage/login');

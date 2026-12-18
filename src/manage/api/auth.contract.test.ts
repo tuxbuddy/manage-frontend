@@ -215,7 +215,7 @@ describe('cookie 模式请求形状（真实 axios 实例 + 内存 adapter）', 
 
     expect(auth.manageSession.user()).toBeNull();
     expect(auth.manageSession.isAuthenticated()).toBe(false);
-    expect(window.location.hash).toBe('#/manage/login');
+    expect(window.location.hash).toBe('#/manage/login?redirect=%2Fmanage%2Fdashboard');
   });
 
   it('信封 code 1002（HTTP 200）：同样清会话并跳转登录页', async () => {
@@ -225,7 +225,7 @@ describe('cookie 模式请求形状（真实 axios 实例 + 内存 adapter）', 
     await expect(account.manageApi.me()).rejects.toThrow('登录已过期');
 
     expect(auth.manageSession.isAuthenticated()).toBe(false);
-    expect(window.location.hash).toBe('#/manage/login');
+    expect(window.location.hash).toBe('#/manage/login?redirect=%2Fmanage%2Fdashboard');
   });
 });
 
