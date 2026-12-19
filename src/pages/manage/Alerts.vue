@@ -503,8 +503,14 @@ function openCreateRule(preset?: AlertRulePreset) {
   ruleDialogVisible.value = true;
 }
 
+// 编辑中的原始规则行：服务端 UpdateRule 是全量字段语义，表单未提供的
+// template / evidence_kind / diagnosis_duration_sec 必须从原行携带回去，
+// 否则一次编辑/启停就会把这三个字段抹掉（manage-frontend#20）。
+let editingRule: AlertRule | null = null;
+
 function openEditRule(row: AlertRule) {
   resetRuleForm();
+  editingRule = row;
   ruleForm.id = row.id;
   ruleForm.name = row.name;
   ruleForm.source = row.source;
@@ -545,7 +551,10 @@ function ruleToInput(row: AlertRule): AlertRuleInput {
   } else if (row.source === 'histogram') {
     input.quantile = row.quantile || 'p99';
   }
+  // 高级字段原样携带（表单暂无对应输入项；清空必须显式提交空值才有意义）。
   if (row.template) input.template = row.template;
+  if (row.evidence_kind) input.evidence_kind = row.evidence_kind;
+  if (row.diagnosis_duration_sec) input.diagnosis_duration_sec = row.diagnosis_duration_sec;
   return input;
 }
 
@@ -576,6 +585,14 @@ async function submitRule() {
     input.severity = ruleForm.severity;
   } else {
     input.quantile = ruleForm.quantile || 'p99';
+  }
+  if (ruleForm.id && editingRule && editingRule.id === ruleForm.id) {
+    // 更新时从原行带回表单没有的联动/证据字段，避免全量覆盖把它们清空。
+    if (editingRule.template) input.template = editingRule.template;
+    if (editingRule.evidence_kind) input.evidence_kind = editingRule.evidence_kind;
+    if (editingRule.diagnosis_duration_sec) {
+      input.diagnosis_duration_sec = editingRule.diagnosis_duration_sec;
+    }
   }
   ruleSaving.value = true;
   try {
