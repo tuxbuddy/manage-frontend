@@ -101,6 +101,7 @@ import {
   type Cluster, type ManageUser, type Project, type ProjectMember, type ProjectOverview, type Repository,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { fetchAllPages } from '@/manage/fetchAll';
 
 const route = useRoute();
 const router = useRouter();
@@ -180,8 +181,11 @@ async function load() {
       description: detail.project.description,
     });
     if (manageSession.user()?.is_super_admin) {
-      const userData = await manageApi.listUsers({ page: 1, page_size: 200 });
-      users.value = userData.list || [];
+      // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+      const userResult = await fetchAllPages((page, pageSize) =>
+        manageApi.listUsers({ page, page_size: pageSize }),
+      );
+      users.value = userResult.items;
     }
   } catch (error: any) {
     notifyError(error, '加载项目失败');

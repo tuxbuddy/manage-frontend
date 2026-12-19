@@ -189,6 +189,7 @@ import {
 import { formatTime } from '@/manage/format';
 import { ARCH_OPTIONS } from '@/manage/terms';
 import { useProjectScope } from '@/manage/projectScope';
+import { fetchAllPages } from '@/manage/fetchAll';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
 const route = useRoute();
@@ -411,12 +412,15 @@ async function loadRepos() {
   loading.value = true;
   try {
     // 架构/状态后端暂未支持，按新模型在客户端过滤（仓库数量少，一次拉取即可）。
-    const data = await repositoryApi.list(projectId.value, {
-      page: 1,
-      page_size: 200,
-      package_format: formatFilter.value || undefined,
-      keyword: keyword.value || undefined,
-    });
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages((page, pageSize) =>
+      repositoryApi.list(projectId.value, {
+        page,
+        page_size: pageSize,
+        package_format: formatFilter.value || undefined,
+        keyword: keyword.value || undefined,
+      }),
+    );
     // 存储节点名称映射（原版「存储节点」列）；节点接口失败不影响仓库列表。
     if (!Object.keys(storageNodeNames.value).length) {
       try {
@@ -428,7 +432,7 @@ async function loadRepos() {
         storageNodeNames.value = {};
       }
     }
-    allRepos.value = (data.list || []).map((item) => ({
+    allRepos.value = result.items.map((item) => ({
       ...item,
       system: [item.system_product, item.product_version].filter(Boolean).join(' ') || '-',
       storage_node:

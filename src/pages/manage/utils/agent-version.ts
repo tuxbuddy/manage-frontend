@@ -12,6 +12,7 @@
  * manifest.latest）优先；清单未配置时回落机群最高版本。
  * 纯展示层归一化，不改任何接口契约；字段缺失（老数据）一律兜底。
  */
+import { fetchAllPages } from '@/manage/fetchAll';
 
 /**
  * 命令通道版本下限。
@@ -169,20 +170,6 @@ export async function fetchAllAgents<T extends { agent_version?: string }>(
   fetchPage: (page: number, pageSize: number) => Promise<AgentPageLike<T>>,
   cap = 1000,
 ): Promise<{ agents: T[]; capped: boolean }> {
-  const pageSize = 100;
-  const maxPages = Math.max(1, Math.ceil(cap / pageSize));
-  const agents: T[] = [];
-  let total = 0;
-
-  // 顺序拉页（递归而非并发）：整机群要一份一致快照，页数 ≤ 10 不值得并发。
-  const walk = async (page: number): Promise<void> => {
-    const data = await fetchPage(page, pageSize);
-    const list = data.list || [];
-    total = data.total ?? agents.length + list.length;
-    agents.push(...list);
-    if (list.length < pageSize || page >= maxPages) return;
-    await walk(page + 1);
-  };
-  await walk(1);
-  return { agents: agents.slice(0, cap), capped: total > cap };
+  const result = await fetchAllPages(fetchPage, { cap });
+  return { agents: result.items, capped: result.capped };
 }

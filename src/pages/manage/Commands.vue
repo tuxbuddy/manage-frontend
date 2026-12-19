@@ -322,6 +322,7 @@ import {
   actionStatusLabel,
 } from '@/pages/manage/utils/command-action';
 import { failureReason } from '@/pages/manage/utils/ops-labels';
+import { fetchAllPages } from '@/manage/fetchAll';
 
 interface ParamEditor extends CommandParam {
   optionsText?: string;
@@ -385,9 +386,13 @@ function typeText(type: string) {
 
 async function loadAgents() {
   try {
-    const data = await manageApi.listAgents({ page: 1, page_size: 200 });
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages<Agent>((page, pageSize) =>
+      manageApi.listAgents({ page, page_size: pageSize }),
+    );
     // 后端 /agents 不带项目过滤，前端按当前项目裁剪（与整机监控一致）。
-    agents.value = (data.list || []).filter((item) => item.project_id === projectId.value);
+    agents.value = result.items.filter((item) => item.project_id === projectId.value);
+    if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
   } catch (error: any) {
     notifyError(error, '加载节点失败');
   }

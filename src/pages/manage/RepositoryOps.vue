@@ -365,6 +365,7 @@ import {
   type UpstreamProfile,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { fetchAllPages } from '@/manage/fetchAll';
 
 const projects = ref<Project[]>([]);
 const route = useRoute();
@@ -1173,8 +1174,11 @@ async function confirmInventory() {
 onMounted(async () => {
   try {
     await loadProjects();
-    const agentData = await manageApi.listAgents({ page: 1, page_size: 200 });
-    agents.value = agentData.list || [];
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const agentResult = await fetchAllPages((page, pageSize) =>
+      manageApi.listAgents({ page, page_size: pageSize }),
+    );
+    agents.value = agentResult.items;
     await loadRepositories();
   } catch (error: any) {
     notifyError(error, '初始化失败');

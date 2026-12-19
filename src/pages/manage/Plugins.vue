@@ -147,6 +147,7 @@ import {
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { pluginResultLabel } from '@/pages/manage/utils/ops-labels';
+import { fetchAllPages } from '@/manage/fetchAll';
 import { useProjectScope } from '@/manage/projectScope';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
@@ -248,8 +249,12 @@ function applyFilter() {
 }
 
 async function loadAgents() {
-  const data = await manageApi.listAgents({ page: 1, page_size: 500 });
-  agents.value = data.list || [];
+  // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:500 静默截断。
+  const result = await fetchAllPages((page, pageSize) =>
+    manageApi.listAgents({ page, page_size: pageSize }),
+  );
+  agents.value = result.items;
+  if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
 }
 async function load() {
   if (!projectId.value) return;
@@ -312,8 +317,11 @@ async function refreshAgent() {
 
 async function openInstall() {
   try {
-    const data = await artifactApi.list({ page: 1, page_size: 200 });
-    artifacts.value = data.list || [];
+    // 物料下发要整机群可选项，同样按 100/页取全量（issue #24）。
+    const result = await fetchAllPages((page, pageSize) =>
+      artifactApi.list({ page, page_size: pageSize }),
+    );
+    artifacts.value = result.items;
     installVisible.value = true;
   } catch (error: any) {
     notifyError(error, '加载物料失败', ERROR_TEXT);

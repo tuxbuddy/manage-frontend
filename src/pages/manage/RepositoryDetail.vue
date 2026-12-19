@@ -363,6 +363,7 @@ import {
   type StorageNode,
 } from '@/manage/api';
 import { formatBytes, formatTime, shortDigest } from '@/manage/format';
+import { fetchAllPages } from '@/manage/fetchAll';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import { publishPageSelection } from '@/manage/pageContext';
 import RepositoryAiAnalysisPanel from '@/pages/repository/components/RepositoryAIAnalysisPanel.vue';
@@ -455,8 +456,12 @@ async function loadRepo() {
       return;
     }
     try {
-      const data = await repositoryApi.list(projectId, { page: 1, page_size: 200 });
-      repo.value = (data.list || []).find((item) => item.id === repositoryId.value) || null;
+      // 回退路径：按 id 单查失败时扫列表。服务端分页上限 100（issue #24），
+      // 按 100/页循环取全量，不再 page_size:200 静默截断。
+      const result = await fetchAllPages((page, pageSize) =>
+        repositoryApi.list(projectId, { page, page_size: pageSize }),
+      );
+      repo.value = result.items.find((item) => item.id === repositoryId.value) || null;
     } catch {
       repo.value = null;
     }
@@ -1116,8 +1121,11 @@ function goBack() {
 
 onMounted(async () => {
   try {
-    const data = await manageApi.listAgents({ page: 1, page_size: 200 });
-    agents.value = data.list || [];
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const agentResult = await fetchAllPages((page, pageSize) =>
+      manageApi.listAgents({ page, page_size: pageSize }),
+    );
+    agents.value = agentResult.items;
   } catch {
     agents.value = [];
   }

@@ -476,6 +476,7 @@ import {
   toCounterRates,
 } from '@/pages/manage/utils/metric-format';
 import { planCounterChunks } from '@/pages/manage/utils/metric-chunks';
+import { fetchAllPages } from '@/manage/fetchAll';
 import {
   RESOURCE_LEVEL_LABEL,
   RESOURCE_LEVEL_THEME,
@@ -1043,11 +1044,14 @@ async function saveFavorite() {
 
 async function loadAgents() {
   if (!projectId.value) return;
-  const [agentsData, namesData] = await Promise.all([
-    manageApi.listAgents({ page: 1, page_size: 200 }),
+  // 服务端分页上限 100（issue #24）：按 100/页循环取全量，
+  // 节点下拉与「项目共 N 台节点」计数不再被截断。
+  const [agentsResult, namesData] = await Promise.all([
+    fetchAllPages<Agent>((page, pageSize) => manageApi.listAgents({ page, page_size: pageSize })),
     metricApi.names(projectId.value),
   ]);
-  agents.value = (agentsData.list || []).filter((item) => item.project_id === projectId.value);
+  agents.value = agentsResult.items.filter((item) => item.project_id === projectId.value);
+  if (agentsResult.capped) MessagePlugin.warning(`节点超过 ${agentsResult.items.length} 台，节点计数与下拉不完整`);
   metricNames.value = namesData.list || [];
   try {
     const metaData = await metricMetaApi.meta();

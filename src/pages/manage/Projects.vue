@@ -135,6 +135,7 @@ import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { fetchAllPages } from '@/manage/fetchAll';
 
 const router = useRouter();
 function openDetail(row: { id: number }) {
@@ -288,8 +289,11 @@ async function loadUserOptions() {
   usersLoaded.value = false;
   if (!manageSession.user()?.is_super_admin) return;
   try {
-    const data = await manageApi.listUsers({ page: 1, page_size: 200 });
-    userOptions.value = (data.list || []).map((user) => ({
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages((page, pageSize) =>
+      manageApi.listUsers({ page, page_size: pageSize }),
+    );
+    userOptions.value = result.items.map((user) => ({
       value: user.id,
       label: `${user.display_name || user.username}（${user.username}）`,
     }));

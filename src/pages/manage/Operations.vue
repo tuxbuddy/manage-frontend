@@ -136,6 +136,7 @@ import { instanceApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
 import { actionLabel, failureReason, statusLabel, summaryLabel } from '@/pages/manage/utils/ops-labels';
+import { fetchAllPages } from '@/manage/fetchAll';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
@@ -206,8 +207,12 @@ function statusTheme(value: string) {
 // 选中它们只会得到「等待执行 → 超时」。
 async function loadAgents() {
   if (!projectId.value) return;
-  const data = await instanceApi.listInstances(projectId.value, { page: 1, page_size: 200 });
-  agents.value = (data.list || []).filter((item) => item.online === 'online' && item.status !== 'blocked');
+  // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+  const result = await fetchAllPages((page, pageSize) =>
+    instanceApi.listInstances(projectId.value, { page, page_size: pageSize }),
+  );
+  agents.value = result.items.filter((item) => item.online === 'online' && item.status !== 'blocked');
+  if (result.capped) MessagePlugin.warning(`实例超过 ${result.items.length} 台，目标节点下拉不完整`);
 }
 // silent=true 用于 15s 自动刷新：不闪 loading，页面切走时跳过。
 async function load(silent = false) {

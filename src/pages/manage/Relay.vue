@@ -699,6 +699,7 @@ import { formatTime } from '@/manage/format';
 import { notifyError } from '@/manage/notify';
 import { usePolling, type PollingController } from '@/manage/usePolling';
 import { useProjectScope } from '@/manage/projectScope';
+import { fetchAllPages } from '@/manage/fetchAll';
 import {
   RELAY_OPEN_RESULTS,
   RELAY_RUNTIME_METRICS,
@@ -1321,8 +1322,12 @@ async function removeAclRule(row: RelayACLRule) {
 
 async function loadAgents() {
   try {
-    const data = await manageApi.listAgents({ page: 1, page_size: 500 });
-    agents.value = data.list || [];
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:500 静默截断。
+    const result = await fetchAllPages((page, pageSize) =>
+      manageApi.listAgents({ page, page_size: pageSize }),
+    );
+    agents.value = result.items;
+    if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
   } catch (error: any) {
     notifyError(error, '加载主机列表失败');
   }

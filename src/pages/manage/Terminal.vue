@@ -61,6 +61,7 @@ import { notifyError } from '@/manage/notify';
 import { useProjectScope } from '@/manage/projectScope';
 import { usePolling } from '@/manage/usePolling';
 import { manageApi, terminalApi, type Agent, type TerminalSession } from '@/manage/api';
+import { fetchAllPages } from '@/manage/fetchAll';
 
 // 可见缓冲上限（字符）：输出按片段拆成独立文本节点，只保留最近片段，
 // 避免单节点 20 万字符的整块重建（issue #23）。
@@ -109,8 +110,12 @@ const connectionNotice = computed(() => {
 
 async function loadAgents() {
   try {
-    const data = await manageApi.listAgents({ page: 1, page_size: 200 });
-    agents.value = (data.list || []).filter((item) => item.project_id === projectId.value);
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages<Agent>((page, pageSize) =>
+      manageApi.listAgents({ page, page_size: pageSize }),
+    );
+    agents.value = result.items.filter((item) => item.project_id === projectId.value);
+    if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
   } catch (error: unknown) {
     notifyError(error, '加载节点失败');
   }

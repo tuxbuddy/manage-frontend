@@ -286,6 +286,7 @@ import {
 } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { formatTime } from '@/manage/format';
+import { fetchAllPages } from '@/manage/fetchAll';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
 const { projectId, bindScope } = useProjectScope();
@@ -428,8 +429,11 @@ const allowColumns = [
 async function loadReposForSources() {
   if (!projectId.value || repos.value.length) return;
   try {
-    const data = await repositoryApi.list(projectId.value, { page: 1, page_size: 200 });
-    repos.value = (data.list || []).map((item) => ({ id: item.id, name: item.name }));
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages((page, pageSize) =>
+      repositoryApi.list(projectId.value, { page, page_size: pageSize }),
+    );
+    repos.value = result.items.map((item) => ({ id: item.id, name: item.name }));
     if (!sourceRepoId.value && repos.value.length) sourceRepoId.value = repos.value[0].id;
   } catch {
     repos.value = [];

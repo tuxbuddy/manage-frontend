@@ -4,6 +4,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { manageApi, manageSession, type Project } from '@/manage/api';
+import { fetchAllPages } from '@/manage/fetchAll';
 
 const LAST_PROJECT_KEY = 'LAST_PROJECT_ID';
 
@@ -50,10 +51,13 @@ export function useProjectScope() {
     // 空列表不缓存：新部门创建后下次拉取能拿到。
     if (loaded.value && projects.value.length > 0) return projects.value;
     if (!loadPromise) {
-      loadPromise = manageApi
-        .listProjects({ page: 1, page_size: 200 })
-        .then((data) => {
-          projects.value = data.list || [];
+      // 服务端分页上限 100（issue #24）：按 100/页循环取全量，
+      // 不再 page_size:200 静默截断（超 100 部门时选择器缺部门）。
+      loadPromise = fetchAllPages<Project>((page, pageSize) =>
+        manageApi.listProjects({ page, page_size: pageSize }),
+      )
+        .then((result) => {
+          projects.value = result.items;
           loaded.value = true;
           return projects.value;
         })

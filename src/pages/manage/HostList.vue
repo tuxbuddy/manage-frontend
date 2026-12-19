@@ -249,6 +249,7 @@ import { formatTime } from '@/manage/format';
 import { agentInstalledTag, agentStatusOf, deviceTypeLabel, TERMS } from '@/manage/terms';
 import { useProjectScope } from '@/manage/projectScope';
 import { buildInstanceQuery } from '@/pages/manage/utils/host-list-query';
+import { fetchAllPages } from '@/manage/fetchAll';
 import { publishPageSelection } from '@/manage/pageContext';
 import StatCard from '@/manage/components/StatCard.vue';
 import ToolBox from '@/manage/components/ToolBox.vue';
@@ -533,8 +534,12 @@ async function openLinkHost() {
   linkKeyword.value = '';
   linkSelected.value = [];
   try {
-    const data = await instanceApi.listInstances(projectId.value, { page: 1, page_size: 200 });
-    linkSource.value = data.list || [];
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages((page, pageSize) =>
+      instanceApi.listInstances(projectId.value, { page, page_size: pageSize }),
+    );
+    linkSource.value = result.items;
+    if (result.capped) MessagePlugin.warning(`实例超过 ${result.items.length} 台，可关联列表仅显示前 ${result.items.length} 条`);
   } catch {
     linkSource.value = [];
   }
