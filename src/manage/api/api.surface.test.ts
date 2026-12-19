@@ -84,6 +84,8 @@ export type ApiTypeSurface = {
   VulnFinding: api.VulnFinding;
   VulnScanRun: api.VulnScanRun;
   VulnSummary: api.VulnSummary;
+  VulnFixPlanItem: api.VulnFixPlanItem;
+  VulnFixPlan: api.VulnFixPlan;
   Repository: api.Repository;
   UpstreamSource: api.UpstreamSource;
   RepositoryPackage: api.RepositoryPackage;

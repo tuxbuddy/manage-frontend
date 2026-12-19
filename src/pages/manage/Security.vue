@@ -1,4 +1,4 @@
-<!-- eslint-disable vue/multi-word-component-names -->
+<!-- eslint-disable vue/multi-word-component-names, vue/no-v-model-argument -->
 <template>
   <!-- 漏洞管理（TuxBuddy#32 分期 1）：节点包清单 × OSV 匹配结果展示 + 手动扫描。 -->
   <div class="page-container security-page">
@@ -71,6 +71,13 @@
         </template>
         <template #last_seen_at="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
         <template #agent="{ row }">{{ agentLabel(row.agent_id) }}</template>
+        <template #op="{ row }">
+          <t-link
+            v-if="row.status === 'open'"
+            theme="primary"
+            @click="openFixPlan(row.agent_id)"
+          >修复计划</t-link>
+        </template>
       </t-table>
     </t-loading>
 
@@ -92,6 +99,71 @@
         </t-table>
       </t-loading>
     </t-card>
+
+    <!-- 修复计划抽屉（TuxBuddy#32 分期 2）：预览只读，下发需确认且受
+         vuln.remediation_enabled 总开关门控。 -->
+    <t-drawer v-model:visible="fixPlanVisible" header="节点修复计划" size="560px" :footer="false">
+      <t-loading :loading="fixPlanLoading">
+        <t-empty v-if="!fixPlanLoading && !fixPlan" title="暂无修复计划（该节点无未修复发现）" />
+        <template v-else-if="fixPlan">
+          <t-alert
+            :theme="fixPlan.remediation_enabled ? 'info' : 'warning'"
+            class="fixplan-banner"
+          >
+            <template v-if="fixPlan.remediation_enabled">
+              修复通过运维任务（package_install）下发安装最新可用包；固定版本依赖软件仓已同步到含修复的上游。
+            </template>
+            <template v-else>
+              修复下发未启用：需在服务端设置 vuln.remediation_enabled=true 后才能下发。
+            </template>
+          </t-alert>
+          <div class="fixplan-command">
+            <div class="fixplan-command-label">等价命令预览</div>
+            <code>{{ fixPlan.command || '—' }}</code>
+          </div>
+          <t-table
+            row-key="package_name"
+            hover stripe
+            :data="fixPlan.items"
+            :columns="fixPlanColumns"
+            :pagination="null"
+            :selected-row-keys="fixPlanSelected"
+            @select-change="(keys: Array<string>) => (fixPlanSelected = keys)"
+          >
+            <template #pkg="{ row }">
+              <span class="mono">{{ row.package_name }}</span>
+              <div class="pkg-version">{{ row.installed_version }}</div>
+            </template>
+            <template #fixed="{ row }">
+              <span v-for="fixed in row.fixed_versions" :key="fixed" class="mono fixplan-fixed">{{ fixed }}</span>
+              <span v-if="row.fixed_versions.length === 0" class="pkg-version">未知（安装仓库最新）</span>
+            </template>
+            <template #cves="{ row }">
+              <t-space size="4px" break-line>
+                <t-tag v-for="cve in row.cve_ids" :key="cve" size="small" variant="outline">{{ cve }}</t-tag>
+                <t-tag v-if="row.cve_ids.length === 0" size="small" variant="outline">{{ '未知' }}</t-tag>
+              </t-space>
+            </template>
+          </t-table>
+          <div class="console-dialog-actions">
+            <t-space size="10px">
+              <t-button variant="outline" @click="fixPlanVisible = false">取消</t-button>
+              <t-popconfirm
+                :content="`确认对 ${fixPlanAgentLabel} 下发 ${fixPlanSelected.length} 个包的修复任务？`"
+                theme="warning"
+                @confirm="submitRemediate"
+              >
+                <t-button
+                  theme="primary"
+                  :disabled="!fixPlan.remediation_enabled || fixPlanSelected.length === 0"
+                  :loading="remediateSubmitting"
+                >确认下发修复</t-button>
+              </t-popconfirm>
+            </t-space>
+          </div>
+        </template>
+      </t-loading>
+    </t-drawer>
   </div>
 </template>
 
@@ -105,6 +177,7 @@ import {
   instanceApi,
   securityApi,
   type VulnFinding,
+  type VulnFixPlan,
   type VulnScanRun,
   type VulnSummary,
 } from '@/manage/api';
@@ -139,6 +212,7 @@ const findingColumns = [
   { colKey: 'agent', title: '节点', width: 160 },
   { colKey: 'status', title: '状态', width: 90 },
   { colKey: 'last_seen_at', title: '最近发现', width: 150 },
+  { colKey: 'op', title: '操作', width: 110 },
 ];
 
 const scanColumns = [
@@ -296,6 +370,55 @@ async function onTriggerScan() {
   }
 }
 
+// ---- 修复计划（TuxBuddy#32 分期 2）----
+const fixPlanVisible = ref(false);
+const fixPlanLoading = ref(false);
+const remediateSubmitting = ref(false);
+const fixPlan = ref<VulnFixPlan | null>(null);
+const fixPlanAgentID = ref(0);
+const fixPlanSelected = ref<Array<string>>([]);
+const fixPlanColumns = [
+  { colKey: 'row-selection', type: 'single' as const, width: 40 },
+  { colKey: 'pkg', title: '待升级包', width: 170 },
+  { colKey: 'fixed', title: '修复版本', width: 130 },
+  { colKey: 'cves', title: '关联 CVE' },
+];
+const fixPlanAgentLabel = computed(() => agentLabel(fixPlanAgentID.value));
+
+async function openFixPlan(agentID: number) {
+  fixPlanAgentID.value = agentID;
+  fixPlanVisible.value = true;
+  fixPlanLoading.value = true;
+  fixPlan.value = null;
+  fixPlanSelected.value = [];
+  try {
+    fixPlan.value = await securityApi.fixPlan(agentID);
+  } catch (error: any) {
+    notifyError(error, '加载修复计划失败');
+    fixPlanVisible.value = false;
+  } finally {
+    fixPlanLoading.value = false;
+  }
+}
+
+async function submitRemediate() {
+  if (!fixPlan.value || fixPlanSelected.value.length === 0) return;
+  remediateSubmitting.value = true;
+  try {
+    const findingIDs = fixPlan.value.items
+      .filter((item) => fixPlanSelected.value.includes(item.package_name))
+      .flatMap((item) => item.finding_ids);
+    const result = await securityApi.remediate(fixPlanAgentID.value, findingIDs);
+    MessagePlugin.success(`修复任务 #${result?.task?.id ?? ''} 已下发（${(result?.packages ?? []).join('、')}）`);
+    fixPlanVisible.value = false;
+    reloadFindings();
+  } catch (error: any) {
+    notifyError(error, '下发修复失败');
+  } finally {
+    remediateSubmitting.value = false;
+  }
+}
+
 // 扫描进行中时低频轮询刷新横幅与列表（20s，无则一次定时器都不留）。
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 function schedulePoll() {
@@ -401,6 +524,34 @@ onMounted(() => {
   .mono {
     font-family: monospace;
   }
+}
+
+.fixplan-banner {
+  margin-bottom: 12px;
+}
+
+.fixplan-command {
+  margin-bottom: 12px;
+
+  .fixplan-command-label {
+    color: var(--td-text-color-secondary);
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+
+  code {
+    display: block;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--td-bg-color-component);
+    font-size: 12px;
+    word-break: break-all;
+  }
+}
+
+.fixplan-fixed {
+  display: block;
+  font-size: 12px;
 }
 
 .scan-history-card {

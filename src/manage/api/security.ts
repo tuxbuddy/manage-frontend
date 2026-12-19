@@ -56,7 +56,26 @@ export interface VulnSummary {
   severity_counts: Record<string, number>;
   open_total: number;
   scan_enabled: boolean;
+  remediation_enabled: boolean;
   last_run?: VulnScanRun;
+}
+
+/** FixPlanItem：修复计划条目（一个待升级包聚合其全部发现）。 */
+export interface VulnFixPlanItem {
+  package_name: string;
+  installed_version: string;
+  fixed_versions: string[];
+  cve_ids: string[];
+  finding_ids: number[];
+}
+
+/** FixPlanView：节点修复计划预览（只读；执行另受 remediation_enabled 门控）。 */
+export interface VulnFixPlan {
+  agent_id: number;
+  package_manager: string;
+  items: VulnFixPlanItem[];
+  command: string;
+  remediation_enabled: boolean;
 }
 
 export const securityApi = {
@@ -79,4 +98,11 @@ export const securityApi = {
     post<{ run: VulnScanRun }>(`/api/v1/projects/${projectId}/vulnerabilities/scan`, {}),
   agentFindings: (agentId: number, onlyOpen = true) =>
     get<{ list: VulnFinding[] }>(`/api/v1/agents/${agentId}/vulnerabilities`, onlyOpen ? { status: 'open' } : {}),
+  fixPlan: (agentId: number) =>
+    get<VulnFixPlan>(`/api/v1/agents/${agentId}/vulnerabilities/fix-plan`),
+  remediate: (agentId: number, findingIds: number[]) =>
+    post<{ task: { id: number; action: string }; packages: string[] }>(
+      `/api/v1/agents/${agentId}/vulnerabilities/remediate`,
+      { finding_ids: findingIds },
+    ),
 };
