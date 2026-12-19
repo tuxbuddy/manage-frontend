@@ -19,6 +19,8 @@
 | `/manage/plugins` | 插件管理 |
 | `/manage/monitoring` | 系统健康总览（原整机监控） |
 | `/manage/monitoring/bottleneck`、`/manage/monitoring/kernel-timeline` | 系统瓶颈分布 / 内核异常时间线（监控页分区直达） |
+| `/manage/alerts` | 告警中心（告警实例/规则/通知渠道：Webhook/邮件/钉钉/企微/飞书，渠道仅超管） |
+| `/manage/terminal` | 远程终端（会话式 shell，行级输入/输出轮询；不支持全屏交互程序） |
 | `/manage/operations` | 运维任务 |
 | `/manage/artifacts` | 物料管理 |
 | `/manage/organization` | 组织架构 |
