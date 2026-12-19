@@ -1,0 +1,156 @@
+// ==================== 告警中心 ====================
+//
+// 对接 manage-service internal/transport/http/parity/alerts.go 与 alert_channels.go：
+//   - 规则：GET/POST /projects/:project_id/alert-rules、PUT/DELETE /alert-rules/:id
+//   - 实例：GET /projects/:project_id/alerts、GET /alerts/:id、POST /alerts/:id/{ack,resolve}
+//   - 渠道：GET/POST /alert-channels、PUT/DELETE /alert-channels/:id、POST /alert-channels/:id/test
+//   - 模板：GET /alert-rule-presets、GET /alert-template-mappings
+import { del, get, post, put } from './client';
+import type { PageData } from './types';
+
+export type AlertSource = 'metric' | 'event' | 'histogram';
+export type AlertSeverity = 'info' | 'warning' | 'critical';
+
+export interface AlertRule {
+  id: number;
+  project_id: number;
+  name: string;
+  source: AlertSource;
+  kind: string;
+  severity?: string;
+  quantile?: string;
+  comparator?: string;
+  evidence_kind?: string;
+  threshold: number;
+  duration_sec: number;
+  auto_diagnose: boolean;
+  template?: string;
+  diagnosis_duration_sec: number;
+  cooldown_sec: number;
+  enabled: boolean;
+  created_by_id: number;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlertRuleInput {
+  name: string;
+  source: AlertSource;
+  kind: string;
+  severity?: string;
+  quantile?: string;
+  comparator?: string;
+  evidence_kind?: string;
+  threshold: number;
+  duration_sec?: number;
+  auto_diagnose?: boolean;
+  template?: string;
+  diagnosis_duration_sec?: number;
+  cooldown_sec?: number;
+  enabled?: boolean;
+}
+
+export interface AlertInstance {
+  id: number;
+  rule_id: number;
+  rule_name?: string;
+  project_id: number;
+  agent_id: number;
+  resource_id?: string;
+  kind: string;
+  source: string;
+  severity?: string;
+  value: number;
+  threshold: number;
+  state: string;
+  diagnosis_task_id?: number;
+  suppressed_reason?: string;
+  summary?: string;
+  evidence?: string;
+  fingerprint?: string;
+  notified_at?: string;
+  notify_error?: string;
+  acked_by_id?: number;
+  acked_by_name?: string;
+  acked_at?: string;
+  fired_at: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlertRulePreset {
+  key: string;
+  name: string;
+  description?: string;
+  source: AlertSource;
+  kind: string;
+  comparator?: string;
+  threshold: number;
+  duration_sec?: number;
+  severity?: string;
+}
+
+export type AlertChannelType = 'webhook' | 'email' | 'dingtalk' | 'wecom' | 'feishu';
+
+export interface AlertChannelConfig {
+  url?: string;
+  webhook_url?: string;
+  secret?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  username?: string;
+  password?: string;
+  from?: string;
+  to?: string[];
+  use_tls?: boolean;
+}
+
+export interface AlertChannel {
+  id: number;
+  name: string;
+  type: AlertChannelType;
+  enabled: boolean;
+  config: AlertChannelConfig;
+  created_by_id?: number;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlertChannelInput {
+  name: string;
+  type: AlertChannelType;
+  enabled?: boolean;
+  config: AlertChannelConfig;
+}
+
+export const alertApi = {
+  presets: () => get<{ list: AlertRulePreset[] }>('/api/v1/alert-rule-presets'),
+  templateMappings: () => get<{ list: Record<string, string>[] }>('/api/v1/alert-template-mappings'),
+
+  listRules: (projectId: number, params?: { page?: number; page_size?: number }) =>
+    get<PageData<AlertRule>>(`/api/v1/projects/${projectId}/alert-rules`, params as Record<string, unknown>),
+  createRule: (projectId: number, body: AlertRuleInput) =>
+    post<{ rule: AlertRule }>(`/api/v1/projects/${projectId}/alert-rules`, body),
+  updateRule: (ruleId: number, body: AlertRuleInput) =>
+    put<{ rule: AlertRule }>(`/api/v1/alert-rules/${ruleId}`, body),
+  deleteRule: (ruleId: number) => del<{ ok: boolean }>(`/api/v1/alert-rules/${ruleId}`),
+
+  listAlerts: (
+    projectId: number,
+    params?: { page?: number; page_size?: number; state?: string; agent_id?: number },
+  ) => get<PageData<AlertInstance>>(`/api/v1/projects/${projectId}/alerts`, params as Record<string, unknown>),
+  getAlert: (alertId: number) => get<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}`),
+  ackAlert: (alertId: number) => post<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}/ack`),
+  resolveAlert: (alertId: number) => post<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}/resolve`),
+
+  listChannels: () => get<{ list: AlertChannel[] }>('/api/v1/alert-channels'),
+  createChannel: (body: AlertChannelInput) => post<{ channel: AlertChannel }>('/api/v1/alert-channels', body),
+  updateChannel: (channelId: number, body: AlertChannelInput) =>
+    put<{ channel: AlertChannel }>(`/api/v1/alert-channels/${channelId}`, body),
+  deleteChannel: (channelId: number) => del<{ ok: boolean }>(`/api/v1/alert-channels/${channelId}`),
+  testChannel: (channelId: number) =>
+    post<{ ok: boolean }>(`/api/v1/alert-channels/${channelId}/test`),
+};

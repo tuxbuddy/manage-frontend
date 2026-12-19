@@ -122,6 +122,13 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Monitoring.vue'),
       },
       {
+        // 告警中心：规则 / 告警实例 / 通知渠道（告警渠道仅超管可管理）。
+        path: 'alerts',
+        name: 'ManageAlerts',
+        meta: { title: '告警中心' },
+        component: () => import('@/pages/manage/Alerts.vue'),
+      },
+      {
         path: 'operations',
         name: 'ManageOperations',
         meta: { title: '运维任务' },

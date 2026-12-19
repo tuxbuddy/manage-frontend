@@ -133,6 +133,21 @@ export type {
 
 // 审计 / 权限
 export { auditApi, userPermissionApi } from './audit';
+
+// 告警中心（规则 / 告警实例 / 通知渠道 / 规则模板）
+export { alertApi } from './alerts';
+export type {
+  AlertSource,
+  AlertSeverity,
+  AlertRule,
+  AlertRuleInput,
+  AlertInstance,
+  AlertRulePreset,
+  AlertChannelType,
+  AlertChannelConfig,
+  AlertChannel,
+  AlertChannelInput,
+} from './alerts';
 export type { AuditLog, MenuItem, UserPermission } from './audit';
 
 // AI（legacy + ai-service）
