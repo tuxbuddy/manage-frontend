@@ -1,0 +1,1017 @@
+<template>
+  <!-- 告警中心：告警实例（确认/关闭/证据） + 告警规则（模板创建/CRUD） + 通知渠道（超管）。 -->
+  <div class="page-container alert-page">
+    <h3 class="alert-intro">
+      告警中心汇聚基础监控（CPU/内存/磁盘/负载）与内核事件告警：规则周期评估落告警实例，
+      达到阈值后向已启用的通知渠道（Webhook/邮件/钉钉/企业微信/飞书）推送。
+    </h3>
+
+    <t-tabs v-model="activeTab" @change="onTabChange">
+      <!-- ============ 告警实例 ============ -->
+      <t-tab-panel value="alerts" label="告警实例">
+        <div class="alert-toolbar">
+          <t-select v-model="alertState" clearable placeholder="状态" style="width: 150px" @change="reloadAlerts">
+            <t-option value="firing" label="告警触发" />
+            <t-option value="diagnosing" label="诊断中" />
+            <t-option value="resolved" label="已恢复" />
+            <t-option value="failed" label="处理失败" />
+          </t-select>
+          <t-button theme="primary" @click="reloadAlerts">
+            <template #icon><t-icon name="refresh" /></template>
+            刷新
+          </t-button>
+        </div>
+        <t-loading :loading="alertLoading">
+          <t-empty v-if="!alertLoading && alertRows.length === 0" title="暂无告警（可在「告警规则」中创建阈值规则）" />
+          <t-table v-else row-key="id" hover stripe :data="alertRows" :columns="alertColumns">
+            <template #severity="{ row }">
+              <t-tag :theme="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</t-tag>
+            </template>
+            <template #value="{ row }">
+              <span>{{ formatValue(row.value) }} / {{ formatValue(row.threshold) }}</span>
+            </template>
+            <template #state="{ row }">
+              <t-tag :theme="stateTheme(row.state)" light>{{ stateLabel(row.state) }}</t-tag>
+            </template>
+            <template #fired_at="{ row }">{{ formatTime(row.fired_at, 'm') }}</template>
+            <template #action="{ row }">
+              <t-space size="8px" separator="|">
+                <t-link theme="primary" @click="openAlertDetail(row)">查看详情</t-link>
+                <t-link v-if="!row.acked_at && isOpenState(row.state)" theme="primary" @click="ackAlert(row)">确认</t-link>
+                <t-link v-if="isOpenState(row.state)" theme="danger" @click="resolveAlert(row)">关闭</t-link>
+              </t-space>
+            </template>
+          </t-table>
+        </t-loading>
+        <t-pagination
+          v-if="alertTotal > alertPageSize"
+          v-model="alertPage"
+          v-model:page-size="alertPageSize"
+          :total="alertTotal"
+          style="margin-top: 12px; justify-content: flex-end"
+          @change="loadAlerts"
+        />
+      </t-tab-panel>
+
+      <!-- ============ 告警规则 ============ -->
+      <t-tab-panel value="rules" label="告警规则">
+        <div class="alert-toolbar">
+          <t-select v-model="presetKey" clearable placeholder="从模板创建（CPU/内存/磁盘/负载）" style="width: 300px">
+            <t-option v-for="item in presets" :key="item.key" :value="item.key" :label="`${item.name}（${item.kind} > ${item.threshold}）`" />
+          </t-select>
+          <t-button variant="outline" :disabled="!presetKey" @click="applyPreset">从模板创建</t-button>
+          <t-button theme="primary" @click="openCreateRule()">
+            <template #icon><t-icon name="add" /></template>
+            新建规则
+          </t-button>
+          <t-button variant="outline" @click="loadRules">刷新</t-button>
+        </div>
+        <t-loading :loading="ruleLoading">
+          <t-empty v-if="!ruleLoading && rules.length === 0" title="暂无告警规则" />
+          <t-table v-else row-key="id" hover stripe :data="rules" :columns="ruleColumns">
+            <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
+            <template #condition="{ row }">{{ ruleCondition(row) }}</template>
+            <template #enabled="{ row }">
+              <t-switch :value="row.enabled" @change="(val: boolean) => toggleRule(row, val)" />
+            </template>
+            <template #action="{ row }">
+              <t-space size="8px" separator="|">
+                <t-link theme="primary" @click="openEditRule(row)">修改</t-link>
+                <t-link theme="danger" @click="deleteRule(row)">删除</t-link>
+              </t-space>
+            </template>
+          </t-table>
+        </t-loading>
+        <t-pagination
+          v-if="ruleTotal > rulePageSize"
+          v-model="rulePage"
+          v-model:page-size="rulePageSize"
+          :total="ruleTotal"
+          style="margin-top: 12px; justify-content: flex-end"
+          @change="loadRules"
+        />
+      </t-tab-panel>
+
+      <!-- ============ 通知渠道 ============ -->
+      <t-tab-panel value="channels" label="通知渠道">
+        <t-alert v-if="!isSuperAdmin" theme="info" message="通知渠道为全局配置，仅超级管理员可查看和修改。" />
+        <template v-else>
+          <div class="alert-toolbar">
+            <t-button theme="primary" @click="openCreateChannel">
+              <template #icon><t-icon name="add" /></template>
+              新建渠道
+            </t-button>
+            <t-button variant="outline" @click="loadChannels">刷新</t-button>
+          </div>
+          <t-loading :loading="channelLoading">
+            <t-empty v-if="!channelLoading && channels.length === 0" title="暂无通知渠道（未配置时仅控制台告警列表可见）" />
+            <t-table v-else row-key="id" hover stripe :data="channels" :columns="channelColumns">
+              <template #type="{ row }">{{ channelTypeLabel(row.type) }}</template>
+              <template #enabled="{ row }">
+                <t-switch :value="row.enabled" @change="(val: boolean) => toggleChannel(row, val)" />
+              </template>
+              <template #updated_at="{ row }">{{ formatTime(row.updated_at, 'm') }}</template>
+              <template #action="{ row }">
+                <t-space size="8px" separator="|">
+                  <t-link theme="primary" @click="testChannel(row)">发送测试</t-link>
+                  <t-link theme="primary" @click="openEditChannel(row)">修改</t-link>
+                  <t-link theme="danger" @click="deleteChannel(row)">删除</t-link>
+                </t-space>
+              </template>
+            </t-table>
+          </t-loading>
+        </template>
+      </t-tab-panel>
+    </t-tabs>
+
+    <!-- 告警详情 -->
+    <t-drawer v-model:visible="detailVisible" header="告警详情" size="640px" :footer="false">
+      <t-loading :loading="detailLoading">
+        <template v-if="detail">
+          <div class="detail-grid">
+            <div class="detail-item"><span>规则</span><b>{{ detail.rule_name || '-' }}</b></div>
+            <div class="detail-item"><span>状态</span><t-tag :theme="stateTheme(detail.state)" light>{{ stateLabel(detail.state) }}</t-tag></div>
+            <div class="detail-item"><span>级别</span><t-tag :theme="severityTheme(detail.severity)" light>{{ severityLabel(detail.severity) }}</t-tag></div>
+            <div class="detail-item"><span>指标/事件</span><b>{{ detail.kind }}</b></div>
+            <div class="detail-item"><span>观测值 / 阈值</span><b>{{ formatValue(detail.value) }} / {{ formatValue(detail.threshold) }}</b></div>
+            <div class="detail-item"><span>节点 ID</span><b>{{ detail.agent_id }}</b></div>
+            <div class="detail-item"><span>触发时间</span><b>{{ formatTime(detail.fired_at) }}</b></div>
+            <div class="detail-item"><span>恢复时间</span><b>{{ detail.resolved_at ? formatTime(detail.resolved_at) : '-' }}</b></div>
+            <div class="detail-item"><span>确认人</span><b>{{ detail.acked_by_name || '-' }}</b></div>
+            <div class="detail-item"><span>通知时间</span><b>{{ detail.notified_at ? formatTime(detail.notified_at) : '-' }}</b></div>
+          </div>
+          <p v-if="detail.summary" class="alert-summary">{{ detail.summary }}</p>
+          <t-alert v-if="detail.notify_error" theme="warning" :message="`通知失败：${detail.notify_error}`" />
+          <p v-if="detail.suppressed_reason" class="alert-tip">自动诊断抑制原因：<code>{{ detail.suppressed_reason }}</code></p>
+          <h4 class="detail-title">证据快照</h4>
+          <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>
+          <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
+            <t-space size="10px">
+              <t-button v-if="!detail.acked_at" variant="outline" @click="ackAlert(detail)">确认告警</t-button>
+              <t-button theme="danger" @click="resolveAlert(detail)">关闭告警</t-button>
+            </t-space>
+          </div>
+        </template>
+      </t-loading>
+    </t-drawer>
+
+    <!-- 新建 / 编辑规则 -->
+    <t-dialog v-model:visible="ruleDialogVisible" :header="ruleForm.id ? '编辑告警规则' : '新建告警规则'" :footer="false" width="640px" :close-on-overlay-click="false">
+      <t-form :data="ruleForm" label-align="top" @submit="submitRule">
+        <t-form-item label="规则名称" name="name" required-mark>
+          <t-input v-model="ruleForm.name" :maxlength="128" placeholder="例如：CPU 使用率过高" />
+        </t-form-item>
+        <div class="form-grid">
+          <t-form-item label="触发源" name="source">
+            <t-select v-model="ruleForm.source">
+              <t-option value="metric" label="指标（metric）" />
+              <t-option value="event" label="内核事件（event）" />
+              <t-option value="histogram" label="直方图分位数（histogram）" />
+            </t-select>
+          </t-form-item>
+          <t-form-item label="指标名 / 事件 kind" name="kind" required-mark>
+            <t-input v-model="ruleForm.kind" placeholder="如 cpu_usage / mem_usage / disk_usage / load1" />
+          </t-form-item>
+        </div>
+        <div class="form-grid">
+          <t-form-item label="阈值" name="threshold" required-mark>
+            <t-input-number v-model="ruleForm.threshold" :min="0" theme="column" style="width: 160px" />
+          </t-form-item>
+          <t-form-item label="持续窗口（秒）" name="duration_sec">
+            <t-input-number v-model="ruleForm.duration_sec" :min="60" :max="3600" :step="60" theme="column" style="width: 160px" />
+          </t-form-item>
+          <t-form-item label="冷却（秒）" name="cooldown_sec">
+            <t-input-number v-model="ruleForm.cooldown_sec" :min="0" :step="300" theme="column" style="width: 160px" />
+          </t-form-item>
+        </div>
+        <div class="form-grid">
+          <t-form-item v-if="ruleForm.source === 'metric'" label="比较符" name="comparator">
+            <t-select v-model="ruleForm.comparator">
+              <t-option value="above" label="above（窗口最大值 ≥ 阈值）" />
+              <t-option value="below" label="below（窗口最小值 ≤ 阈值）" />
+              <t-option value="growth" label="growth（窗口净增长 ≥ 阈值）" />
+            </t-select>
+          </t-form-item>
+          <t-form-item v-if="ruleForm.source === 'histogram'" label="分位数" name="quantile">
+            <t-select v-model="ruleForm.quantile">
+              <t-option value="p99" label="p99" />
+              <t-option value="p95" label="p95" />
+              <t-option value="p50" label="p50" />
+            </t-select>
+          </t-form-item>
+          <t-form-item v-if="ruleForm.source !== 'histogram'" label="级别" name="severity">
+            <t-select v-model="ruleForm.severity">
+              <t-option value="info" label="info" />
+              <t-option value="warning" label="warning" />
+              <t-option value="critical" label="critical" />
+            </t-select>
+          </t-form-item>
+          <t-form-item label="自动诊断联动" name="auto_diagnose">
+            <t-switch v-model="ruleForm.auto_diagnose" />
+          </t-form-item>
+        </div>
+        <t-form-item label="启用">
+          <t-switch v-model="ruleForm.enabled" />
+        </t-form-item>
+        <div class="dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="ruleDialogVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="ruleSaving">保存</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+
+    <!-- 新建 / 编辑通知渠道 -->
+    <t-dialog v-model:visible="channelDialogVisible" :header="channelForm.id ? '编辑通知渠道' : '新建通知渠道'" :footer="false" width="620px" :close-on-overlay-click="false">
+      <t-form :data="channelForm" label-align="top" @submit="submitChannel">
+        <div class="form-grid">
+          <t-form-item label="渠道名称" name="name" required-mark>
+            <t-input v-model="channelForm.name" :maxlength="128" placeholder="例如：运维告警群" />
+          </t-form-item>
+          <t-form-item label="渠道类型" name="type">
+            <t-select v-model="channelForm.type">
+              <t-option value="webhook" label="Webhook（通用 JSON）" />
+              <t-option value="email" label="邮件（SMTP）" />
+              <t-option value="dingtalk" label="钉钉群机器人" />
+              <t-option value="wecom" label="企业微信群机器人" />
+              <t-option value="feishu" label="飞书群机器人" />
+            </t-select>
+          </t-form-item>
+        </div>
+
+        <template v-if="channelForm.type === 'webhook'">
+          <t-form-item label="Webhook URL" required-mark>
+            <t-input v-model="channelForm.url" placeholder="http(s)://..." />
+          </t-form-item>
+        </template>
+
+        <template v-else-if="channelForm.type === 'email'">
+          <div class="form-grid">
+            <t-form-item label="SMTP 主机" required-mark>
+              <t-input v-model="channelForm.smtp_host" placeholder="smtp.example.com" />
+            </t-form-item>
+            <t-form-item label="端口">
+              <t-input-number v-model="channelForm.smtp_port" :min="1" :max="65535" theme="column" style="width: 130px" />
+            </t-form-item>
+          </div>
+          <div class="form-grid">
+            <t-form-item label="用户名">
+              <t-input v-model="channelForm.username" />
+            </t-form-item>
+            <t-form-item label="密码 / 授权码">
+              <t-input v-model="channelForm.password" type="password" placeholder="留空或保持 ****** 表示不修改" />
+            </t-form-item>
+          </div>
+          <t-form-item label="发件地址" required-mark>
+            <t-input v-model="channelForm.from" placeholder="alert@example.com" />
+          </t-form-item>
+          <t-form-item label="收件人（逗号分隔）" required-mark>
+            <t-input v-model="channelForm.toText" placeholder="ops@example.com, dev@example.com" />
+          </t-form-item>
+          <t-form-item label="使用隐式 TLS（465）">
+            <t-switch v-model="channelForm.use_tls" />
+          </t-form-item>
+        </template>
+
+        <template v-else>
+          <t-form-item label="群机器人 Webhook URL" required-mark>
+            <t-input v-model="channelForm.webhook_url" placeholder="https://..." />
+          </t-form-item>
+          <t-form-item v-if="channelForm.type === 'dingtalk'" label="加签 Secret（可选）">
+            <t-input v-model="channelForm.secret" placeholder="SEC...；留空或保持 ****** 表示不修改" />
+          </t-form-item>
+        </template>
+
+        <t-form-item label="启用">
+          <t-switch v-model="channelForm.enabled" />
+        </t-form-item>
+        <div class="dialog-actions">
+          <t-space size="10px">
+            <t-button variant="outline" @click="channelDialogVisible = false">取消</t-button>
+            <t-button theme="primary" type="submit" :loading="channelSaving">保存</t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { notifyError } from '@/manage/notify';
+import { formatTime } from '@/manage/format';
+import { useProjectScope } from '@/manage/projectScope';
+import {
+  alertApi,
+  manageSession,
+  type AlertRule,
+  type AlertInstance,
+  type AlertChannel,
+  type AlertRulePreset,
+  type AlertRuleInput,
+  type AlertChannelInput,
+  type AlertChannelType,
+  type AlertSource,
+} from '@/manage/api';
+
+const { projectId, bindScope } = useProjectScope();
+const isSuperAdmin = manageSession.user()?.is_super_admin === true;
+const activeTab = ref('alerts');
+
+// ==================== 告警实例 ====================
+const alertLoading = ref(false);
+const alertRows = ref<AlertInstance[]>([]);
+const alertTotal = ref(0);
+const alertPage = ref(1);
+const alertPageSize = ref(20);
+const alertState = ref('');
+const alertColumns = [
+  { colKey: 'severity', title: '级别', width: 90 },
+  { colKey: 'summary', title: '摘要', ellipsis: true },
+  { colKey: 'kind', title: '指标 / 事件', width: 140 },
+  { colKey: 'value', title: '观测值 / 阈值', width: 150 },
+  { colKey: 'state', title: '状态', width: 100 },
+  { colKey: 'fired_at', title: '触发时间', width: 140 },
+  { colKey: 'action', title: '操作', width: 180 },
+];
+
+async function loadAlerts() {
+  if (!projectId.value) return;
+  alertLoading.value = true;
+  try {
+    const data = await alertApi.listAlerts(projectId.value, {
+      page: alertPage.value,
+      page_size: alertPageSize.value,
+      state: alertState.value || undefined,
+    });
+    alertRows.value = data.list || [];
+    alertTotal.value = data.total || 0;
+  } catch (error: any) {
+    notifyError(error, '加载告警实例失败');
+  } finally {
+    alertLoading.value = false;
+  }
+}
+
+function reloadAlerts() {
+  alertPage.value = 1;
+  loadAlerts();
+}
+
+// 详情
+const detailVisible = ref(false);
+const detailLoading = ref(false);
+const detail = ref<AlertInstance | null>(null);
+
+async function openAlertDetail(row: AlertInstance) {
+  detail.value = row;
+  detailVisible.value = true;
+  detailLoading.value = true;
+  try {
+    const data = await alertApi.getAlert(row.id);
+    detail.value = data.alert || row;
+  } catch (error: any) {
+    notifyError(error, '加载告警详情失败');
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+async function ackAlert(row: AlertInstance) {
+  try {
+    await alertApi.ackAlert(row.id);
+    MessagePlugin.success('已确认告警');
+    loadAlerts();
+    if (detailVisible.value && detail.value?.id === row.id) openAlertDetail(row);
+  } catch (error: any) {
+    notifyError(error, '确认告警失败');
+  }
+}
+
+function resolveAlert(row: AlertInstance) {
+  const dialog = DialogPlugin.confirm({
+    header: '关闭告警',
+    body: `确定将告警「${row.rule_name || row.kind}」（#${row.id}）标记为已恢复？若仍在联动诊断中会同步取消任务。`,
+    confirmBtn: { content: '关闭告警', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await alertApi.resolveAlert(row.id);
+        MessagePlugin.success('告警已关闭');
+        dialog.destroy();
+        loadAlerts();
+        if (detailVisible.value && detail.value?.id === row.id) openAlertDetail(row);
+      } catch (error: any) {
+        notifyError(error, '关闭告警失败');
+        dialog.destroy();
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
+}
+
+// ==================== 告警规则 ====================
+const ruleLoading = ref(false);
+const rules = ref<AlertRule[]>([]);
+const ruleTotal = ref(0);
+const rulePage = ref(1);
+const rulePageSize = ref(20);
+const ruleColumns = [
+  { colKey: 'name', title: '规则名称', ellipsis: true },
+  { colKey: 'source', title: '触发源', width: 110 },
+  { colKey: 'condition', title: '触发条件', ellipsis: true },
+  { colKey: 'duration_sec', title: '窗口（秒）', width: 100 },
+  { colKey: 'enabled', title: '启用', width: 80 },
+  { colKey: 'action', title: '操作', width: 130 },
+];
+
+const presets = ref<AlertRulePreset[]>([]);
+const presetKey = ref('');
+
+async function loadPresets() {
+  try {
+    const data = await alertApi.presets();
+    presets.value = data.list || [];
+  } catch {
+    presets.value = [];
+  }
+}
+
+async function loadRules() {
+  if (!projectId.value) return;
+  ruleLoading.value = true;
+  try {
+    const data = await alertApi.listRules(projectId.value, {
+      page: rulePage.value,
+      page_size: rulePageSize.value,
+    });
+    rules.value = data.list || [];
+    ruleTotal.value = data.total || 0;
+  } catch (error: any) {
+    notifyError(error, '加载告警规则失败');
+  } finally {
+    ruleLoading.value = false;
+  }
+}
+
+const ruleDialogVisible = ref(false);
+const ruleSaving = ref(false);
+const ruleForm = reactive({
+  id: 0,
+  name: '',
+  source: 'metric' as AlertSource,
+  kind: '',
+  severity: 'warning',
+  quantile: 'p99',
+  comparator: 'above',
+  threshold: 90,
+  duration_sec: 300,
+  cooldown_sec: 1800,
+  auto_diagnose: false,
+  enabled: true,
+});
+
+function resetRuleForm() {
+  ruleForm.id = 0;
+  ruleForm.name = '';
+  ruleForm.source = 'metric';
+  ruleForm.kind = '';
+  ruleForm.severity = 'warning';
+  ruleForm.quantile = 'p99';
+  ruleForm.comparator = 'above';
+  ruleForm.threshold = 90;
+  ruleForm.duration_sec = 300;
+  ruleForm.cooldown_sec = 1800;
+  ruleForm.auto_diagnose = false;
+  ruleForm.enabled = true;
+}
+
+function openCreateRule(preset?: AlertRulePreset) {
+  resetRuleForm();
+  if (preset) {
+    ruleForm.name = preset.name;
+    ruleForm.source = preset.source;
+    ruleForm.kind = preset.kind;
+    ruleForm.comparator = preset.comparator || 'above';
+    ruleForm.threshold = preset.threshold;
+    ruleForm.duration_sec = preset.duration_sec || 300;
+    if (preset.severity) ruleForm.severity = preset.severity;
+  }
+  ruleDialogVisible.value = true;
+}
+
+function openEditRule(row: AlertRule) {
+  resetRuleForm();
+  ruleForm.id = row.id;
+  ruleForm.name = row.name;
+  ruleForm.source = row.source;
+  ruleForm.kind = row.kind;
+  ruleForm.severity = row.severity || 'warning';
+  ruleForm.quantile = row.quantile || 'p99';
+  ruleForm.comparator = row.comparator || 'above';
+  ruleForm.threshold = row.threshold;
+  ruleForm.duration_sec = row.duration_sec || 300;
+  ruleForm.cooldown_sec = row.cooldown_sec || 0;
+  ruleForm.auto_diagnose = !!row.auto_diagnose;
+  ruleForm.enabled = row.enabled;
+  ruleDialogVisible.value = true;
+}
+
+function applyPreset() {
+  const preset = presets.value.find((item) => item.key === presetKey.value);
+  if (!preset) return;
+  openCreateRule(preset);
+}
+
+function ruleToInput(row: AlertRule): AlertRuleInput {
+  const input: AlertRuleInput = {
+    name: row.name,
+    source: row.source,
+    kind: row.kind,
+    threshold: row.threshold,
+    duration_sec: row.duration_sec,
+    cooldown_sec: row.cooldown_sec,
+    auto_diagnose: row.auto_diagnose,
+    enabled: row.enabled,
+  };
+  if (row.source === 'metric') {
+    input.severity = row.severity || 'warning';
+    input.comparator = row.comparator || 'above';
+  } else if (row.source === 'event') {
+    input.severity = row.severity || '';
+  } else if (row.source === 'histogram') {
+    input.quantile = row.quantile || 'p99';
+  }
+  if (row.template) input.template = row.template;
+  return input;
+}
+
+async function submitRule() {
+  if (!projectId.value) return;
+  if (!ruleForm.name.trim() || !ruleForm.kind.trim()) {
+    MessagePlugin.warning('请填写规则名称与指标名/事件 kind');
+    return;
+  }
+  if (ruleForm.source !== 'event' && Number(ruleForm.threshold) <= 0) {
+    MessagePlugin.warning('阈值必须为正数');
+    return;
+  }
+  const input: AlertRuleInput = {
+    name: ruleForm.name.trim(),
+    source: ruleForm.source,
+    kind: ruleForm.kind.trim(),
+    threshold: ruleForm.source === 'event' ? 1 : Number(ruleForm.threshold),
+    duration_sec: Number(ruleForm.duration_sec) || 300,
+    cooldown_sec: Number(ruleForm.cooldown_sec) || 0,
+    auto_diagnose: ruleForm.auto_diagnose,
+    enabled: ruleForm.enabled,
+  };
+  if (ruleForm.source === 'metric') {
+    input.severity = ruleForm.severity;
+    input.comparator = ruleForm.comparator;
+  } else if (ruleForm.source === 'event') {
+    input.severity = ruleForm.severity;
+  } else {
+    input.quantile = ruleForm.quantile || 'p99';
+  }
+  ruleSaving.value = true;
+  try {
+    if (ruleForm.id) {
+      await alertApi.updateRule(ruleForm.id, input);
+      MessagePlugin.success('规则已更新');
+    } else {
+      await alertApi.createRule(projectId.value, input);
+      MessagePlugin.success('规则已创建');
+    }
+    ruleDialogVisible.value = false;
+    loadRules();
+  } catch (error: any) {
+    notifyError(error, '保存告警规则失败');
+  } finally {
+    ruleSaving.value = false;
+  }
+}
+
+async function toggleRule(row: AlertRule, enabled: boolean) {
+  try {
+    await alertApi.updateRule(row.id, { ...ruleToInput(row), enabled });
+    row.enabled = enabled;
+    MessagePlugin.success(enabled ? '规则已启用' : '规则已停用');
+  } catch (error: any) {
+    notifyError(error, '切换规则状态失败');
+  }
+}
+
+function deleteRule(row: AlertRule) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除告警规则',
+    body: `确定删除规则「${row.name}」？已有告警实例会保留为历史记录。`,
+    confirmBtn: { content: '删除', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await alertApi.deleteRule(row.id);
+        MessagePlugin.success('规则已删除');
+        dialog.destroy();
+        loadRules();
+      } catch (error: any) {
+        notifyError(error, '删除告警规则失败');
+        dialog.destroy();
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
+}
+
+// ==================== 通知渠道 ====================
+const channelLoading = ref(false);
+const channels = ref<AlertChannel[]>([]);
+const channelColumns = [
+  { colKey: 'name', title: '渠道名称', ellipsis: true },
+  { colKey: 'type', title: '类型', width: 140 },
+  { colKey: 'enabled', title: '启用', width: 80 },
+  { colKey: 'updated_at', title: '更新时间', width: 150 },
+  { colKey: 'action', title: '操作', width: 210 },
+];
+const channelTypeOptions: { value: AlertChannelType; label: string }[] = [
+  { value: 'webhook', label: 'Webhook' },
+  { value: 'email', label: '邮件（SMTP）' },
+  { value: 'dingtalk', label: '钉钉群机器人' },
+  { value: 'wecom', label: '企业微信群机器人' },
+  { value: 'feishu', label: '飞书群机器人' },
+];
+
+async function loadChannels() {
+  if (!isSuperAdmin) return;
+  channelLoading.value = true;
+  try {
+    const data = await alertApi.listChannels();
+    channels.value = data.list || [];
+  } catch (error: any) {
+    notifyError(error, '加载通知渠道失败');
+  } finally {
+    channelLoading.value = false;
+  }
+}
+
+const channelDialogVisible = ref(false);
+const channelSaving = ref(false);
+const channelForm = reactive({
+  id: 0,
+  name: '',
+  type: 'webhook' as AlertChannelType,
+  enabled: true,
+  url: '',
+  webhook_url: '',
+  secret: '',
+  smtp_host: '',
+  smtp_port: 587,
+  username: '',
+  password: '',
+  from: '',
+  toText: '',
+  use_tls: true,
+});
+
+function resetChannelForm() {
+  channelForm.id = 0;
+  channelForm.name = '';
+  channelForm.type = 'webhook';
+  channelForm.enabled = true;
+  channelForm.url = '';
+  channelForm.webhook_url = '';
+  channelForm.secret = '';
+  channelForm.smtp_host = '';
+  channelForm.smtp_port = 587;
+  channelForm.username = '';
+  channelForm.password = '';
+  channelForm.from = '';
+  channelForm.toText = '';
+  channelForm.use_tls = true;
+}
+
+function openCreateChannel() {
+  resetChannelForm();
+  channelDialogVisible.value = true;
+}
+
+function openEditChannel(row: AlertChannel) {
+  resetChannelForm();
+  channelForm.id = row.id;
+  channelForm.name = row.name;
+  channelForm.type = row.type;
+  channelForm.enabled = row.enabled;
+  const cfg = row.config || {};
+  channelForm.url = cfg.url || '';
+  channelForm.webhook_url = cfg.webhook_url || '';
+  channelForm.secret = cfg.secret || '';
+  channelForm.smtp_host = cfg.smtp_host || '';
+  channelForm.smtp_port = cfg.smtp_port || 587;
+  channelForm.username = cfg.username || '';
+  channelForm.password = cfg.password || '';
+  channelForm.from = cfg.from || '';
+  channelForm.toText = (cfg.to || []).join(', ');
+  channelForm.use_tls = cfg.use_tls !== false;
+  channelDialogVisible.value = true;
+}
+
+function buildChannelConfig(): Record<string, unknown> {
+  if (channelForm.type === 'webhook') return { url: channelForm.url.trim() };
+  if (channelForm.type === 'email') {
+    return {
+      smtp_host: channelForm.smtp_host.trim(),
+      smtp_port: Number(channelForm.smtp_port) || 587,
+      username: channelForm.username.trim(),
+      password: channelForm.password,
+      from: channelForm.from.trim(),
+      to: channelForm.toText.split(',').map((item) => item.trim()).filter((item) => item),
+      use_tls: channelForm.use_tls,
+    };
+  }
+  if (channelForm.type === 'dingtalk') {
+    return { webhook_url: channelForm.webhook_url.trim(), secret: channelForm.secret.trim() };
+  }
+  return { webhook_url: channelForm.webhook_url.trim() };
+}
+
+async function submitChannel() {
+  if (!channelForm.name.trim()) {
+    MessagePlugin.warning('请填写渠道名称');
+    return;
+  }
+  const input: AlertChannelInput = {
+    name: channelForm.name.trim(),
+    type: channelForm.type,
+    enabled: channelForm.enabled,
+    config: buildChannelConfig(),
+  };
+  channelSaving.value = true;
+  try {
+    if (channelForm.id) {
+      await alertApi.updateChannel(channelForm.id, input);
+      MessagePlugin.success('通知渠道已更新');
+    } else {
+      await alertApi.createChannel(input);
+      MessagePlugin.success('通知渠道已创建');
+    }
+    channelDialogVisible.value = false;
+    loadChannels();
+  } catch (error: any) {
+    notifyError(error, '保存通知渠道失败');
+  } finally {
+    channelSaving.value = false;
+  }
+}
+
+async function toggleChannel(row: AlertChannel, enabled: boolean) {
+  try {
+    await alertApi.updateChannel(row.id, {
+      name: row.name,
+      type: row.type,
+      enabled,
+      config: row.config || {},
+    });
+    row.enabled = enabled;
+    MessagePlugin.success(enabled ? '渠道已启用' : '渠道已停用');
+  } catch (error: any) {
+    notifyError(error, '切换渠道状态失败');
+  }
+}
+
+async function testChannel(row: AlertChannel) {
+  try {
+    await alertApi.testChannel(row.id);
+    MessagePlugin.success('测试通知已发送，请检查接收端');
+  } catch (error: any) {
+    notifyError(error, '发送测试通知失败');
+  }
+}
+
+function deleteChannel(row: AlertChannel) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除通知渠道',
+    body: `确定删除通知渠道「${row.name}」？删除后告警不再推送到该渠道。`,
+    confirmBtn: { content: '删除', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await alertApi.deleteChannel(row.id);
+        MessagePlugin.success('通知渠道已删除');
+        dialog.destroy();
+        loadChannels();
+      } catch (error: any) {
+        notifyError(error, '删除通知渠道失败');
+        dialog.destroy();
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
+}
+
+// ==================== 展示辅助 ====================
+function isOpenState(state: string): boolean {
+  return state === 'firing' || state === 'diagnosing';
+}
+
+function stateLabel(state: string): string {
+  switch (state) {
+  case 'firing':
+    return '告警触发';
+  case 'diagnosing':
+    return '诊断中';
+  case 'resolved':
+    return '已恢复';
+  case 'failed':
+    return '处理失败';
+  default:
+    return state || '-';
+  }
+}
+
+function stateTheme(state: string): 'danger' | 'primary' | 'success' | 'warning' | 'default' {
+  switch (state) {
+  case 'firing':
+    return 'danger';
+  case 'diagnosing':
+    return 'primary';
+  case 'resolved':
+    return 'success';
+  case 'failed':
+    return 'warning';
+  default:
+    return 'default';
+  }
+}
+
+function severityLabel(severity?: string): string {
+  switch (severity) {
+  case 'critical':
+    return '严重';
+  case 'warning':
+    return '警告';
+  case 'info':
+    return '提示';
+  default:
+    return severity || '-';
+  }
+}
+
+function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'default' {
+  switch (severity) {
+  case 'critical':
+    return 'danger';
+  case 'warning':
+    return 'warning';
+  case 'info':
+    return 'primary';
+  default:
+    return 'default';
+  }
+}
+
+function sourceLabel(source: string): string {
+  switch (source) {
+  case 'metric':
+    return '指标';
+  case 'event':
+    return '内核事件';
+  case 'histogram':
+    return '直方图';
+  default:
+    return source || '-';
+  }
+}
+
+function ruleCondition(row: AlertRule): string {
+  if (row.source === 'metric') {
+    return `${row.kind} ${row.comparator || 'above'} ${row.threshold}`;
+  }
+  if (row.source === 'histogram') {
+    return `${row.kind} ${row.quantile || 'p99'} > ${row.threshold}`;
+  }
+  return `${row.kind}（事件计数 ≥ ${row.threshold}）`;
+}
+
+function channelTypeLabel(type: string): string {
+  const hit = channelTypeOptions.find((item) => item.value === type);
+  return hit ? hit.label : type;
+}
+
+function formatValue(value: number): string {
+  if (!Number.isFinite(Number(value))) return '-';
+  const num = Number(value);
+  return Number.isInteger(num) ? String(num) : num.toFixed(2);
+}
+
+function prettyJSON(raw?: string): string {
+  if (!raw) return '（无证据快照）';
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+function onTabChange(tab: string | number) {
+  if (tab === 'channels' && isSuperAdmin) loadChannels();
+  if (tab === 'rules') loadRules();
+  if (tab === 'alerts') loadAlerts();
+}
+
+onMounted(async () => {
+  try {
+    await bindScope();
+    await Promise.all([loadAlerts(), loadRules(), loadPresets()]);
+    if (isSuperAdmin) loadChannels();
+  } catch (error: any) {
+    notifyError(error, '初始化失败');
+  }
+});
+</script>
+
+<style lang="less" scoped>
+@import '@/manage/style/page';
+
+.alert-page {
+  padding: 24px 32px;
+}
+
+.alert-intro {
+  margin: 0 0 12px;
+  color: var(--td-text-color-secondary);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.alert-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+
+  span {
+    color: var(--td-text-color-secondary);
+  }
+}
+
+.detail-title {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+.alert-summary {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.alert-tip {
+  margin: 8px 0;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+}
+
+.alert-pre {
+  padding: 12px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: 6px;
+}
+
+.alert-detail-actions {
+  margin-top: 16px;
+}
+</style>

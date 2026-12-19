@@ -41,7 +41,7 @@ const LEGACY_MENU_PATHS = [
 ];
 
 // epic #17 §十 四层观测导航新增的监控页分区直达路由（层 2 / 层 3）。
-const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline'];
+const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline', '/manage/alerts'];
 
 // 管理域页面（epic #17：软件仓库/用户/项目/配置统一收敛进「系统管理」，不占导航中心）。
 const ADMIN_PATHS = [
@@ -163,6 +163,7 @@ describe('epic #17 §十 四层观测导航', () => {
       ['/manage/monitoring', '系统健康总览'],
       ['/manage/monitoring/bottleneck', '系统瓶颈分布'],
       ['/manage/monitoring/kernel-timeline', '内核异常时间线'],
+      ['/manage/alerts', '告警中心'],
       ['/manage/ai', 'AI 系统诊断'],
     ]);
   });

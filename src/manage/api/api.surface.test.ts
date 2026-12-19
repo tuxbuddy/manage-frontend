@@ -19,6 +19,7 @@ const RUNTIME_SURFACE_BASELINE = [
   'AUTH_MODE',
   'aiApi',
   'aiLegacyApi',
+  'alertApi',
   'artifactApi',
   'auditApi',
   'authFetchOptions',
