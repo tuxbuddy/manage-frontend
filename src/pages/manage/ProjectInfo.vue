@@ -6,7 +6,10 @@
     </div>
 
     <t-loading :loading="loading">
-      <t-empty v-if="!loading && !project" title="部门不存在或无权限" />
+      <div v-if="!loading && !project" class="info-empty">
+        <t-empty :title="noProjects ? '暂未创建部门' : '部门不存在或无权限'" />
+        <t-button v-if="noProjects" theme="primary" @click="goAllProjects">前往创建部门</t-button>
+      </div>
       <div v-else class="info-panel">
         <div class="info-grid">
           <span class="info-grid__label">部门 ID</span>
@@ -73,11 +76,18 @@ import { formatTime } from '@/manage/format';
 
 const router = useRouter();
 // 部门信息页依赖项目作用域：先解析（query > 记忆 > 最早部门）再加载详情。
-const { projectId, bindScope } = useProjectScope();
+const { projectId, bindScope, projects } = useProjectScope();
 
 const project = ref<Project | null>(null);
 const members = ref<ProjectMember[]>([]);
 const loading = ref(false);
+// 空库（尚未创建任何部门）与「所选部门不存在/无权限」要区分：前者应引导创建，
+// 而不是甩一句「部门不存在或无权限」（#19）。
+const noProjects = computed(() => !loading.value && projects.value.length === 0);
+
+function goAllProjects() {
+  router.push('/manage/projects/list');
+}
 const saving = ref(false);
 const editVisible = ref(false);
 const form = reactive({ name: '', en_name: '', organization: '', description: '' });
@@ -204,5 +214,13 @@ onMounted(async () => {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+.info-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0;
 }
 </style>
