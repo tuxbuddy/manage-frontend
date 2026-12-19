@@ -72,6 +72,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     icon: 'secured',
     children: [
       { type: 'leaf', path: '/manage/commands', title: '命令助手' },
+      { type: 'leaf', path: '/manage/terminal', title: '远程终端' },
       { type: 'leaf', path: '/manage/operations', title: '运维任务' },
     ],
   },

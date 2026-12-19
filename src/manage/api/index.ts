@@ -148,6 +148,10 @@ export type {
   AlertChannel,
   AlertChannelInput,
 } from './alerts';
+
+// 远程终端（会话式 shell）
+export { terminalApi } from './terminal';
+export type { TerminalSession, TerminalOutputChunk, TerminalOutputData } from './terminal';
 export type { AuditLog, MenuItem, UserPermission } from './audit';
 
 // AI（legacy + ai-service）

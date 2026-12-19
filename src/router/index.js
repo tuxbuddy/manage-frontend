@@ -129,6 +129,13 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Alerts.vue'),
       },
       {
+        // 远程终端：会话式 shell（行级输入/输出轮询）。
+        path: 'terminal',
+        name: 'ManageTerminal',
+        meta: { title: '远程终端' },
+        component: () => import('@/pages/manage/Terminal.vue'),
+      },
+      {
         path: 'operations',
         name: 'ManageOperations',
         meta: { title: '运维任务' },
