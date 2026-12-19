@@ -29,6 +29,8 @@
         <t-button variant="outline" @click="openLinkHost">关联主机</t-button>
         <t-button variant="outline" @click="openImport">导入资产</t-button>
         <t-button variant="outline" :disabled="selected.length === 0" @click="openMapping">关联到环境（{{ selected.length }}）</t-button>
+        <t-button variant="outline" :disabled="selected.length === 0" @click="batchSetStatus('allowed')">批量准入（{{ selected.length }}）</t-button>
+        <t-button variant="outline" :disabled="selected.length === 0" @click="batchSetStatus('blocked')">批量禁用（{{ selected.length }}）</t-button>
       </template>
       <template #right>
         <t-button variant="outline" @click="columnVisible = true">
@@ -97,6 +99,7 @@
       <template #action="{ row }">
         <t-space size="8px" separator="|">
           <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
+          <t-link theme="primary" @click="openTerminal(row)">远程终端</t-link>
           <t-link theme="danger" @click="removeOne(row)">删除主机</t-link>
         </t-space>
       </template>
@@ -237,6 +240,7 @@ import {
   downloadFile,
   instanceApi,
   instanceStatsApi,
+  manageApi,
   type Agent,
   type Cluster,
   type ProjectOverview,
@@ -320,7 +324,7 @@ const ALL_COLUMNS = [
   { colKey: 'agent_installed', title: '是否安装Agent', width: 120 },
   { colKey: 'maintainer', title: '负责人', width: 110 },
   { colKey: 'last_seen', title: '最后心跳', width: 150 },
-  { colKey: 'action', title: '操作', width: 160, fixed: 'right' },
+  { colKey: 'action', title: '操作', width: 230, fixed: 'right' },
 ];
 // 多选列与操作列固定展示，不参与列配置。
 const FIXED_COLUMN_KEYS = ['row-select', 'action'];
@@ -670,6 +674,46 @@ function removeOne(row: Agent) {
     },
   });
 }
+function openTerminal(row: Agent) {
+  // 远程终端页读取 query.agent_id 预选主机（同项目上下文）。
+  router.push({
+    path: '/manage/terminal',
+    query: { project_id: projectId.value || undefined, agent_id: row.id },
+  });
+}
+
+async function batchSetStatus(status: 'allowed' | 'blocked') {
+  const ids = [...selected.value];
+  if (ids.length === 0) return;
+  const label = status === 'allowed' ? '准入' : '禁用';
+  const dialog = DialogPlugin.confirm({
+    header: `批量${label}`,
+    body: `确认将选中的 ${ids.length} 台主机批量${label}？${status === 'blocked' ? '禁用后节点将拒绝注册与心跳。' : ''}`,
+    confirmBtn: { content: `确认${label}`, theme: status === 'blocked' ? 'danger' : 'primary' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      dialog.hide();
+      let okCount = 0;
+      const failures: string[] = [];
+      for (const id of ids) {
+        try {
+          await manageApi.updateAgentStatus(id, status);
+          okCount += 1;
+        } catch (error: any) {
+          failures.push(`#${id}: ${error?.message || '失败'}`);
+        }
+      }
+      if (failures.length === 0) {
+        MessagePlugin.success(`已批量${label} ${okCount} 台主机`);
+      } else {
+        MessagePlugin.warning(`成功 ${okCount} 台，失败 ${failures.length} 台：${failures.slice(0, 3).join('；')}`);
+      }
+      selected.value = [];
+      await reloadAll();
+    },
+  });
+}
+
 async function batchRemove() {
   const dialog = DialogPlugin.confirm({
     header: '批量删除',

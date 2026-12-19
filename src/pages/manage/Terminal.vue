@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { notifyError } from '@/manage/notify';
 import { useProjectScope } from '@/manage/projectScope';
@@ -60,6 +61,7 @@ import { manageApi, terminalApi, type Agent, type TerminalSession } from '@/mana
 
 const MAX_SCREEN_CHARS = 200000;
 
+const route = useRoute();
 const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
 const agentId = ref<number | undefined>(undefined);
@@ -224,6 +226,11 @@ onMounted(async () => {
   try {
     await bindScope();
     await loadAgents();
+    // 主机列表「远程终端」入口带 query.agent_id：若在当前部门内则预选主机。
+    const preset = Number(route.query.agent_id || 0);
+    if (preset && agents.value.some((item) => item.id === preset)) {
+      agentId.value = preset;
+    }
   } catch (error: unknown) {
     notifyError(error, '初始化失败');
   }
