@@ -41,8 +41,6 @@ const LEGACY_MENU_PATHS = [
   '/manage/audit',
 ];
 
-// epic #17 §十 四层观测导航新增的监控页分区直达路由（层 2 / 层 3）。
-const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline', '/manage/alerts'];
 
 // 管理域页面（epic #17：软件仓库/用户/项目/配置统一收敛进「系统管理」，不占导航中心）。
 const ADMIN_PATHS = [
@@ -68,7 +66,10 @@ const REPOSITORY_PATHS = [
   '/manage/repository-sources',
 ];
 
-const ALL_MENU_PATHS = [...LEGACY_MENU_PATHS, ...OBSERVATION_LAYER_PATHS];
+const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline', '/manage/alerts'];
+// TuxBuddy#32 分期 1：漏洞管理页挂「观测与诊断」组（告警中心之后）。
+const OBSERVATION_LAYER_PATHS2 = ['/manage/security'];
+const ALL_MENU_PATHS = [...LEGACY_MENU_PATHS, ...OBSERVATION_LAYER_PATHS, ...OBSERVATION_LAYER_PATHS2];
 
 function groups(): NavGroup[] {
   return NAV_ENTRIES.filter((entry): entry is NavGroup => entry.type === 'group');
@@ -165,6 +166,7 @@ describe('epic #17 §十 四层观测导航', () => {
       ['/manage/monitoring/bottleneck', '系统瓶颈分布'],
       ['/manage/monitoring/kernel-timeline', '内核异常时间线'],
       ['/manage/alerts', '告警中心'],
+      ['/manage/security', '漏洞管理'],
       ['/manage/ai', 'AI 系统诊断'],
     ]);
   });

@@ -46,6 +46,8 @@ const RUNTIME_SURFACE_BASELINE = [
   'repositoryProfileApi',
   // issue #3 cookie 会话收尾：会话恢复入口随 auth.ts 新增对外出口。
   'restoreSession',
+  // TuxBuddy#32 分期 1：CVE 漏洞发现面
+  'securityApi',
   'storageNodeApi',
   // issue #21：统一任务查询客户端（GET /api/v1/tasks）
   'taskApi',
@@ -79,6 +81,9 @@ export type ApiTypeSurface = {
   ProjectMember: api.ProjectMember;
   Agent: api.Agent;
   PageData: api.PageData<unknown>;
+  VulnFinding: api.VulnFinding;
+  VulnScanRun: api.VulnScanRun;
+  VulnSummary: api.VulnSummary;
   Repository: api.Repository;
   UpstreamSource: api.UpstreamSource;
   RepositoryPackage: api.RepositoryPackage;

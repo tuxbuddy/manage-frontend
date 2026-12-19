@@ -129,6 +129,14 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Alerts.vue'),
       },
       {
+        // 漏洞管理：CVE 发现面（TuxBuddy#32 分期 1）——扫描默认关，
+        // 列表/统计只读展示节点包清单与 OSV 的匹配结果。
+        path: 'security',
+        name: 'ManageSecurity',
+        meta: { title: '漏洞管理' },
+        component: () => import('@/pages/manage/Security.vue'),
+      },
+      {
         // 远程终端：会话式 shell（行级输入/输出轮询）。
         path: 'terminal',
         name: 'ManageTerminal',

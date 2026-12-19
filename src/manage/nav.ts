@@ -62,6 +62,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       { type: 'leaf', path: '/manage/monitoring/bottleneck', title: '系统瓶颈分布' },
       { type: 'leaf', path: '/manage/monitoring/kernel-timeline', title: '内核异常时间线' },
       { type: 'leaf', path: '/manage/alerts', title: '告警中心' },
+      { type: 'leaf', path: '/manage/security', title: '漏洞管理' },
       { type: 'leaf', path: '/manage/ai', title: 'AI 系统诊断' },
     ],
   },

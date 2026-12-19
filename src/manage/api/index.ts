@@ -134,6 +134,10 @@ export type {
 // 审计 / 权限
 export { auditApi, userPermissionApi } from './audit';
 
+// 安全（CVE 漏洞发现面，TuxBuddy#32 分期 1）
+export { securityApi } from './security';
+export type { VulnFinding, VulnScanRun, VulnSummary } from './security';
+
 // 告警中心（规则 / 告警实例 / 通知渠道 / 规则模板）
 export { alertApi } from './alerts';
 export type {
