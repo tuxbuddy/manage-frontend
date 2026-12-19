@@ -46,7 +46,7 @@
                   <t-button variant="outline" @click="selectWholeMachine">整机指标</t-button>
                   <t-button variant="outline" @click="saveFavorite">保存为收藏</t-button>
                   <t-button v-if="isSuperAdmin" variant="outline" @click="openMeta">指标元数据</t-button>
-                  <t-button theme="primary" @click="query">查询</t-button>
+                  <t-button theme="primary" @click="query(true)">查询</t-button>
                 </t-space>
               </div>
             </div>
@@ -56,7 +56,7 @@
             <template #suffix><t-icon name="chevron-down" /></template>
           </t-button>
         </t-popup>
-        <t-button theme="primary" @click="query">
+        <t-button theme="primary" @click="query(true)">
           <template #icon><t-icon name="search" /></template>
           查询
         </t-button>
@@ -438,11 +438,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watchEffect } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { publishPageSelection } from '@/manage/pageContext';
+import { usePolling } from '@/manage/usePolling';
 import {
   bpfApi,
   favoriteApi,
@@ -474,6 +475,7 @@ import {
   summarizePoints,
   toCounterRates,
 } from '@/pages/manage/utils/metric-format';
+import { planCounterChunks } from '@/pages/manage/utils/metric-chunks';
 import {
   RESOURCE_LEVEL_LABEL,
   RESOURCE_LEVEL_THEME,
@@ -541,7 +543,6 @@ const autoRefresh = ref(false);
 const lastRefreshAt = ref('');
 // 本次查询的结束时间（秒），用于把「实际覆盖」终点收敛到当前时间。
 const queryEnd = ref(0);
-let refreshTimer: ReturnType<typeof setInterval> | null = null;
 const metricKeyword = ref('');
 const activeGroup = ref('');
 // 各指标占用最高的主机（最近 1 小时）：项目平均值会掩盖单台高负载。
@@ -998,23 +999,17 @@ function onAgentChange() {
   if (agentId.value && metrics.value.length === 0) {
     metrics.value = pickDefaultMetrics();
   }
-  query();
+  // 切节点影响最热主机的统计口径，强制重取（绕过 60s 降频）。
+  query(true);
 }
 
+// 30s 自动刷新改 usePolling（issue #22 同款收敛）：隐藏暂停、恢复可见补拉。
+const autoRefreshPoller = usePolling(() => query(false), { interval: 30000, immediate: false });
+
 function onAutoRefreshChange(enabled: boolean) {
-  if (refreshTimer) {
-    clearInterval(refreshTimer);
-    refreshTimer = null;
-  }
-  if (enabled) {
-    refreshTimer = setInterval(() => {
-      if (!document.hidden) query();
-    }, 30000);
-  }
+  if (enabled) autoRefreshPoller.start();
+  else autoRefreshPoller.stop();
 }
-onBeforeUnmount(() => {
-  if (refreshTimer) clearInterval(refreshTimer);
-});
 
 const favoriteKey = computed(() => `monitor:${projectId.value}`);
 async function restoreFavorite(quiet = false) {
@@ -1072,7 +1067,7 @@ async function loadAgents() {
 // 自动刷新都走这里），保证「时间范围切换与全局时间选择器联动」。
 // 瓶颈分布/最热主机与所选指标无关（固定 HOT_METRICS），随查询一并刷新，
 // 避免清空指标选择后分布区停在旧数据。
-async function query() {
+async function query(forceHotHosts = false) {
   // 指标选择弹层里的「查询 / 整机指标」也走这里：发起查询即收起弹层，避免遮挡刚刷新的图表。
   metricPopupVisible.value = false;
   if (!projectId.value) {
@@ -1092,12 +1087,36 @@ async function query() {
     return;
   }
   const to = Math.floor(Date.now() / 1000);
-  await Promise.all([loadMetrics(), loadKernel(), loadHotHosts(to)]);
+  await Promise.all([loadMetrics(), loadKernel(), loadHotHosts(to, forceHotHosts)]);
 }
 
 let metricsRequestSeq = 0;
 let latestRequestSeq = 0;
+// in-flight 守卫（issue #22）：旧版请求序号只丢弃过期响应、不阻止重叠，
+// 自动刷新上一轮未完成时新一轮会叠上去占满指标读并发闸；这里进行中就
+// 合并本轮，结束后补跑一次，保证最新筛选不丢。
+let metricsInFlight = false;
+let metricsReloadQueued = false;
+
 async function loadMetrics() {
+  if (!projectId.value) return;
+  if (metricsInFlight) {
+    metricsReloadQueued = true;
+    return;
+  }
+  metricsInFlight = true;
+  try {
+    await runMetricsQuery();
+  } finally {
+    metricsInFlight = false;
+    if (metricsReloadQueued) {
+      metricsReloadQueued = false;
+      void loadMetrics();
+    }
+  }
+}
+
+async function runMetricsQuery() {
   if (!projectId.value) return;
   metricsRequestSeq += 1;
   const requestId = metricsRequestSeq;
@@ -1169,73 +1188,84 @@ const COUNTER_CHUNK_SECONDS = 7200;
 // 切片数量上限：更长的窗口不再继续切片，避免请求风暴（此时覆盖区间会被截断）。
 const COUNTER_MAX_CHUNKS = 12;
 
-// 服务端聚合接口（/metrics/series）单次最多读取 10000 条原始采样点，
-// 而聚合结果覆盖不到整个窗口。项目级查询会同时扫描所有主机，
-// 10000 条只够覆盖 4~5 小时，6h/24h 窗口因此只剩最近一段。
-// 这里把窗口切成若干片分别聚合再合并，让 6h/24h 能覆盖完整区间。
-const SERIES_CHUNK_SECONDS = 7200;
-// 分片数量上限：更长的窗口不再继续切分，避免请求风暴。
-const SERIES_MAX_CHUNKS = 12;
-
+// gauge 序列不再分片（issue #22）：服务端聚合已是下推 SQL
+// （manage-service internal/app/metric/service.go Aggregate，#69），
+// 「单次最多读 1 万行原始采样点」的旧限制已不存在——窗口内样本全部参与
+// 聚合，仅当桶数超过 dao.MaxAggregateBuckets(20000) 才截断且显式带
+// truncated 标志（24h/60s 才 1440 桶）。一个指标一个请求覆盖整个窗口，
+// 7d 范围一次 query 的 /metrics/series 请求数 = 指标个数。
 async function fetchGaugeSeries(
   metric: string,
   from: number,
   to: number,
   step: number,
 ): Promise<Array<{ bucket: number; avg: number }>> {
-  const span = Math.max(to - from, 1);
-  const chunkCount = Math.min(
-    SERIES_MAX_CHUNKS,
-    Math.max(1, Math.ceil(span / SERIES_CHUNK_SECONDS)),
-  );
-  const chunkSpan = span / chunkCount;
-  const jobs: Array<Promise<Array<{ bucket: number; avg: number }>>> = [];
-  for (let i = 0; i < chunkCount; i += 1) {
-    const start = Math.floor(from + i * chunkSpan);
-    const end = i === chunkCount - 1 ? to : Math.ceil(start + chunkSpan);
-    jobs.push(
-      metricMetaApi
-        .series(projectId.value, {
-          agent_id: agentId.value || undefined,
-          metric,
-          from: start,
-          to: end,
-          step,
-          agg: 'avg',
-        })
-        .then((result) => result.list || []),
-    );
-  }
-  const lists = await Promise.all(jobs);
-  const merged = new Map<number, number>();
-  lists.forEach((list) => list.forEach((point) => merged.set(point.bucket, point.avg)));
-  return Array.from(merged.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([bucket, avg]) => ({ bucket, avg }));
+  const result = await metricMetaApi.series(projectId.value, {
+    agent_id: agentId.value || undefined,
+    metric,
+    from,
+    to,
+    step,
+    agg: 'avg',
+  });
+  return result.list || [];
+}
+
+// counter 分片缓存（issue #22）：原始点接口的 1 万行上限仍然存在，分片保留；
+// 但原始采样点不可变，已完成的历史片缓存复用，自动刷新只重取尾部片——
+// 分片边界锚定到固定栅格（chunkLength 对齐），窗口整体前移时除尾片外
+// 边界不变，缓存才能命中。
+interface CounterChunkEntry {
+  agentId: number | undefined;
+  start: number;
+  end: number;
+  samples: MetricSample[];
+}
+const counterChunkCache = new Map<string, CounterChunkEntry>();
+
+function counterChunkKey(metric: string, agentId: number | undefined, start: number, end: number): string {
+  return `${metric}|${agentId ?? 0}|${start}|${end}`;
+}
+
+function pruneCounterCache(minEnd: number) {
+  counterChunkCache.forEach((entry, key) => {
+    if (entry.end <= minEnd) counterChunkCache.delete(key);
+  });
+  // 兜底：切范围/切节点等场景下键整体失配时防止缓存无界增长
+  if (counterChunkCache.size > 400) counterChunkCache.clear();
 }
 
 async function fetchCounterSamples(metric: string, from: number, to: number): Promise<MetricSample[]> {
-  const span = Math.max(to - from, 1);
-  const chunkCount = Math.min(COUNTER_MAX_CHUNKS, Math.max(1, Math.ceil(span / COUNTER_CHUNK_SECONDS)));
-  const chunkSpan = span / chunkCount;
+  const agent = agentId.value || undefined;
+  const plans = planCounterChunks(from, to, COUNTER_CHUNK_SECONDS, COUNTER_MAX_CHUNKS);
   const tasks: Array<Promise<MetricSample[]>> = [];
-  for (let i = 0; i < chunkCount; i += 1) {
-    const start = Math.floor(from + i * chunkSpan);
-    const end = i === chunkCount - 1 ? to : Math.ceil(start + chunkSpan);
+  for (const { start, end } of plans) {
+    const key = counterChunkKey(metric, agent, start, end);
+    const cached = counterChunkCache.get(key);
+    if (cached) {
+      tasks.push(Promise.resolve(cached.samples));
+      continue;
+    }
     tasks.push(
       metricApi
         .query(projectId.value, {
-          agent_id: agentId.value || undefined,
+          agent_id: agent,
           metric,
           // 每片额外向前取一段预热历史，保证片首的采样点也能配到同源前驱
           from: start - COUNTER_WARMUP_SECONDS,
           to: end,
           limit: COUNTER_QUERY_LIMIT,
         })
-        .then((result) => result.list || []),
+        .then((result) => {
+          const samples = result.list || [];
+          counterChunkCache.set(key, { agentId: agent, start, end, samples });
+          return samples;
+        }),
     );
   }
   const lists = await Promise.all(tasks);
+  // 已滑出窗口的旧分片（栅格迁移后的残留）不再可能命中，顺手清掉
+  pruneCounterCache(plans[0]?.start ?? 0);
   const merged = new Map<number, MetricSample>();
   lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
   return Array.from(merged.values());
@@ -1272,7 +1302,33 @@ async function fetchCounterRates(agentID: number, counterMetrics: string[], to: 
 // 每资源按主机窗口最高值分档计数 + 偏高主机排行；口径与 KPI「最热主机」一致。
 const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
 
-async function loadHotHosts(to: number): Promise<void> {
+// 最热主机与序列查询重叠同一批指标、同一窗口（issue #22）：
+// 自动刷新下降频到 60s 一次，手动查询/切节点才强制重取。
+const HOT_HOSTS_MIN_INTERVAL_MS = 60000;
+let hotHostsLastAt = 0;
+let hotHostsInFlight = false;
+let hotHostsReloadQueued = false;
+
+async function loadHotHosts(to: number, force = false): Promise<void> {
+  if (!force && Date.now() - hotHostsLastAt < HOT_HOSTS_MIN_INTERVAL_MS) return;
+  if (hotHostsInFlight) {
+    hotHostsReloadQueued = true;
+    return;
+  }
+  hotHostsInFlight = true;
+  try {
+    await runHotHostsQuery(to);
+    hotHostsLastAt = Date.now();
+  } finally {
+    hotHostsInFlight = false;
+    if (hotHostsReloadQueued) {
+      hotHostsReloadQueued = false;
+      void loadHotHosts(Math.floor(Date.now() / 1000), force);
+    }
+  }
+}
+
+async function runHotHostsQuery(to: number): Promise<void> {
   const from = to - 3600;
   hotHostsRequestSeq += 1;
   const requestId = hotHostsRequestSeq;
