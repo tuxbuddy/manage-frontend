@@ -210,6 +210,49 @@
             <t-switch v-model="ruleForm.auto_diagnose" />
           </t-form-item>
         </div>
+        <!-- 联动诊断 / 证据回溯（issue #20：表单补齐三项高级字段）。
+             服务端 UpdateRule 是全量字段语义，这里显式清空 = 提交空值清掉。 -->
+        <div class="form-grid">
+          <t-form-item label="联动诊断模板" name="template">
+            <t-select
+              v-model="ruleForm.template"
+              clearable
+              filterable
+              :options="templateOptions"
+              placeholder="不联动（清空提交显式清除）"
+            />
+          </t-form-item>
+          <t-form-item
+            v-if="ruleForm.template || ruleForm.auto_diagnose"
+            label="诊断采样时长（秒）"
+            name="diagnosis_duration_sec"
+          >
+            <t-input-number
+              v-model="ruleForm.diagnosis_duration_sec"
+              :min="0"
+              :step="30"
+              theme="column"
+              style="width: 160px"
+            />
+            <span class="field-hint">0 = 服务端回落缺省 60 秒</span>
+          </t-form-item>
+        </div>
+        <div v-if="templateMappingHint" class="field-hint-block">
+          缺省映射：{{ templateMappingHint }}
+        </div>
+        <t-form-item
+          v-if="ruleForm.source === 'metric'"
+          label="证据回溯事件 kind"
+          name="evidence_kind"
+        >
+          <t-select
+            v-model="ruleForm.evidence_kind"
+            clearable
+            filterable
+            :options="evidenceKindOptions"
+            placeholder="不携带证据回溯（仅 metric 规则支持）"
+          />
+        </t-form-item>
         <t-form-item label="启用">
           <t-switch v-model="ruleForm.enabled" />
         </t-form-item>
@@ -298,7 +341,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { notifyError } from '@/manage/notify';
@@ -306,6 +349,7 @@ import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
 import {
   alertApi,
+  diagnosisApi,
   manageSession,
   type AlertRule,
   type AlertInstance,
@@ -315,7 +359,10 @@ import {
   type AlertChannelInput,
   type AlertChannelType,
   type AlertSource,
+  type DiagnosisTemplate,
 } from '@/manage/api';
+import { ruleToInput } from '@/pages/manage/utils/alert-rule-input';
+import { BPF_EVENT_KINDS } from '@/pages/manage/utils/kernel-events';
 
 const { projectId, bindScope } = useProjectScope();
 const isSuperAdmin = manageSession.user()?.is_super_admin === true;
@@ -440,6 +487,58 @@ async function loadPresets() {
   }
 }
 
+// ==================== 联动诊断模板 / 证据 kind（issue #20 表单补齐） ====================
+
+// 诊断模板白名单（GET /api/v1/diagnosis-templates）：template 下拉的合法全集。
+const diagnosisTemplates = ref<DiagnosisTemplate[]>([]);
+// 缺省映射快照（GET /api/v1/alert-template-mappings）：kind_prefix → template，
+// 作为下拉选项的描述与提示文案（服务端 linkage.go 的展示面）。
+const templateMappings = ref<Array<{ kind_prefix: string; template: string }>>([]);
+
+async function loadDiagnosisTemplates() {
+  try {
+    const data = await diagnosisApi.templates();
+    diagnosisTemplates.value = data.list || [];
+  } catch {
+    diagnosisTemplates.value = [];
+  }
+}
+
+async function loadTemplateMappings() {
+  try {
+    const data = await alertApi.templateMappings();
+    templateMappings.value = (data.list || []).map((item) => ({
+      kind_prefix: String(item.kind_prefix || ''),
+      template: String(item.template || ''),
+    }));
+  } catch {
+    templateMappings.value = [];
+  }
+}
+
+/** 模板下拉：白名单全集 + 缺省映射前缀做说明；高危模板显式标注。 */
+const templateOptions = computed(() =>
+  diagnosisTemplates.value.map((tpl) => {
+    const prefixes = templateMappings.value
+      .filter((mapping) => mapping.template === tpl.Name)
+      .map((mapping) => mapping.kind_prefix);
+    const suffix = prefixes.length ? `；缺省联动 ${prefixes.join(' / ')}` : '';
+    const risk = tpl.RiskLevel === 'high' ? '；高危（不可自动联动）' : '';
+    return { value: tpl.Name, label: `${tpl.Name}（${tpl.Description}${risk}）${suffix}` };
+  }),
+);
+
+/** 缺省映射提示文案（表单里展示，让「不选模板会回落到什么」可见）。 */
+const templateMappingHint = computed(() =>
+  templateMappings.value.map((mapping) => `${mapping.kind_prefix} → ${mapping.template}`).join('；'),
+);
+
+// 证据回溯 kind 下拉：完整 bpf-event 命名表（服务端 bpfevent.KindOf 校验全集）。
+const evidenceKindOptions = BPF_EVENT_KINDS.map((item) => ({
+  value: item.kind,
+  label: `${item.kind}（${item.label}）`,
+}));
+
 async function loadRules() {
   if (!projectId.value) return;
   ruleLoading.value = true;
@@ -471,6 +570,12 @@ const ruleForm = reactive({
   duration_sec: 300,
   cooldown_sec: 1800,
   auto_diagnose: false,
+  // 联动诊断模板（诊断白名单 key；空 = 不联动）。
+  template: '',
+  // 证据回溯 bpf-event kind（仅 metric 规则；空 = 不携带）。
+  evidence_kind: '',
+  // 联动诊断采样时长（秒；0 = 服务端回落缺省 60）。
+  diagnosis_duration_sec: 60,
   enabled: true,
 });
 
@@ -486,6 +591,9 @@ function resetRuleForm() {
   ruleForm.duration_sec = 300;
   ruleForm.cooldown_sec = 1800;
   ruleForm.auto_diagnose = false;
+  ruleForm.template = '';
+  ruleForm.evidence_kind = '';
+  ruleForm.diagnosis_duration_sec = 60;
   ruleForm.enabled = true;
 }
 
@@ -503,14 +611,8 @@ function openCreateRule(preset?: AlertRulePreset) {
   ruleDialogVisible.value = true;
 }
 
-// 编辑中的原始规则行：服务端 UpdateRule 是全量字段语义，表单未提供的
-// template / evidence_kind / diagnosis_duration_sec 必须从原行携带回去，
-// 否则一次编辑/启停就会把这三个字段抹掉（manage-frontend#20）。
-let editingRule: AlertRule | null = null;
-
 function openEditRule(row: AlertRule) {
   resetRuleForm();
-  editingRule = row;
   ruleForm.id = row.id;
   ruleForm.name = row.name;
   ruleForm.source = row.source;
@@ -522,6 +624,10 @@ function openEditRule(row: AlertRule) {
   ruleForm.duration_sec = row.duration_sec || 300;
   ruleForm.cooldown_sec = row.cooldown_sec || 0;
   ruleForm.auto_diagnose = !!row.auto_diagnose;
+  // 联动/证据字段：表单现在有对应输入项，编辑即以表单为准（issue #20）。
+  ruleForm.template = row.template || '';
+  ruleForm.evidence_kind = row.evidence_kind || '';
+  ruleForm.diagnosis_duration_sec = row.diagnosis_duration_sec || 60;
   ruleForm.enabled = row.enabled;
   ruleDialogVisible.value = true;
 }
@@ -530,32 +636,6 @@ function applyPreset() {
   const preset = presets.value.find((item) => item.key === presetKey.value);
   if (!preset) return;
   openCreateRule(preset);
-}
-
-function ruleToInput(row: AlertRule): AlertRuleInput {
-  const input: AlertRuleInput = {
-    name: row.name,
-    source: row.source,
-    kind: row.kind,
-    threshold: row.threshold,
-    duration_sec: row.duration_sec,
-    cooldown_sec: row.cooldown_sec,
-    auto_diagnose: row.auto_diagnose,
-    enabled: row.enabled,
-  };
-  if (row.source === 'metric') {
-    input.severity = row.severity || 'warning';
-    input.comparator = row.comparator || 'above';
-  } else if (row.source === 'event') {
-    input.severity = row.severity || '';
-  } else if (row.source === 'histogram') {
-    input.quantile = row.quantile || 'p99';
-  }
-  // 高级字段原样携带（表单暂无对应输入项；清空必须显式提交空值才有意义）。
-  if (row.template) input.template = row.template;
-  if (row.evidence_kind) input.evidence_kind = row.evidence_kind;
-  if (row.diagnosis_duration_sec) input.diagnosis_duration_sec = row.diagnosis_duration_sec;
-  return input;
 }
 
 async function submitRule() {
@@ -567,6 +647,15 @@ async function submitRule() {
   if (ruleForm.source !== 'event' && Number(ruleForm.threshold) <= 0) {
     MessagePlugin.warning('阈值必须为正数');
     return;
+  }
+  const template = ruleForm.template.trim().toLowerCase();
+  if (template) {
+    // 高危模板不允许自动联动（服务端同口径校验，前端提前拦一次）。
+    const tpl = diagnosisTemplates.value.find((item) => item.Name === template);
+    if (ruleForm.auto_diagnose && tpl?.RiskLevel === 'high') {
+      MessagePlugin.warning('高危诊断模板不能自动联动，请关闭自动诊断或改选其它模板');
+      return;
+    }
   }
   const input: AlertRuleInput = {
     name: ruleForm.name.trim(),
@@ -581,19 +670,17 @@ async function submitRule() {
   if (ruleForm.source === 'metric') {
     input.severity = ruleForm.severity;
     input.comparator = ruleForm.comparator;
+    // 证据回溯仅 metric 规则支持（服务端 evidence_kind only applies to metric rules）
+    const evidenceKind = ruleForm.evidence_kind.trim().toLowerCase();
+    if (evidenceKind) input.evidence_kind = evidenceKind;
   } else if (ruleForm.source === 'event') {
     input.severity = ruleForm.severity;
   } else {
     input.quantile = ruleForm.quantile || 'p99';
   }
-  if (ruleForm.id && editingRule && editingRule.id === ruleForm.id) {
-    // 更新时从原行带回表单没有的联动/证据字段，避免全量覆盖把它们清空。
-    if (editingRule.template) input.template = editingRule.template;
-    if (editingRule.evidence_kind) input.evidence_kind = editingRule.evidence_kind;
-    if (editingRule.diagnosis_duration_sec) {
-      input.diagnosis_duration_sec = editingRule.diagnosis_duration_sec;
-    }
-  }
+  // 联动模板与采样时长：表单即权威（编辑时显式清空 = 提交空值清掉，服务端全量字段语义）。
+  if (template) input.template = template;
+  input.diagnosis_duration_sec = Number(ruleForm.diagnosis_duration_sec) || 0;
   ruleSaving.value = true;
   try {
     if (ruleForm.id) {
@@ -732,7 +819,6 @@ function openEditChannel(row: AlertChannel) {
   channelForm.from = cfg.from || '';
   channelForm.toText = (cfg.to || []).join(', ');
   channelForm.use_tls = cfg.use_tls !== false;
-  channelDialogVisible.value = true;
 }
 
 function buildChannelConfig(): Record<string, unknown> {
@@ -942,6 +1028,9 @@ onMounted(async () => {
   try {
     await bindScope();
     await Promise.all([loadAlerts(), loadRules(), loadPresets()]);
+    // 联动模板下拉数据（issue #20）：白名单 + 缺省映射；失败静默降级为无选项下拉。
+    loadDiagnosisTemplates();
+    loadTemplateMappings();
     if (isSuperAdmin) loadChannels();
   } catch (error: any) {
     notifyError(error, '初始化失败');
@@ -974,6 +1063,21 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+.field-hint-block {
+  margin-bottom: 12px;
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-all;
 }
 
 .dialog-actions {

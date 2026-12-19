@@ -38,6 +38,42 @@ export const KERNEL_KIND_CATALOG: KernelKindInfo[] = [
   { kind: 'sched.migrations', unit: 'count', label: 'CPU 迁移次数' },
 ];
 
+/**
+ * 完整 bpf-event kind 命名表（issue #20：告警规则 evidence_kind 下拉的全集）。
+ * 真相源：manage-service internal/app/bpfevent/bpfevent.go EventKinds
+ * （与 manage-agent internal/bpfevent 同序同文）——服务端 validateRule 用
+ * bpfevent.KindOf 校验 evidence_kind，前端选项必须覆盖全表，否则合法 kind
+ * 在下拉里选不到。服务端扩表时同步更新这里（目前 26 类）。
+ */
+export const BPF_EVENT_KINDS: KernelKindInfo[] = [
+  { kind: 'sched.runqlat', unit: 'nanoseconds', label: '运行队列等待延迟' },
+  { kind: 'blockio.latency', unit: 'microseconds', label: '块 I/O 延迟' },
+  { kind: 'blockio.error', unit: 'count', label: '块 I/O 错误' },
+  { kind: 'net.tcp_retrans', unit: 'count', label: 'TCP 重传次数' },
+  { kind: 'memory.oom', unit: 'count', label: 'OOM 事件次数' },
+  { kind: 'vfs.read', unit: 'microseconds', label: 'VFS 读延迟' },
+  { kind: 'vfs.write', unit: 'microseconds', label: 'VFS 写延迟' },
+  { kind: 'vfs.open', unit: 'microseconds', label: '文件打开延迟' },
+  { kind: 'vfs.fsync', unit: 'microseconds', label: 'fsync/fdatasync 延迟' },
+  { kind: 'memory.major_fault', unit: 'count', label: 'Major Page Fault 次数' },
+  { kind: 'memory.direct_reclaim', unit: 'microseconds', label: '直接内存回收耗时' },
+  { kind: 'net.skb_drop', unit: 'count', label: '内核协议栈丢包(kfree_skb)次数' },
+  { kind: 'irq.hardirq', unit: 'microseconds', label: '硬中断耗时' },
+  { kind: 'irq.softirq', unit: 'microseconds', label: '软中断耗时' },
+  { kind: 'sched.wakeup_latency', unit: 'nanoseconds', label: '进程唤醒延迟' },
+  { kind: 'sched.migrations', unit: 'count', label: 'CPU 迁移次数' },
+  { kind: 'disk.smart', unit: 'count', label: '磁盘 SMART 劣化计数' },
+  { kind: 'memory.edac', unit: 'count', label: 'EDAC 内存纠错计数' },
+  { kind: 'cpu.throttling', unit: 'percent', label: 'CPU 节流占比' },
+  { kind: 'blockio.q2g', unit: 'microseconds', label: '块 I/O 延迟 Q2G' },
+  { kind: 'blockio.q2d', unit: 'microseconds', label: '块 I/O 延迟 Q2D' },
+  { kind: 'blockio.d2c', unit: 'microseconds', label: '块 I/O 延迟 D2C' },
+  { kind: 'blockio.io_size', unit: 'bytes', label: '块 I/O 大小分布' },
+  { kind: 'kernel.hung_task', unit: 'count', label: '内核 hung_task 事件次数' },
+  { kind: 'kernel.softlockup', unit: 'count', label: '内核 softlockup 事件次数' },
+  { kind: 'profile.oncpu', unit: 'count', label: 'On-CPU 采样样本数' },
+];
+
 export const KERNEL_KIND_LABEL: Record<string, string> = Object.fromEntries(
   KERNEL_KIND_CATALOG.map((item) => [item.kind, item.label]),
 );
