@@ -288,6 +288,8 @@ export interface UpstreamProfile {
   exclude_packages: string;
   description: string;
   enabled: boolean;
+  /** 平台内置模板（project 0 种子）：全项目只读可见，编辑/删除入口应隐藏。 */
+  builtin?: boolean;
 }
 
 export const repositoryProfileApi = {

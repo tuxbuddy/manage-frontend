@@ -42,8 +42,13 @@
         <t-tag v-if="row.enabled" theme="success" light>启用</t-tag>
         <t-tag v-else theme="default" light>停用</t-tag>
       </template>
+      <template #name="{ row }">
+        <span>{{ row.name }}</span>
+        <t-tag v-if="row.builtin" size="small" theme="primary" variant="light" style="margin-left: 6px">内置</t-tag>
+      </template>
       <template #action="{ row }">
-        <t-space size="8px" separator="|">
+        <span v-if="row.builtin" class="builtin-note">随产品提供</span>
+        <t-space v-else size="8px" separator="|">
           <t-link theme="primary" @click="openEdit(row)">编辑</t-link>
           <t-link theme="danger" @click="onDelete(row)">删除</t-link>
         </t-space>
@@ -60,17 +65,17 @@
     >
       <t-form :data="form" label-align="top" @submit="submitForm">
         <t-form-item label="名称" help="必填">
-          <t-input v-model="form.name" placeholder="例如 OpenCloudOS 官方源" />
+          <t-input v-model="form.name" placeholder="例如 Rocky Linux 9 内网源" />
         </t-form-item>
         <div class="form-grid">
           <t-form-item label="系统/产品">
-            <t-input v-model="form.system_product" placeholder="OpenCloudOS" />
+            <t-input v-model="form.system_product" placeholder="OpenCloudOS / Rocky / Ubuntu / Debian…" />
           </t-form-item>
           <t-form-item label="产品版本">
-            <t-input v-model="form.product_version" placeholder="9.6" />
+            <t-input v-model="form.product_version" placeholder="9.6 / noble / bookworm…" />
           </t-form-item>
-          <t-form-item label="通道">
-            <t-input v-model="form.channel" placeholder="BaseOS / AppStream / Everything" />
+          <t-form-item label="通道" help="rpm 填 BaseOS/AppStream 等；deb（apt）留空，组件由上游 Release 决定">
+            <t-input v-model="form.channel" placeholder="BaseOS / AppStream；deb 留空" />
           </t-form-item>
           <t-form-item label="包格式">
             <t-select v-model="form.package_format" :options="[{ label: 'rpm', value: 'rpm' }, { label: 'deb', value: 'deb' }]" />
@@ -82,8 +87,14 @@
             <t-switch v-model="form.enabled" />
           </t-form-item>
         </div>
-        <t-form-item label="地址模板" help="必填；{product_version} / {arch} 会被替换为实际值">
-          <t-input v-model="form.url_template" placeholder="https://mirrors.example.com/{product_version}/BaseOS/{arch}/os/" />
+        <t-form-item
+          label="地址模板"
+          help="必填；{version} / {architecture} 会被替换为实际值。deb 填 apt dists 目录（以 /dists/ 结尾、不带 {architecture}），版本用套件代号"
+        >
+          <t-input
+            v-model="form.url_template"
+            placeholder="https://mirrors.example.com/{version}/BaseOS/{architecture}/os/ 或 https://mirrors.tuna.tsinghua.edu.cn/ubuntu/dists/{version}/"
+          />
         </t-form-item>
         <t-form-item label="默认包含规则" help="每行一条，支持通配（如 kernel*）；留空表示全部包含">
           <t-textarea v-model="form.include_packages" :autosize="{ minRows: 2 }" placeholder="kernel*&#10;glibc*" />
@@ -297,6 +308,11 @@ onMounted(async () => {
 
 <style lang="less" scoped>
 @import '@/manage/style/page';
+
+.builtin-note {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
 
 .repo-page-header {
   display: flex;

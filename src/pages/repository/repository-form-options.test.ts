@@ -6,8 +6,10 @@ import {
   detectUpstreamProfile,
   detectOpenCloudOSChannel,
   mergePackagePatterns,
+  mergeUpstreamProfiles,
   packagePresetsForUpstream,
   resolveUpstreamProfileURL,
+  upstreamProfileOptions,
   includePackagePresets,
 } from './repository-form-options';
 
@@ -163,8 +165,92 @@ function registerRepositoryContractGroup3() {
   });
 }
 
+/** 多发行版内置模板（与 manage-service 种子同名同构）：rpm/deb 解析分流契约。 */
+function registerMultiDistroContractGroup() {
+  it('covers rpm distros beyond OpenCloudOS with version guards', () => {
+    const rocky = builtInUpstreamProfiles.find((item) => item.id === 'builtin-rocky-baseos');
+    const kylin = builtInUpstreamProfiles.find((item) => item.id === 'builtin-kylin-v10');
+    expect(rocky && resolveUpstreamProfileURL(rocky, '9', RepositoryArchitecture.X86_64)).toBe(
+      'https://dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os/',
+    );
+    // 版本守卫：不在 supported_versions 内时解析为空。
+    expect(rocky && resolveUpstreamProfileURL(rocky, '7', RepositoryArchitecture.X86_64)).toBe('');
+    // 内置 rpm 模板沿用 OpenCloudOS 的 noarch→x86_64 元数据入口规则。
+    expect(rocky && resolveUpstreamProfileURL(rocky, '9', RepositoryArchitecture.Noarch)).toBe(
+      'https://dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os/',
+    );
+    const kylinURL = resolveUpstreamProfileURL(kylin!, 'V10SP3', RepositoryArchitecture.AArch64);
+    expect(kylinURL).toBe('https://update.cs2c.com.cn/NS/V10/V10SP3/os/adv/lic/base/aarch64/');
+  });
+
+  it('resolves deb dist templates without an architecture placeholder', () => {
+    const ubuntu = builtInUpstreamProfiles.find((item) => item.id === 'builtin-ubuntu-official');
+    const debian = builtInUpstreamProfiles.find((item) => item.id === 'builtin-debian-official');
+    expect(ubuntu && resolveUpstreamProfileURL(ubuntu, 'noble', RepositoryArchitecture.X86_64)).toBe(
+      'https://archive.ubuntu.com/ubuntu/dists/noble/',
+    );
+    // URL 与架构无关：x86_64 / aarch64 解析结果一致。
+    expect(ubuntu && resolveUpstreamProfileURL(ubuntu, 'noble', RepositoryArchitecture.AArch64)).toBe(
+      'https://archive.ubuntu.com/ubuntu/dists/noble/',
+    );
+    // Debian 版本守卫走套件代号。
+    expect(debian && resolveUpstreamProfileURL(debian, 'bookworm', RepositoryArchitecture.X86_64)).toBe(
+      'https://deb.debian.org/debian/dists/bookworm/',
+    );
+    expect(debian && resolveUpstreamProfileURL(debian, 'noble', RepositoryArchitecture.X86_64)).toBe('');
+    // deb 模板不命中 dnf 通道预设。
+    expect(
+      packagePresetsForUpstream(includePackagePresets, ubuntu, 'noble', RepositoryArchitecture.X86_64),
+    ).toEqual([]);
+  });
+}
+
+/** API 行与前端内置兜底的合并/归一化契约（服务端种子化后的双源一致性）。 */
+function registerMergeContractGroup() {
+  it('merges api profiles over builtin fallback with normalization and dedupe', () => {
+    // 服务端种子已带同名内置行：以服务端为准，前端兜底不重复出现。
+    const seeded = builtInUpstreamProfiles.map((profile) => ({
+      ...profile,
+      id: String(100 + profile.id.length),
+      project_id: '0',
+    }));
+    const merged = mergeUpstreamProfiles(seeded);
+    expect(merged.filter((profile) => profile.name === 'OpenCloudOS BaseOS')).toHaveLength(1);
+    expect(merged[0].builtin).toBe(true);
+
+    // 老版本服务端的自定义行缺 supported_* 字段：归一化为数组，解析不再崩。
+    const legacyRow = mergeUpstreamProfiles([
+      {
+        ...builtInUpstreamProfiles[0],
+        id: '7',
+        name: '项目自有源',
+        project_id: '1',
+        builtin: false,
+        supported_versions: undefined as unknown as string[],
+        supported_architectures: undefined as unknown as RepositoryArchitecture[],
+      },
+    ]);
+    const custom = legacyRow.find((profile) => profile.name === '项目自有源');
+    expect(custom?.supported_versions).toEqual([]);
+    expect(custom?.supported_architectures).toEqual([]);
+    expect(
+      resolveUpstreamProfileURL(custom!, '9.6', RepositoryArchitecture.X86_64),
+    ).toBe('https://mirrors.opencloudos.org/opencloudos/9.6/BaseOS/x86_64/os/');
+  });
+
+  it('labels options without an empty channel segment for deb profiles', () => {
+    const ubuntu = builtInUpstreamProfiles.find((item) => item.id === 'builtin-ubuntu-official');
+    const labels = upstreamProfileOptions([ubuntu!]);
+    expect(labels[0].label).toBe('Ubuntu · Ubuntu 官方主源（内置）');
+    const opencloudos = builtInUpstreamProfiles.find((item) => item.id === 'builtin-opencloudos-baseos');
+    expect(upstreamProfileOptions([opencloudos!])[0].label).toBe('OpenCloudOS · BaseOS · OpenCloudOS BaseOS（内置）');
+  });
+}
+
 describe('repository form options', () => {
   registerRepositoryContractGroup1();
   registerRepositoryContractGroup2();
   registerRepositoryContractGroup3();
+  registerMultiDistroContractGroup();
+  registerMergeContractGroup();
 });

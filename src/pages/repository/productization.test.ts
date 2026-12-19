@@ -265,7 +265,9 @@ function registerRepositoryContractGroup5() {
     expect(form).toContain('dialog-class-name="repository-form-dialog"');
     expect(form).toContain('overflow-y: auto');
     expect(sources).toContain('deleteRepositoryUpstreamProfile');
-    expect(sources).toContain('OpenCloudOS 内置来源');
+    // 多发行版扩展后，内置来源不再只有 OpenCloudOS（服务端种子 + 前端兜底合并）。
+    expect(sources).toContain('内置来源（多发行版）');
+    expect(sources).toContain('mergeUpstreamProfiles');
     expect(sourceForm).toContain('createRepositoryUpstreamProfile');
     expect(sourceForm).toContain('updateRepositoryUpstreamProfile');
   });

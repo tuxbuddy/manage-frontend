@@ -130,7 +130,7 @@
         <div class="form-grid">
           <t-form-item label="包格式" name="package_format">
             <t-select v-model="createForm.package_format">
-              <t-option value="rpm" label="rpm（RHEL / OpenCloudOS 系）" />
+              <t-option value="rpm" label="rpm（RHEL / OpenCloudOS / Rocky / Kylin 系）" />
               <t-option value="deb" label="deb（Debian / Ubuntu 系）" />
             </t-select>
           </t-form-item>

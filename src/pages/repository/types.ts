@@ -253,6 +253,8 @@ export type RepositoryUpstreamProfileSpec = {
   system_product: string;
   channel: string;
   url_template: string;
+  /** rpm / deb；老版本服务端可能不下发，按 rpm 语义兜底。 */
+  package_format?: 'rpm' | 'deb';
   supported_versions: string[];
   supported_architectures: RepositoryArchitecture[];
   default_include_packages: string[];

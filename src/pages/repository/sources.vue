@@ -10,7 +10,7 @@
         </t-tooltip>
         <div>
           <h2>上游源</h2>
-          <span>{{ profiles.length }} 个来源，其中 {{ builtInUpstreamProfiles.length }} 个 OpenCloudOS 内置来源</span>
+          <span>{{ profiles.length }} 个来源，其中 {{ profiles.filter((p) => p.builtin).length }} 个内置来源（多发行版）</span>
         </div>
       </div>
       <t-space>
@@ -54,7 +54,7 @@
           {{ row.supported_versions?.length ? row.supported_versions.join('、') : '跟随仓库版本' }}
         </template>
         <template #supported_architectures="{ row }">
-          {{ row.supported_architectures.map(architectureLabel).join('、') }}
+          {{ (row.supported_architectures ?? []).map(architectureLabel).join('、') }}
         </template>
         <template #enabled="{ row }">
           <t-tag :theme="row.enabled ? 'success' : 'default'" variant="light">
@@ -106,7 +106,7 @@ import { AddIcon, ChevronLeftIcon, DeleteIcon, EditIcon, RefreshIcon } from 'tde
 import { repositoryApi } from '@/service';
 import RepositoryUpstreamProfileForm from './components/RepositoryUpstreamProfileForm.vue';
 import RepositoryFilterBar from './components/RepositoryFilterBar.vue';
-import { builtInUpstreamProfiles } from './repository-form-options';
+import { mergeUpstreamProfiles } from './repository-form-options';
 import { RepositoryUpstreamProfile } from './types';
 import { architectureLabel, repositoryErrorMessage } from './utils';
 
@@ -123,11 +123,11 @@ const deletingProfile = ref<RepositoryUpstreamProfile | null>(null);
 const projectId = computed(() => String(route.query.project_id || ''));
 const profiles = computed(() => {
   const value = keyword.value.trim().toLowerCase();
-  const items = [...builtInUpstreamProfiles, ...customProfiles.value];
+  const items = mergeUpstreamProfiles(customProfiles.value);
   if (!value) return items;
   return items.filter((profile) =>
     [profile.name, profile.system_product, profile.channel, profile.description].some((field) =>
-      field.toLowerCase().includes(value),
+      (field || '').toLowerCase().includes(value),
     ),
   );
 });

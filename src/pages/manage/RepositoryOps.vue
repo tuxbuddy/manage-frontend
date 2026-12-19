@@ -278,9 +278,9 @@
       <t-form :data="profileForm" label-align="top" @submit="submitProfile">
         <div class="manage-form-grid">
           <t-form-item label="名称"><t-input v-model="profileForm.name" /></t-form-item>
-          <t-form-item label="系统产品"><t-input v-model="profileForm.system_product" placeholder="OpenCloudOS" /></t-form-item>
-          <t-form-item label="产品版本"><t-input v-model="profileForm.product_version" /></t-form-item>
-          <t-form-item label="渠道"><t-input v-model="profileForm.channel" /></t-form-item>
+          <t-form-item label="系统产品"><t-input v-model="profileForm.system_product" placeholder="OpenCloudOS / Rocky / Ubuntu / Debian…" /></t-form-item>
+          <t-form-item label="产品版本"><t-input v-model="profileForm.product_version" placeholder="9.6 / noble / bookworm…" /></t-form-item>
+          <t-form-item label="渠道"><t-input v-model="profileForm.channel" placeholder="rpm: BaseOS/AppStream；deb 留空" /></t-form-item>
           <t-form-item label="架构"><t-input v-model="profileForm.arch" placeholder="x86_64" /></t-form-item>
           <t-form-item label="包格式">
             <t-select v-model="profileForm.package_format">

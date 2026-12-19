@@ -72,7 +72,7 @@
               v-model="selectedProfileID"
               :options="profileOptions"
               :loading="profilesLoading"
-              placeholder="选择 OpenCloudOS 或项目上游源"
+              placeholder="选择内置（多发行版）或项目上游源"
               filterable
               @change="applySelectedProfile"
             />
@@ -195,11 +195,11 @@ import {
   repositoryTypeOptions,
 } from '../utils';
 import {
-  builtInUpstreamProfiles,
   detectUpstreamProfile,
   excludePackagePresets,
   includePackagePresets,
   mergePackagePatterns,
+  mergeUpstreamProfiles,
   packagePresetsForUpstream,
   packagePresetOptions,
   RepositorySyncScope,
@@ -236,7 +236,8 @@ const bandwidthLimitMiB = ref(0);
 const storageNodes = ref<RepositoryStorageNode[]>([]);
 const metadataSigningKeys = ref<RepositoryMetadataSigningKey[]>([]);
 const customUpstreamProfiles = ref<RepositoryUpstreamProfile[]>([]);
-const upstreamProfiles = computed(() => [...builtInUpstreamProfiles, ...customUpstreamProfiles.value]);
+// 服务端已种子化内置模板：API 行优先（含服务端新增发行版），前端数组只兜底缺失项。
+const upstreamProfiles = computed(() => mergeUpstreamProfiles(customUpstreamProfiles.value));
 const selectedProfile = computed(() =>
   upstreamProfiles.value.find((profile) => profile.id === selectedProfileID.value),
 );
@@ -328,22 +329,24 @@ function applySelectedProfile() {
   const profile = selectedProfile.value;
   if (!profile) return;
   form.system_product = profile.system_product;
-  if (profile.supported_versions.length && !profile.supported_versions.includes(form.product_version)) {
+  if (profile.supported_versions?.length && !profile.supported_versions.includes(form.product_version)) {
     [form.product_version] = profile.supported_versions;
   }
-  if (!profile.supported_architectures.includes(form.architecture)) {
+  if (profile.supported_architectures?.length && !profile.supported_architectures.includes(form.architecture)) {
     [form.architecture] = profile.supported_architectures;
   }
-  form.include_packages = mergePackagePatterns(form.include_packages, profile.default_include_packages);
-  form.exclude_packages = mergePackagePatterns(form.exclude_packages, profile.default_exclude_packages);
-  if (profile.default_include_packages.length || (profile.builtin && !props.repository)) syncScope.value = 'filtered';
+  form.include_packages = mergePackagePatterns(form.include_packages, profile.default_include_packages ?? []);
+  form.exclude_packages = mergePackagePatterns(form.exclude_packages, profile.default_exclude_packages ?? []);
+  if (profile.default_include_packages?.length || (profile.builtin && !props.repository)) syncScope.value = 'filtered';
   form.upstream_url = resolveUpstreamProfileURL(profile, form.product_version, form.architecture);
 }
 
 /** handleUpstreamModeChange：处理界面事件并复用现有业务入口。 */
 function handleUpstreamModeChange() {
   if (upstreamMode.value !== 'profile') return;
-  if (!selectedProfile.value) selectedProfileID.value = builtInUpstreamProfiles[0].id;
+  if (!selectedProfile.value && upstreamProfiles.value.length) {
+    selectedProfileID.value = upstreamProfiles.value[0].id;
+  }
   applySelectedProfile();
 }
 
