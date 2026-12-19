@@ -152,6 +152,11 @@ export type {
 // 远程终端（会话式 shell）
 export { terminalApi } from './terminal';
 export type { TerminalSession, TerminalOutputChunk, TerminalOutputData } from './terminal';
+
+// 统一任务查询（Task Domain：command/ops/repository/diagnosis/verification 跨域）
+export { taskApi } from './task';
+export type { UnifiedTaskItem, TaskListParams } from './task';
+
 export type { AuditLog, MenuItem, UserPermission } from './audit';
 
 // AI（legacy + ai-service）

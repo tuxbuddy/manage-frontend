@@ -47,6 +47,8 @@ const RUNTIME_SURFACE_BASELINE = [
   // issue #3 cookie 会话收尾：会话恢复入口随 auth.ts 新增对外出口。
   'restoreSession',
   'storageNodeApi',
+  // issue #21：统一任务查询客户端（GET /api/v1/tasks）
+  'taskApi',
   'terminalApi',
   'userPermissionApi',
 ].sort();
@@ -152,4 +154,7 @@ export type ApiTypeSurface = {
   RelayTLS: api.RelayTLS;
   RelayPluginState: api.RelayPluginState;
   RelayApplyResult: api.RelayApplyResult;
+  // issue #21：统一任务查询（Task Domain）
+  UnifiedTaskItem: api.UnifiedTaskItem;
+  TaskListParams: api.TaskListParams;
 };

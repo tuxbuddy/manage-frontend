@@ -1,5 +1,8 @@
 <template>
-  <!-- 任务总览：复刻原版 tasks.vue（统计卡切换过滤 + 仓库/类型/状态筛选 + 任务表 + 详情抽屉 + 活跃任务轮询）。 -->
+  <!-- 任务总览：统计卡切换过滤 + 类型/状态筛选 + 任务表 + 详情抽屉。
+       数据源为统一任务接口 GET /api/v1/tasks?domain=repository（issue #21：
+       一轮 1 个请求替换旧的逐仓库 N+1）；仓库列 / 按仓库筛选 / 取消重试日志
+       依赖 TaskItem 尚未投影的 repository_id，服务端补字段后恢复。 -->
   <div class="page-container">
     <div class="repo-page-header">
       <div class="repo-page-header__left">
@@ -32,15 +35,8 @@
     </div>
 
     <SearchBox show-reset @query="applyFilters" @reset="resetFilters">
-      <t-form-item label="仓库">
-        <t-select
-          v-model="repoFilter"
-          clearable
-          filterable
-          :options="repoOptions"
-          style="width: 220px"
-        />
-      </t-form-item>
+      <!-- 仓库筛选待服务端 TaskItem 补 repository_id 投影后恢复（issue #21，
+           统一任务行当前无法按仓库过滤/跳转）。 -->
       <t-form-item label="类型">
         <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px" />
       </t-form-item>
@@ -62,8 +58,8 @@
 
     <t-table row-key="key" :data="pagedRows" :columns="columns" :loading="loading" stripe hover>
       <template #repository="{ row }">
-        <t-link v-if="row.repository_name" theme="primary" @click="goDetail(row)">
-          {{ row.repository_name }}
+        <t-link v-if="row.repository_id" theme="primary" @click="goDetail(row)">
+          {{ row.repository_name || `仓库 #${row.repository_id}` }}
         </t-link>
         <span v-else>-</span>
       </template>
@@ -100,7 +96,9 @@
       <template v-if="current">
         <t-descriptions :column="2" border>
           <t-descriptions-item label="任务 ID">{{ current.id }}</t-descriptions-item>
-          <t-descriptions-item label="仓库">{{ current.repository_name || '项目级任务' }}</t-descriptions-item>
+          <t-descriptions-item label="仓库">
+            {{ current.repository_name || (current.repository_id ? `仓库 #${current.repository_id}` : '-') }}
+          </t-descriptions-item>
           <t-descriptions-item label="类型">{{ typeText(current.type) }}</t-descriptions-item>
           <t-descriptions-item label="状态">
             <t-tag :theme="statusTheme(current.status)" light>{{ statusText(current.status) }}</t-tag>
@@ -116,22 +114,24 @@
           <t-descriptions-item label="摘要" :span="2">{{ current.summary || '-' }}</t-descriptions-item>
         </t-descriptions>
         <div class="drawer-actions">
+          <!-- 统一投影暂缺 repository_id（issue #21）：取消/重试/日志需要
+               (repository_id, task_id) 二元组，服务端补投影前隐藏。 -->
           <t-space size="10px">
             <t-button
-              v-if="current.status === 'pending' || current.status === 'running'"
+              v-if="current.repository_id && (current.status === 'pending' || current.status === 'running')"
               variant="outline"
               @click="onCancel(current)"
             >
               取消任务
             </t-button>
             <t-button
-              v-if="current.status === 'failed' || current.status === 'canceled'"
+              v-if="current.repository_id && (current.status === 'failed' || current.status === 'canceled')"
               variant="outline"
               @click="onRetry(current)"
             >
               重试
             </t-button>
-            <t-button variant="outline" @click="onDownloadLogs(current)">
+            <t-button v-if="current.repository_id" variant="outline" @click="onDownloadLogs(current)">
               <template #icon><t-icon name="download" /></template>
               下载日志
             </t-button>
@@ -147,42 +147,35 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {
   downloadFile,
-  repositoryApi,
   repositoryContentApi,
   repositoryExtraApi,
-  type Repository,
-  type RepositoryTask,
+  taskApi,
+  type UnifiedTaskItem,
 } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
+import { usePolling } from '@/manage/usePolling';
 import { formatTime } from '@/manage/format';
 import SearchBox from '@/manage/components/SearchBox.vue';
+import { toRepositoryTaskRow, type RepositoryTaskRow } from '@/pages/manage/utils/unified-task-rows';
 
 const router = useRouter();
 const { projectId, bindScope } = useProjectScope();
 
-interface TaskRow extends RepositoryTask {
-  key: string;
-  repository_name: string;
-}
-
-const rows = ref<TaskRow[]>([]);
-const repos = ref<Repository[]>([]);
+const rows = ref<RepositoryTaskRow[]>([]);
 const loading = ref(false);
-const repoFilter = ref<number | undefined>();
 const typeFilter = ref('');
 const statusFilter = ref('');
 const statusSelect = ref('');
 const keyword = ref('');
 const page = ref(1);
 const pageSize = ref(20);
-let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 const TYPE_MAP: Record<string, string> = {
   sync: '远程同步',
@@ -224,7 +217,6 @@ function statusTheme(status: string) {
 
 const typeOptions = Object.entries(TYPE_MAP).map(([value, label]) => ({ value, label }));
 const statusOptions = Object.entries(STATUS_MAP).map(([value, item]) => ({ value, label: item.text }));
-const repoOptions = computed(() => repos.value.map((repo) => ({ value: repo.id, label: repo.name })));
 
 const statCards = computed(() => {
   const count = (status: string) => rows.value.filter((row) => row.status === status).length;
@@ -302,25 +294,29 @@ function resetTaskColumns() {
   saveTaskColumns();
 }
 
-function schedulePolling() {
-  const active = rows.value.some((row) => row.status === 'running' || row.status === 'pending');
-  if (active && !pollTimer) {
-    pollTimer = setInterval(() => {
-      if (!document.hidden) reload();
-    }, 5000);
-  } else if (!active && pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
+function hasActiveTasks(): boolean {
+  return rows.value.some((row) => row.status === 'pending' || row.status === 'running');
 }
+
+// 轮询改统一入口（issue #21）：有在途任务 5s、空闲降到 30s；in-flight 守卫、
+// 静默刷新（不闪 loading）、document.hidden 暂停与恢复可见立即补拉由 usePolling 负责。
+const tasksPoller = usePolling(
+  async () => {
+    if (!projectId.value) return false;
+    await refreshRows();
+  },
+  {
+    interval: () => (hasActiveTasks() ? 5000 : 30000),
+    backoffBase: 5000,
+    immediate: false,
+  },
+);
 
 function applyFilters() {
   page.value = 1;
-  schedulePolling();
 }
 
 function resetFilters() {
-  repoFilter.value = undefined;
   typeFilter.value = '';
   statusSelect.value = '';
   keyword.value = '';
@@ -334,13 +330,12 @@ function toggleStatusFilter(key: string) {
   applyFilters();
 }
 
-// 客户端合并过滤 + 倒序（REST 仅提供按仓库分页查询）。
+// 客户端过滤 + 倒序；排序键 created_at 映射时已换算成秒（不再比较器里反复 new Date）。
 const filteredRows = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
   const statusKey = statusSelect.value || statusFilter.value;
   return rows.value
     .filter((row) => {
-      if (repoFilter.value && row.repository_id !== repoFilter.value) return false;
       if (typeFilter.value && row.type !== typeFilter.value) return false;
       if (statusKey) {
         if (statusKey === 'failed' ? !['failed', 'partial_success'].includes(row.status) : row.status !== statusKey) {
@@ -350,7 +345,7 @@ const filteredRows = computed(() => {
       if (kw && !(row.summary || '').toLowerCase().includes(kw)) return false;
       return true;
     })
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    .sort((a, b) => b.created_at - a.created_at);
 });
 
 // 原版「耗时」列：优先用 finished_at - created_at；进行中的任务按当前时间算。
@@ -390,20 +385,24 @@ const pagedRows = computed(() => {
   }));
 });
 
+async function refreshRows() {
+  // 统一任务接口一轮一个请求（issue #21），替换旧的「列仓库 + 逐仓库 listTasks」N+1。
+  const data = await taskApi.list({
+    project_id: projectId.value as number,
+    domain: 'repository',
+    limit: 200,
+  });
+  rows.value = (data.list || []).map(toRepositoryTaskRow);
+}
+
 async function reload() {
   if (!projectId.value) return;
   loading.value = true;
   try {
-    const repoData = await repositoryApi.list(projectId.value, { page: 1, page_size: 200 });
-    repos.value = repoData.list || [];
-    const results = await Promise.allSettled(
-      repos.value.map(async (repo) => {
-        const data = await repositoryApi.listTasks(repo.id, { page: 1, page_size: 100 });
-        return (data.list || []).map((task) => ({ ...task, key: `${repo.id}-${task.id}`, repository_name: repo.name }));
-      }),
-    );
-    rows.value = results.flatMap((item) => (item.status === 'fulfilled' ? item.value : []));
-    schedulePolling();
+    await refreshRows();
+    // 有在途任务保持 5s 静默轮询，空闲降到 30s（start 已运行时为 no-op）。
+    if (hasActiveTasks()) tasksPoller.start();
+    else tasksPoller.stop();
   } catch (error: any) {
     notifyError(error, '加载任务失败');
   } finally {
@@ -411,12 +410,14 @@ async function reload() {
   }
 }
 
-onBeforeUnmount(() => {
-  if (pollTimer) clearInterval(pollTimer);
+onMounted(async () => {
+  await bindScope();
+  reload();
+  tasksPoller.start();
 });
 
 const drawerVisible = ref(false);
-const current = ref<TaskRow | null>(null);
+const current = ref<RepositoryTaskRow | null>(null);
 usePublishSelection(() => {
   const t = current.value;
   if (t) {
@@ -433,14 +434,14 @@ usePublishSelection(() => {
   const filter: Record<string, unknown> = { kind: '任务列表' };
   const st = statusFilter.value || statusSelect.value;
   if (st) filter.status = st;
-  if (repoFilter.value) filter.repository_id = repoFilter.value;
   if (keyword.value) filter.keyword = keyword.value;
   return filter;
 });
 const detailLoading = ref(false);
 const detailLogs = ref('');
 
-async function loadDetailLogs(row: TaskRow) {
+async function loadDetailLogs(row: RepositoryTaskRow) {
+  if (!row.repository_id) return;
   detailLoading.value = true;
   try {
     const data = await repositoryContentApi.taskLogs(row.repository_id, row.id);
@@ -454,14 +455,15 @@ async function loadDetailLogs(row: TaskRow) {
   }
 }
 
-function openDetail(row: TaskRow) {
+function openDetail(row: RepositoryTaskRow) {
   current.value = row;
   detailLogs.value = '';
   drawerVisible.value = true;
   loadDetailLogs(row);
 }
 
-async function onDownloadLogs(row: TaskRow) {
+async function onDownloadLogs(row: RepositoryTaskRow) {
+  if (!row.repository_id) return;
   try {
     await downloadFile(repositoryContentApi.taskLogsUrl(row.repository_id, row.id), `repository-task-${row.id}-logs.tar.gz`);
   } catch (error: any) {
@@ -469,7 +471,8 @@ async function onDownloadLogs(row: TaskRow) {
   }
 }
 
-async function onCancel(row: TaskRow) {
+async function onCancel(row: RepositoryTaskRow) {
+  if (!row.repository_id) return;
   try {
     await repositoryExtraApi.cancelTask(row.repository_id, row.id);
     MessagePlugin.success('取消请求已提交，等待安全停止');
@@ -479,7 +482,8 @@ async function onCancel(row: TaskRow) {
   }
 }
 
-async function onRetry(row: TaskRow) {
+async function onRetry(row: RepositoryTaskRow) {
+  if (!row.repository_id) return;
   try {
     const data = await repositoryExtraApi.retryTask(row.repository_id, row.id);
     MessagePlugin.success(`重试任务已创建：${data.task?.id ?? row.id}`);
@@ -489,7 +493,8 @@ async function onRetry(row: TaskRow) {
   }
 }
 
-function goDetail(row: TaskRow) {
+function goDetail(row: RepositoryTaskRow) {
+  if (!row.repository_id) return;
   router.push({ path: `/manage/repositories/${row.repository_id}`, query: { project_id: String(projectId.value) } });
 }
 

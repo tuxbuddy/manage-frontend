@@ -183,7 +183,7 @@
       style="margin-top: 12px; justify-content: flex-end"
     />
     <p class="manage-tip workbench-load-tip">
-      统一任务表聚合当前部门的运维任务（最近 50 条）、仓库任务（每仓库最近 20 条）与命令执行记录（最近 50 条），
+      统一任务表聚合当前部门的运维任务（最近 50 条）、仓库任务（统一任务接口，最近 200 条）与命令执行记录（最近 50 条），
       按「待处理 → 正在执行 → 已完成」组织；完整列表仍在各域页面。
       失败 / 超时的历史记录可在本页多选后批量重试、忽略，或用「清理历史」按域归档（命令页 → 清理历史同款能力）。
     </p>
@@ -288,7 +288,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -299,8 +299,8 @@ import {
   commandApi,
   manageApi,
   opsApi,
-  repositoryApi,
   repositoryExtraApi,
+  taskApi,
   type Agent,
   type AuditLog,
   type BPFKernelEvent,
@@ -308,6 +308,7 @@ import {
 import { formatDuration, formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';
 import { usePublishSelection } from '@/manage/pageContext';
+import { usePolling } from '@/manage/usePolling';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import StatCard from '@/manage/components/StatCard.vue';
@@ -316,14 +317,13 @@ import {
   filterWorkbenchTasks,
   fromCommandAction,
   fromOpsTask,
-  fromRepositoryTask,
   sourceLabel,
   summarizeWorkbenchTasks,
   WORKBENCH_STATUS_OPTIONS as STATUS_OPTIONS,
-  type RepositoryTaskLike,
   type WorkbenchStatusFilter,
   type WorkbenchTaskRow,
 } from '@/pages/manage/utils/workbench-tasks';
+import { fromUnifiedRepositoryTask } from '@/pages/manage/utils/unified-task-rows';
 import {
   KERNEL_KIND_CATALOG,
   KERNEL_QUALITY_HINT,
@@ -591,20 +591,12 @@ async function loadAgentDrift(force = false) {
 
 // ==================== 数据加载（轮询复用同一入口） ====================
 
-// 仓库任务没有全局列表接口，按仓库聚合（同任务总览页口径，规模收紧到 100 仓库 × 20 条）。
+// 仓库任务走统一任务接口（issue #21）：GET /api/v1/tasks?project_id=&domain=repository
+// 一次请求覆盖全部仓库，替换旧的「列仓库 + 逐仓库 listTasks」N+1（5+R 个请求）。
 async function loadRepositoryTasks(): Promise<WorkbenchTaskRow[]> {
   if (!projectId.value) return [];
-  const data = await repositoryApi.list(projectId.value, { page: 1, page_size: 100 });
-  const repos = data.list || [];
-  const results = await Promise.allSettled(
-    repos.map(async (repo) => {
-      const tasks = await repositoryApi.listTasks(repo.id, { page: 1, page_size: 20 });
-      return (tasks.list || []).map((task) =>
-        fromRepositoryTask({ ...task, repository_name: repo.name } as RepositoryTaskLike),
-      );
-    }),
-  );
-  return results.flatMap((item) => (item.status === 'fulfilled' ? item.value : []));
+  const data = await taskApi.list({ project_id: projectId.value, domain: 'repository', limit: 200 });
+  return (data.list || []).map(fromUnifiedRepositoryTask);
 }
 
 async function load(silent = false) {
@@ -621,6 +613,7 @@ async function load(silent = false) {
     if (opsResult.status === 'fulfilled') (opsResult.value.list || []).forEach((task) => merged.push(fromOpsTask(task)));
     else if (!silent) notifyError(opsResult.reason, '加载运维任务失败');
     if (repoResult.status === 'fulfilled') merged.push(...repoResult.value);
+    else if (!silent) notifyError(repoResult.reason, '加载仓库任务失败');
     if (commandResult.status === 'fulfilled')
       (commandResult.value.list || []).forEach((action) => merged.push(fromCommandAction(action)));
     rows.value = merged;
@@ -878,8 +871,9 @@ function goPage(path: string) {
 function goSource(row: WorkbenchTaskRow) {
   const pid = projectId.value;
   const query: Record<string, string> = pid ? { project_id: String(pid) } : {};
-  if (row.source === 'repository' && row.repositoryId) {
-    query.repository_id = String(row.repositoryId);
+  if (row.source === 'repository') {
+    // 统一投影暂缺 repository_id（issue #21）：先送任务总览，不带仓库定位。
+    if (row.repositoryId) query.repository_id = String(row.repositoryId);
     router.push({ path: '/manage/repository-tasks', query });
     return;
   }
@@ -947,28 +941,27 @@ async function loadAudit() {
 
 // ==================== 生命周期 ====================
 
-let refreshTimer: ReturnType<typeof setInterval> | null = null;
+// 15s 静默刷新统一走 usePolling（issue #21）：in-flight 守卫防请求重叠、
+// document.hidden 暂停（隐藏标签页零请求）、恢复可见立即补拉。
+const workbenchPoller = usePolling(
+  async () => {
+    await load(true);
+    loadAudit();
+    // 内核事件与页面同一节奏静默轮询，不打断筛选与抽屉。
+    loadKernelEvents(true);
+  },
+  { interval: 15000, immediate: false },
+);
 
 onMounted(async () => {
   try {
     await bindScope();
     await Promise.all([load(false), loadAudit(), loadKernelEvents()]);
     // 任务领取/执行由 agent 异步完成，与运维任务页一致的 15s 静默刷新。
-    refreshTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        load(true);
-        loadAudit();
-        // 内核事件与页面同一节奏静默轮询，不打断筛选与抽屉。
-        loadKernelEvents(true);
-      }
-    }, 15000);
+    workbenchPoller.start();
   } catch (error: any) {
     notifyError(error, '初始化失败');
   }
-});
-
-onBeforeUnmount(() => {
-  if (refreshTimer) clearInterval(refreshTimer);
 });
 </script>
 
