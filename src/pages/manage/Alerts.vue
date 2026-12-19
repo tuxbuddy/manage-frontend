@@ -295,7 +295,14 @@
               <t-input v-model="channelForm.smtp_host" placeholder="smtp.example.com" />
             </t-form-item>
             <t-form-item label="端口">
-              <t-input-number v-model="channelForm.smtp_port" :min="1" :max="65535" theme="column" style="width: 130px" />
+              <t-input-number
+                v-model="channelForm.smtp_port"
+                :min="1"
+                :max="65535"
+                theme="column"
+                style="width: 130px"
+                @change="smtpPortTouched = true"
+              />
             </t-form-item>
           </div>
           <div class="form-grid">
@@ -312,8 +319,14 @@
           <t-form-item label="收件人（逗号分隔）" required-mark>
             <t-input v-model="channelForm.toText" placeholder="ops@example.com, dev@example.com" />
           </t-form-item>
-          <t-form-item label="使用隐式 TLS（465）">
-            <t-switch v-model="channelForm.use_tls" />
+          <!-- 安全模式三态（manage-service#97）：明文 / STARTTLS（缺省）/ 隐式 TLS；
+               SMTP 端口缺省值随模式联动（587/465），用户手改过则不覆盖。 -->
+          <t-form-item label="安全模式">
+            <t-select v-model="channelForm.security_mode" @change="onSecurityModeChange">
+              <t-option value="none" label="none（明文，不加密）" />
+              <t-option value="starttls" label="STARTTLS（通常 587）" />
+              <t-option value="tls" label="隐式 TLS（465）" />
+            </t-select>
           </t-form-item>
         </template>
 
@@ -777,8 +790,17 @@ const channelForm = reactive({
   password: '',
   from: '',
   toText: '',
-  use_tls: true,
+  // email 安全模式三态（manage-service#97）：none / starttls / tls。
+  security_mode: 'starttls',
 });
+// 用户是否手动改过 SMTP 端口：未改过时随安全模式联动缺省值（587/465）。
+let smtpPortTouched = false;
+
+/** 安全模式切换 → 端口缺省值联动（none/starttls→587，tls→465；手改过不覆盖）。 */
+function onSecurityModeChange() {
+  if (smtpPortTouched) return;
+  channelForm.smtp_port = channelForm.security_mode === 'tls' ? 465 : 587;
+}
 
 function resetChannelForm() {
   channelForm.id = 0;
@@ -794,7 +816,8 @@ function resetChannelForm() {
   channelForm.password = '';
   channelForm.from = '';
   channelForm.toText = '';
-  channelForm.use_tls = true;
+  channelForm.security_mode = 'starttls';
+  smtpPortTouched = false;
 }
 
 function openCreateChannel() {
@@ -818,7 +841,9 @@ function openEditChannel(row: AlertChannel) {
   channelForm.password = cfg.password || '';
   channelForm.from = cfg.from || '';
   channelForm.toText = (cfg.to || []).join(', ');
-  channelForm.use_tls = cfg.use_tls !== false;
+  // 存量渠道没有 security_mode：按 use_tls 派生展示（与服务端 normalizeChannelConfig 同口径）。
+  channelForm.security_mode = cfg.security_mode || (cfg.use_tls ? 'tls' : 'starttls');
+  smtpPortTouched = false;
 }
 
 function buildChannelConfig(): Record<string, unknown> {
@@ -831,7 +856,9 @@ function buildChannelConfig(): Record<string, unknown> {
       password: channelForm.password,
       from: channelForm.from.trim(),
       to: channelForm.toText.split(',').map((item) => item.trim()).filter((item) => item),
-      use_tls: channelForm.use_tls,
+      // security_mode 显式下发（#97）；use_tls 保留给旧版服务端兜底（tls ⇔ true）。
+      security_mode: channelForm.security_mode,
+      use_tls: channelForm.security_mode === 'tls',
     };
   }
   if (channelForm.type === 'dingtalk') {

@@ -105,6 +105,12 @@ export interface AlertChannelConfig {
   from?: string;
   to?: string[];
   use_tls?: boolean;
+  /**
+   * email 安全模式三态（manage-service#97）：none（明文）/ starttls（明文
+   * 连接后按服务器广告升级，通常 587）/ tls（隐式 TLS，465）。
+   * 空 = 服务端按 use_tls 派生（存量渠道行为不变）。
+   */
+  security_mode?: string;
 }
 
 export interface AlertChannel {
