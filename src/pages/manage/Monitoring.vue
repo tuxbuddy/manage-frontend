@@ -1115,7 +1115,7 @@ async function loadMetrics() {
     metricsInFlight = false;
     if (metricsReloadQueued) {
       metricsReloadQueued = false;
-      void loadMetrics();
+      loadMetrics();
     }
   }
 }
@@ -1327,7 +1327,7 @@ async function loadHotHosts(to: number, force = false): Promise<void> {
     hotHostsInFlight = false;
     if (hotHostsReloadQueued) {
       hotHostsReloadQueued = false;
-      void loadHotHosts(Math.floor(Date.now() / 1000), force);
+      loadHotHosts(Math.floor(Date.now() / 1000), force);
     }
   }
 }

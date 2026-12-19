@@ -102,25 +102,6 @@ const currentAgentLabel = computed(() => {
   const hit = agents.value.find((item) => item.id === session.value?.agent_id);
   return hit ? `${hit.hostname || hit.ip}（${hit.ip}）` : String(session.value?.agent_id || '');
 });
-const connectionNotice = computed(() => {
-  if (outputPoller.exhausted.value) return '连接中断：多次重试失败，已停止自动刷新，请检查网络后重新连接';
-  if (outputPoller.retrying.value) return `连接中断，正在重试（第 ${outputPoller.failures.value} 次）…`;
-  return '';
-});
-
-async function loadAgents() {
-  try {
-    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
-    const result = await fetchAllPages<Agent>((page, pageSize) =>
-      manageApi.listAgents({ page, page_size: pageSize }),
-    );
-    agents.value = result.items.filter((item) => item.project_id === projectId.value);
-    if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
-  } catch (error: unknown) {
-    notifyError(error, '加载节点失败');
-  }
-}
-
 function scheduleScreenScroll() {
   // rAF 合并同一帧内的多次滚动，避免逐片段同步布局
   if (scrollRafId !== undefined) return;
@@ -166,10 +147,10 @@ async function pollSession() {
     TERMINAL_WAIT_MS > 0 ? TERMINAL_WAIT_MS : undefined,
   );
   const chunks = data.list || [];
-  for (const chunk of chunks) {
+  chunks.forEach((chunk) => {
     appendOutput(chunk.data);
     lastOutputId = Math.max(lastOutputId, chunk.id);
-  }
+  });
   if (data.state) state.value = data.state;
   if (data.state === 'closed') {
     appendOutput('\n[会话已结束]\n');
@@ -177,7 +158,6 @@ async function pollSession() {
   }
   // 自适应间隔：有输出保持 500ms；连续空轮询降到 2s（隐藏标签页由 usePolling 暂停）
   idleRounds = chunks.length ? 0 : idleRounds + 1;
-  return true;
 }
 
 const outputPoller = usePolling(pollSession, {
@@ -190,6 +170,25 @@ const outputPoller = usePolling(pollSession, {
 watch(outputPoller.exhausted, (exhausted) => {
   if (exhausted) MessagePlugin.error('终端输出连续拉取失败，已停止自动刷新');
 });
+
+const connectionNotice = computed(() => {
+  if (outputPoller.exhausted.value) return '连接中断：多次重试失败，已停止自动刷新，请检查网络后重新连接';
+  if (outputPoller.retrying.value) return `连接中断，正在重试（第 ${outputPoller.failures.value} 次）…`;
+  return '';
+});
+
+async function loadAgents() {
+  try {
+    // 服务端分页上限 100（issue #24）：按 100/页循环取全量，不再 page_size:200 静默截断。
+    const result = await fetchAllPages<Agent>((page, pageSize) =>
+      manageApi.listAgents({ page, page_size: pageSize }),
+    );
+    agents.value = result.items.filter((item) => item.project_id === projectId.value);
+    if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
+  } catch (error: unknown) {
+    notifyError(error, '加载节点失败');
+  }
+}
 
 async function connect() {
   if (!agentId.value) return;

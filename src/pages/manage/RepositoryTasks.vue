@@ -157,7 +157,6 @@ import {
   repositoryContentApi,
   repositoryExtraApi,
   taskApi,
-  type UnifiedTaskItem,
 } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { usePolling } from '@/manage/usePolling';
@@ -298,6 +297,16 @@ function hasActiveTasks(): boolean {
   return rows.value.some((row) => row.status === 'pending' || row.status === 'running');
 }
 
+async function refreshRows() {
+  // 统一任务接口一轮一个请求（issue #21），替换旧的「列仓库 + 逐仓库 listTasks」N+1。
+  const data = await taskApi.list({
+    project_id: projectId.value as number,
+    domain: 'repository',
+    limit: 200,
+  });
+  rows.value = (data.list || []).map(toRepositoryTaskRow);
+}
+
 // 轮询改统一入口（issue #21）：有在途任务 5s、空闲降到 30s；in-flight 守卫、
 // 静默刷新（不闪 loading）、document.hidden 暂停与恢复可见立即补拉由 usePolling 负责。
 const tasksPoller = usePolling(
@@ -384,16 +393,6 @@ const pagedRows = computed(() => {
     trigger_display: TRIGGER_LABEL[row.trigger || ''] || '-',
   }));
 });
-
-async function refreshRows() {
-  // 统一任务接口一轮一个请求（issue #21），替换旧的「列仓库 + 逐仓库 listTasks」N+1。
-  const data = await taskApi.list({
-    project_id: projectId.value as number,
-    domain: 'repository',
-    limit: 200,
-  });
-  rows.value = (data.list || []).map(toRepositoryTaskRow);
-}
 
 async function reload() {
   if (!projectId.value) return;

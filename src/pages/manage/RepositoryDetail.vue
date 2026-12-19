@@ -722,6 +722,12 @@ function hasActiveRepoTasks(): boolean {
   return tasks.value.some((row) => row.status === 'running' || row.status === 'pending');
 }
 
+async function refreshTasks() {
+  const data = await repositoryApi.listTasks(repositoryId.value, { page: taskPage.value, page_size: taskPageSize.value });
+  tasks.value = data.list || [];
+  taskTotal.value = data.total || 0;
+}
+
 // 5s 静默轮询（issue #25）改 usePolling：不再每轮置 loading 闪表格，
 // in-flight 守卫 / document.hidden 暂停 / 恢复可见补拉 / 卸载清理由 usePolling 统一负责。
 const taskPoller = usePolling(
@@ -731,12 +737,6 @@ const taskPoller = usePolling(
   },
   { interval: 5000, backoffBase: 5000, immediate: false },
 );
-
-async function refreshTasks() {
-  const data = await repositoryApi.listTasks(repositoryId.value, { page: taskPage.value, page_size: taskPageSize.value });
-  tasks.value = data.list || [];
-  taskTotal.value = data.total || 0;
-}
 
 async function openTaskDetail(row: RepositoryTask) {
   currentTask.value = row;

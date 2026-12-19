@@ -353,7 +353,7 @@ async function load(options: { silent?: boolean; withRelease?: boolean } = {}) {
     if (!silent) loading.value = false;
     if (loadQueued) {
       loadQueued = false;
-      void load({ silent: true });
+      load({ silent: true });
     }
   }
 }

@@ -71,7 +71,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
     clearTimer();
     timer = window.setTimeout(() => {
       timer = undefined;
-      void tick();
+      tick();
     }, delay);
   }
 
@@ -135,7 +135,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
       schedule(normalDelay());
     } else {
       // 立即执行首轮（隐藏时会转入暂停态，恢复可见后补拉）
-      void tick();
+      tick();
     }
   }
 
@@ -153,7 +153,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
       return;
     }
     clearTimer();
-    void tick();
+    tick();
   }
 
   function handleVisibility() {
@@ -166,7 +166,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
     if (!pausedByHidden) return;
     pausedByHidden = false;
     clearTimer();
-    void tick();
+    tick();
   }
 
   function dispose() {
