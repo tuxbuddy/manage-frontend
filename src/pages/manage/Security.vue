@@ -216,7 +216,8 @@ async function loadSummary() {
 
 async function loadAgents() {
   try {
-    const data = await instanceApi.listInstances(projectId.value, { page: 1, page_size: 200 });
+    // 节点下拉用；page_size 守卫（issue #24）上限 100，超出走 fetchAllPages。
+    const data = await instanceApi.listInstances(projectId.value, { page: 1, page_size: 100 });
     agents.value = (data.list || []).map((item: any) => ({
       id: Number(item.id), hostname: item.hostname || `#${item.id}`, ip: item.ip || '-',
     }));
