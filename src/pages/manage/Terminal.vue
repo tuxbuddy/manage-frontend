@@ -70,7 +70,9 @@ const TERMINAL_POLL_ACTIVE_MS = 500; // 有新输出时的轮询间隔
 const TERMINAL_POLL_IDLE_MS = 2000; // 连续空轮询后的间隔（空闲降频）
 const TERMINAL_POLL_IDLE_ROUNDS = 8; // 连续 8 轮（约 4s）无输出后降频
 // 服务端 wait_ms 长轮询尚未上线；就绪后把该常量改为 >0 即启用（terminalApi.output 自动带参）。
-const TERMINAL_WAIT_MS = 0;
+// 输出长轮询（manage-service#95 子项 6：服务端 output 已支持 wait_ms，
+// 终端长轮询开关 TERMINAL_LONG_POLL_ENABLED 打开时挂起等待新输出/关闭）。
+const TERMINAL_WAIT_MS = 20000;
 // 连续失败上限：超过后停止自动重试，提示用户检查网络（1s 起步指数退避至 30s）。
 const TERMINAL_MAX_FAILURES = 12;
 
