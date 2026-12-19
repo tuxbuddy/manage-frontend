@@ -3,7 +3,7 @@
        不支持 vim/top 等全屏交互程序；批量脚本执行请使用「命令助手」。 -->
   <div class="page-container term-page">
     <h3 class="term-intro">
-      远程终端在目标主机上维护一个持久 shell 会话：输入一行命令回车执行，输出实时回显（轮询间隔约 0.5 秒）。
+      远程终端在目标主机上维护一个持久 shell 会话：输入一行命令回车执行，输出实时回显（空闲时约 2 秒刷新一次）。
       会话式终端不支持 vim/top 等全屏交互程序；批量脚本请使用「命令助手」。
     </h3>
 
@@ -34,7 +34,9 @@
 
     <div class="term-screen">
       <t-loading :loading="connecting">
-        <pre ref="screenRef" class="term-output">{{ outputText || placeholderText }}</pre>
+        <pre ref="screenRef" class="term-output"></pre>
+        <div v-if="!hasOutput" class="term-placeholder">{{ placeholderText }}</div>
+        <div v-if="connectionNotice" class="term-reconnect">{{ connectionNotice }}</div>
       </t-loading>
     </div>
 
@@ -52,14 +54,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { notifyError } from '@/manage/notify';
 import { useProjectScope } from '@/manage/projectScope';
+import { usePolling } from '@/manage/usePolling';
 import { manageApi, terminalApi, type Agent, type TerminalSession } from '@/manage/api';
 
-const MAX_SCREEN_CHARS = 200000;
+// 可见缓冲上限（字符）：输出按片段拆成独立文本节点，只保留最近片段，
+// 避免单节点 20 万字符的整块重建（issue #23）。
+const MAX_SCREEN_CHARS = 24000;
+const TERMINAL_POLL_ACTIVE_MS = 500; // 有新输出时的轮询间隔
+const TERMINAL_POLL_IDLE_MS = 2000; // 连续空轮询后的间隔（空闲降频）
+const TERMINAL_POLL_IDLE_ROUNDS = 8; // 连续 8 轮（约 4s）无输出后降频
+// 服务端 wait_ms 长轮询尚未上线；就绪后把该常量改为 >0 即启用（terminalApi.output 自动带参）。
+const TERMINAL_WAIT_MS = 0;
+// 连续失败上限：超过后停止自动重试，提示用户检查网络（1s 起步指数退避至 30s）。
+const TERMINAL_MAX_FAILURES = 12;
 
 const route = useRoute();
 const { projectId, bindScope } = useProjectScope();
@@ -68,15 +80,18 @@ const agentId = ref<number | undefined>(undefined);
 const connecting = ref(false);
 const session = ref<TerminalSession | null>(null);
 const state = ref('');
-const outputText = ref('');
+const hasOutput = ref(false);
 const commandInput = ref('');
 const screenRef = ref<HTMLElement | null>(null);
 const history = ref<string[]>([]);
 const historyIndex = ref(-1);
 
 let lastOutputId = 0;
-let pollTimer: number | undefined;
-let polling = false;
+// 与 pre 内文本节点一一对应的片段列表，用于按片段裁剪可见缓冲
+const outputChunks: string[] = [];
+let totalChars = 0;
+let scrollRafId: number | undefined;
+let idleRounds = 0;
 
 const connected = computed(() => !!session.value);
 const placeholderText = computed(() =>
@@ -85,6 +100,11 @@ const placeholderText = computed(() =>
 const currentAgentLabel = computed(() => {
   const hit = agents.value.find((item) => item.id === session.value?.agent_id);
   return hit ? `${hit.hostname || hit.ip}（${hit.ip}）` : String(session.value?.agent_id || '');
+});
+const connectionNotice = computed(() => {
+  if (outputPoller.exhausted.value) return '连接中断：多次重试失败，已停止自动刷新，请检查网络后重新连接';
+  if (outputPoller.retrying.value) return `连接中断，正在重试（第 ${outputPoller.failures.value} 次）…`;
+  return '';
 });
 
 async function loadAgents() {
@@ -96,51 +116,75 @@ async function loadAgents() {
   }
 }
 
-function appendOutput(text: string) {
-  if (!text) return;
-  let next = outputText.value + text;
-  if (next.length > MAX_SCREEN_CHARS) next = next.slice(next.length - MAX_SCREEN_CHARS);
-  outputText.value = next;
-  nextTick(() => {
+function scheduleScreenScroll() {
+  // rAF 合并同一帧内的多次滚动，避免逐片段同步布局
+  if (scrollRafId !== undefined) return;
+  scrollRafId = window.requestAnimationFrame(() => {
+    scrollRafId = undefined;
     const el = screenRef.value;
     if (el) el.scrollTop = el.scrollHeight;
   });
 }
 
-function stopPolling() {
-  if (pollTimer !== undefined) {
-    window.clearInterval(pollTimer);
-    pollTimer = undefined;
+function appendOutput(text: string) {
+  if (!text) return;
+  const el = screenRef.value;
+  outputChunks.push(text);
+  totalChars += text.length;
+  if (el) {
+    el.appendChild(document.createTextNode(text));
+    // 超出可见上限时从头丢弃片段，节点与 outputChunks 保持一一对应
+    while (totalChars > MAX_SCREEN_CHARS && outputChunks.length > 1 && el.firstChild) {
+      totalChars -= outputChunks.shift()!.length;
+      el.removeChild(el.firstChild);
+    }
+    scheduleScreenScroll();
   }
+  hasOutput.value = true;
 }
 
-async function pollOnce() {
+function clearScreen() {
+  outputChunks.length = 0;
+  totalChars = 0;
+  hasOutput.value = false;
+  if (screenRef.value) screenRef.value.textContent = '';
+}
+
+// 输出轮询体：返回 false 让 usePolling 停止（会话关闭 / 已断开）。
+// 失败时直接抛给 usePolling：指数退避重试并显示重连提示，而不是像旧版一样一次失败永久停轮询。
+async function pollSession() {
   const current = session.value;
-  if (!current || polling) return;
-  polling = true;
-  try {
-    const data = await terminalApi.output(current.id, lastOutputId);
-    for (const chunk of data.list || []) {
-      appendOutput(chunk.data);
-      lastOutputId = Math.max(lastOutputId, chunk.id);
-    }
-    if (data.state) state.value = data.state;
-    if (data.state === 'closed') {
-      stopPolling();
-      appendOutput('\n[会话已结束]\n');
-    }
-  } catch (error: unknown) {
-    stopPolling();
-    notifyError(error, '拉取终端输出失败');
-  } finally {
-    polling = false;
+  if (!current) return false;
+  const data = await terminalApi.output(
+    current.id,
+    lastOutputId,
+    TERMINAL_WAIT_MS > 0 ? TERMINAL_WAIT_MS : undefined,
+  );
+  const chunks = data.list || [];
+  for (const chunk of chunks) {
+    appendOutput(chunk.data);
+    lastOutputId = Math.max(lastOutputId, chunk.id);
   }
+  if (data.state) state.value = data.state;
+  if (data.state === 'closed') {
+    appendOutput('\n[会话已结束]\n');
+    return false;
+  }
+  // 自适应间隔：有输出保持 500ms；连续空轮询降到 2s（隐藏标签页由 usePolling 暂停）
+  idleRounds = chunks.length ? 0 : idleRounds + 1;
+  return true;
 }
 
-function startPolling() {
-  stopPolling();
-  pollTimer = window.setInterval(pollOnce, 500);
-}
+const outputPoller = usePolling(pollSession, {
+  interval: () => (idleRounds >= TERMINAL_POLL_IDLE_ROUNDS ? TERMINAL_POLL_IDLE_MS : TERMINAL_POLL_ACTIVE_MS),
+  backoffBase: 1000,
+  backoffMax: 30000,
+  maxFailures: TERMINAL_MAX_FAILURES,
+});
+
+watch(outputPoller.exhausted, (exhausted) => {
+  if (exhausted) MessagePlugin.error('终端输出连续拉取失败，已停止自动刷新');
+});
 
 async function connect() {
   if (!agentId.value) return;
@@ -150,12 +194,12 @@ async function connect() {
     session.value = data.session;
     state.value = data.session.state;
     lastOutputId = 0;
-    outputText.value = '';
+    idleRounds = 0;
+    clearScreen();
     history.value = [];
     historyIndex.value = -1;
     appendOutput(`[已连接 ${currentAgentLabel.value} · 会话 #${data.session.id}]\n`);
-    await pollOnce();
-    startPolling();
+    outputPoller.start();
   } catch (error: unknown) {
     notifyError(error, '创建终端会话失败');
   } finally {
@@ -165,7 +209,7 @@ async function connect() {
 
 async function disconnect(silent = false) {
   const current = session.value;
-  stopPolling();
+  outputPoller.stop();
   session.value = null;
   state.value = '';
   if (current) {
@@ -196,7 +240,7 @@ async function sendLine() {
   appendOutput(`$ ${line}\n`);
   try {
     await terminalApi.input(current.id, `${line}\n`);
-    pollOnce();
+    outputPoller.pollNow();
   } catch (error: unknown) {
     notifyError(error, '发送终端输入失败');
   }
@@ -275,6 +319,7 @@ onUnmounted(() => {
 }
 
 .term-screen {
+  position: relative;
   flex: 1;
   min-height: 240px;
   overflow: hidden;
@@ -296,6 +341,31 @@ onUnmounted(() => {
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+.term-placeholder {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 14px 16px;
+  color: #8b949e;
+  font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  pointer-events: none;
+}
+
+.term-reconnect {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  padding: 5px 16px;
+  color: #f0b72f;
+  font-size: 12px;
+  background: rgba(210, 153, 34, 18%);
 }
 
 .term-input-row {

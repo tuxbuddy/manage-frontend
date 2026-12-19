@@ -39,10 +39,13 @@ export const terminalApi = {
     get<{ session: TerminalSession }>(`/api/v1/terminal/sessions/${sessionId}`),
   input: (sessionId: number, data: string) =>
     post<{ ok: boolean }>(`/api/v1/terminal/sessions/${sessionId}/input`, { data }),
-  output: (sessionId: number, afterId = 0) =>
+  output: (sessionId: number, afterId = 0, waitMs?: number) =>
     get<TerminalOutputData>(`/api/v1/terminal/sessions/${sessionId}/output`, {
       after_id: afterId,
       limit: 200,
+      // 服务端 wait_ms 长轮询尚未上线（parity/terminal.go 只有 after_id/limit）；
+      // 支持后由调用方传 waitMs > 0 即自动带上，空轮询归零（issue #23）。
+      ...(waitMs && waitMs > 0 ? { wait_ms: waitMs } : {}),
     }),
   close: (sessionId: number) =>
     post<{ ok: boolean }>(`/api/v1/terminal/sessions/${sessionId}/close`),

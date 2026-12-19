@@ -298,8 +298,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
+import { usePolling } from '@/manage/usePolling';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
@@ -722,28 +723,40 @@ function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primar
   }
 }
 
-let actionPollTimer: number | undefined;
-
-function scheduleActionPoll() {
-  if (actionPollTimer) window.clearTimeout(actionPollTimer);
-  const active = actions.value.some((item) => item.status === 'pending' || item.status === 'running');
-  if (!active) return;
-  actionPollTimer = window.setTimeout(() => loadActions(false), 5000);
+async function fetchActions() {
+  if (!projectId.value) return;
+  const data = await commandApi.listActions(projectId.value, {
+    page: actionPage.value,
+    page_size: actionPageSize.value,
+    status: actionStatus.value || undefined,
+    keyword: [actionKeyword.value, actionIp.value, actionOperator.value].filter(Boolean).join(' ').trim() || undefined,
+  });
+  actions.value = data.list || [];
+  actionTotal.value = data.total;
 }
+
+function hasActiveActions(): boolean {
+  return actions.value.some((item) => item.status === 'pending' || item.status === 'running');
+}
+
+// 在途记录 5s 静默轮询：失败按指数退避重试，不再一次失败就永久停在「执行中」；
+// 隐藏标签页暂停、卸载清理由 usePolling 统一负责（issue #23）。
+const actionPoller = usePolling(
+  async () => {
+    await fetchActions();
+    if (!hasActiveActions()) return false;
+  },
+  { interval: 5000, backoffBase: 5000, immediate: false },
+);
 
 async function loadActions(showLoading = true) {
   if (!projectId.value) return;
   if (showLoading) actionLoading.value = true;
   try {
-    const data = await commandApi.listActions(projectId.value, {
-      page: actionPage.value,
-      page_size: actionPageSize.value,
-      status: actionStatus.value || undefined,
-      keyword: [actionKeyword.value, actionIp.value, actionOperator.value].filter(Boolean).join(' ').trim() || undefined,
-    });
-    actions.value = data.list || [];
-    actionTotal.value = data.total;
-    scheduleActionPoll();
+    await fetchActions();
+    // 手动刷新后按需启停轮询；start() 在已运行时为 no-op，不会打断现有节奏
+    if (hasActiveActions()) actionPoller.start();
+    else actionPoller.stop();
   } catch (error: any) {
     notifyError(error, '加载执行记录失败');
   } finally {
@@ -796,38 +809,35 @@ const detail = ref<CommandAction | null>(null);
 const detailNotice = computed(() =>
   detail.value ? actionNotice(detail.value.status, detail.value.error, detail.value.created_at) : null,
 );
-let detailPollTimer: number | undefined;
-
 function paramSummary(params: Record<string, string>): string {
   return Object.entries(params)
     .map(([key, value]) => `${key}=${value}`)
     .join('  ');
 }
 
-async function loadDetail(id: number) {
-  detailLoading.value = true;
-  try {
-    const data = await commandApi.getAction(id);
+// 详情 2.5s 静默轮询：仅进行中的记录继续；失败退避重试（issue #23）
+const detailPoller = usePolling(
+  async () => {
+    const current = detail.value;
+    if (!current || !detailVisible.value) return false;
+    const data = await commandApi.getAction(current.id);
     detail.value = data.action;
-    if (detail.value && (detail.value.status === 'pending' || detail.value.status === 'running')) {
-      detailPollTimer = window.setTimeout(() => loadDetail(id), 2500);
-    }
-  } catch (error: any) {
-    notifyError(error, '加载详情失败');
-  } finally {
     detailLoading.value = false;
-  }
-}
+    const status = detail.value?.status;
+    if (status !== 'pending' && status !== 'running') return false;
+  },
+  { interval: 2500, backoffBase: 2500 },
+);
 
 function openDetail(row: CommandAction) {
   detail.value = row;
   detailVisible.value = true;
-  loadDetail(row.id);
+  detailLoading.value = true;
+  detailPoller.start();
 }
 
 function onDetailClose() {
-  if (detailPollTimer) window.clearTimeout(detailPollTimer);
-  detailPollTimer = undefined;
+  detailPoller.stop();
 }
 
 onMounted(async () => {
@@ -841,11 +851,6 @@ onMounted(async () => {
   } catch (error: any) {
     notifyError(error, '初始化失败');
   }
-});
-
-onUnmounted(() => {
-  if (actionPollTimer) window.clearTimeout(actionPollTimer);
-  if (detailPollTimer) window.clearTimeout(detailPollTimer);
 });
 </script>
 

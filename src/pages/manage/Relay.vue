@@ -697,6 +697,7 @@ import {
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { notifyError } from '@/manage/notify';
+import { usePolling, type PollingController } from '@/manage/usePolling';
 import { useProjectScope } from '@/manage/projectScope';
 import {
   RELAY_OPEN_RESULTS,
@@ -871,7 +872,17 @@ interface TaskTrackState {
   updatedAt: number;
 }
 const taskStates = ref<Record<number, TaskTrackState>>({});
-const taskTimers = new Map<number, ReturnType<typeof setTimeout>>();
+// 任务状态轮询控制器（trackTask）：退出页 / 重新下发时统一停止（issue #23）
+const taskPollers = new Map<number, PollingController>();
+
+function stopTaskPoller(nodeId: number) {
+  const poller = taskPollers.get(nodeId);
+  if (poller) {
+    poller.stop();
+    poller.dispose();
+    taskPollers.delete(nodeId);
+  }
+}
 
 function emptyForm(): RelayForm {
   return {
@@ -1061,44 +1072,40 @@ function setTaskState(nodeId: number, state: TaskTrackState) {
   taskStates.value = { ...taskStates.value, [nodeId]: state };
 }
 
-function clearTaskTimer(nodeId: number) {
-  const timer = taskTimers.get(nodeId);
-  if (timer) {
-    clearTimeout(timer);
-    taskTimers.delete(nodeId);
-  }
-}
-
 function trackTask(nodeId: number, taskId: number) {
-  clearTaskTimer(nodeId);
-  const poll = async () => {
-    try {
+  stopTaskPoller(nodeId);
+  // 2s 轮询任务状态；失败退避重试而非一次失败就放弃跟踪（issue #23），
+  // 连续 5 次失败后停止并提示跳转运维任务详情。
+  const poller = usePolling(
+    async () => {
       const data = await opsApi.get(taskId);
       const task = data.task as OpsTask;
       const status = String(task.status || 'pending').toLowerCase();
       setTaskState(nodeId, { taskId, status, reason: taskFailureReason(task), updatedAt: Date.now() });
-      if (!isTerminalTaskStatus(status)) {
-        taskTimers.set(nodeId, setTimeout(poll, 2000));
-        return;
-      }
-      taskTimers.delete(nodeId);
+      if (!isTerminalTaskStatus(status)) return;
+      stopTaskPoller(nodeId);
       if (status === 'success') {
         MessagePlugin.success(`下发完成（任务 #${taskId}）`);
         await load();
       } else {
         MessagePlugin.warning(`下发任务 #${taskId} 未成功：${taskFailureReason(task) || status}`);
       }
-    } catch (error: any) {
-      setTaskState(nodeId, {
-        taskId,
-        status: 'unknown',
-        reason: '任务状态查询失败，请跳转运维任务详情查看',
-        updatedAt: Date.now(),
-      });
-      taskTimers.delete(nodeId);
-    }
-  };
-  poll();
+    },
+    {
+      interval: 2000,
+      backoffBase: 2000,
+      maxFailures: 5,
+      onExhausted: () =>
+        setTaskState(nodeId, {
+          taskId,
+          status: 'unknown',
+          reason: '任务状态连续查询失败，已停止跟踪，请跳转运维任务详情查看',
+          updatedAt: Date.now(),
+        }),
+    },
+  );
+  taskPollers.set(nodeId, poller);
+  poller.start();
 }
 
 function taskStatusLabel(status: string): string {
@@ -1730,8 +1737,11 @@ watch(projectId, (id) => {
 
 onBeforeUnmount(() => {
   stopRuntimePolling();
-  taskTimers.forEach((timer) => clearTimeout(timer));
-  taskTimers.clear();
+  taskPollers.forEach((poller) => {
+    poller.stop();
+    poller.dispose();
+  });
+  taskPollers.clear();
 });
 
 onMounted(async () => {
