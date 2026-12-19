@@ -271,7 +271,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
@@ -761,10 +761,19 @@ async function saveAsset() {
     saving.value = false;
   }
 }
+// 卸载取消（issue #25）：离开页面后等待循环最多再跑 40s 并触发一次全量刷新，
+// 置位后 wait/收尾立即放弃。
+let pluginWaitAborted = false;
+onBeforeUnmount(() => {
+  pluginWaitAborted = true;
+});
+
 async function waitPluginTask(task?: OpsTask): Promise<OpsTask | null> {
   if (!task?.id) return null;
   for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (pluginWaitAborted) return null;
     await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (pluginWaitAborted) return null;
     try {
       const data = await opsApi.get(task.id);
       if (['success', 'failed', 'partial_success', 'canceled'].includes(data.task.status)) {
@@ -782,6 +791,8 @@ async function pluginAct(row: InventoryPlugin, action: string) {
     const data = await instanceApi.pluginAction(agentId, row.name, action);
     MessagePlugin.info(`已下发运维任务 #${data.task?.id || ''}`);
     const done = await waitPluginTask(data.task);
+    // 离开页面后不再触发全量刷新
+    if (pluginWaitAborted) return;
     if (done?.status === 'failed') {
       MessagePlugin.warning(`任务 #${done.id} 执行失败，请查看运维任务详情`);
     } else if (done) {

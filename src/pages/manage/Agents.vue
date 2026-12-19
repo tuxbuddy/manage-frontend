@@ -7,7 +7,7 @@
   <div class="page-container">
     <ToolBox tips="封禁后节点心跳与任务下发都会被拒绝；踢下线仅断开旧 TCP 连接，节点会自动重连。">
       <template #left>
-        <t-button variant="outline" @click="load(true)">
+        <t-button variant="outline" @click="load({ withRelease: true })">
           <template #icon><t-icon name="refresh" /></template>
           刷新
         </t-button>
@@ -166,9 +166,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
+import { usePolling } from '@/manage/usePolling';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, type Agent } from '@/manage/api';
 import { formatTime } from '@/manage/format';
@@ -311,15 +312,32 @@ function filterLagging() {
   page.value = 1;
 }
 
-async function load(fetchRelease = false) {
-  loading.value = true;
+// 推荐版本 60s 节流（issue #25，与 Workbench 的版本漂移提示同节奏）：
+// 15s 静默轮询只在节流窗口外重拉升级清单，不让清单接口给轮询加压。
+const RELEASE_REFRESH_INTERVAL_MS = 60000;
+let lastReleaseLoad = 0;
+
+let loadInFlight = false;
+let loadQueued = false;
+async function load(options: { silent?: boolean; withRelease?: boolean } = {}) {
+  const { silent = false, withRelease = false } = options;
+  // in-flight 守卫（issue #25）：上一轮未完成时不重叠拉全量（10 段串行链），
+  // 结束后补跑一轮保证最新数据不丢。
+  if (loadInFlight) {
+    loadQueued = true;
+    return;
+  }
+  loadInFlight = true;
+  if (!silent) loading.value = true;
   try {
     const { agents, capped } = await fetchAllAgents<Agent>((pageNo, pageSizeNo) =>
       manageApi.listAgents({ page: pageNo, page_size: pageSizeNo }),
     );
     fleetAgents.value = agents;
     fleetCapped.value = capped;
-    if (fetchRelease || !releaseLatest.value) {
+    const now = Date.now();
+    if (withRelease || !releaseLatest.value || now - lastReleaseLoad >= RELEASE_REFRESH_INTERVAL_MS) {
+      lastReleaseLoad = now;
       try {
         const statusData = await manageApi.releaseStatus();
         releaseLatest.value = manifestLatestVersion(statusData.manifest);
@@ -331,19 +349,24 @@ async function load(fetchRelease = false) {
   } catch (error: any) {
     notifyError(error, '加载节点失败');
   } finally {
-    loading.value = false;
+    loadInFlight = false;
+    if (!silent) loading.value = false;
+    if (loadQueued) {
+      loadQueued = false;
+      void load({ silent: true });
+    }
   }
 }
 function reload() {
   page.value = 1;
-  load(false);
+  load();
 }
 
 async function changeStatus(row: Agent, next: 'allowed' | 'blocked') {
   try {
     await manageApi.updateAgentStatus(row.id, next);
     MessagePlugin.success(next === 'blocked' ? '节点已封禁' : '节点已解禁');
-    await load(false);
+    await load({ silent: true });
   } catch (error: any) {
     notifyError(error, '操作失败');
   }
@@ -353,7 +376,7 @@ async function kick(row: Agent) {
   try {
     await manageApi.kickAgent(row.id);
     MessagePlugin.success('已断开旧 TCP 连接');
-    await load(false);
+    await load({ silent: true });
   } catch (error: any) {
     notifyError(error, '踢下线失败（仅超管可用）');
   }
@@ -384,16 +407,13 @@ async function copyUpgradeCommand() {
   }
 }
 
-let timer: ReturnType<typeof setInterval> | null = null;
+// 15s 静默轮询（issue #25）改 usePolling：in-flight 守卫、document.hidden
+// 暂停（隐藏标签页零请求）、恢复可见立即补拉、卸载清理；不再整表闪 loading。
+const agentsPoller = usePolling(() => load({ silent: true }), { interval: 15000, immediate: false });
+
 onMounted(() => {
-  load(true);
-  timer = setInterval(() => load(false), 15000);
-});
-onUnmounted(() => {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  load({ withRelease: true });
+  agentsPoller.start();
 });
 </script>
 

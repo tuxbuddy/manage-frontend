@@ -130,7 +130,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -274,11 +274,20 @@ async function load() {
 
 const terminalStatuses = ['success', 'failed', 'partial_success', 'canceled'];
 
+// 卸载取消（issue #25）：离开页面后等待循环最多再跑 40s 并触发一次全量刷新，
+// 置位后 wait/收尾立即放弃。
+let taskWaitAborted = false;
+onBeforeUnmount(() => {
+  taskWaitAborted = true;
+});
+
 async function waitForTask(task?: OpsTask): Promise<OpsTask | null> {
   if (!task?.id) return null;
   // agent 默认 10s 轮询一次运维任务；最多等 40s。
   for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (taskWaitAborted) return null;
     await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (taskWaitAborted) return null;
     try {
       const data = await opsApi.get(task.id);
       if (terminalStatuses.includes(data.task.status)) return data.task;
@@ -291,6 +300,8 @@ async function waitForTask(task?: OpsTask): Promise<OpsTask | null> {
 
 async function finishAction(task?: OpsTask) {
   const done = await waitForTask(task);
+  // 离开页面后不再触发全量刷新
+  if (taskWaitAborted) return;
   if (done?.status === 'failed') {
     MessagePlugin.warning(`任务 #${done.id} 执行失败，请查看运维任务详情`);
   } else if (done) {

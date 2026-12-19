@@ -859,7 +859,6 @@ const runtimeByAgent = ref<Record<number, RelayRuntimeState>>({});
 const runtimeLoading = ref(false);
 const runtimeError = ref(false);
 const runtimeLastAt = ref('');
-let runtimeTimer: ReturnType<typeof setInterval> | null = null;
 let runtimeLoadingFlag = false;
 
 // 节点运行详情抽屉
@@ -1001,11 +1000,12 @@ function linkStateTheme(item: { telemetry?: { enabled?: boolean }; runtime?: Rel
   return Number(item.runtime.parentConnected || 0) === 1 ? 'success' : 'danger';
 }
 
-async function loadRelayRuntime() {
+async function loadRelayRuntime(manual = true) {
   if (!projectId.value || !anyTelemetryEnabled.value) return;
   if (runtimeLoadingFlag) return;
   runtimeLoadingFlag = true;
-  runtimeLoading.value = true;
+  // 静默轮询不置 loading（issue #25）：只有手动「刷新状态」/首次同步才闪。
+  if (manual) runtimeLoading.value = true;
   const to = Math.floor(Date.now() / 1000);
   const from = to - 300;
   try {
@@ -1038,30 +1038,25 @@ async function loadRelayRuntime() {
   }
 }
 
-function stopRuntimePolling() {
-  if (runtimeTimer) {
-    clearInterval(runtimeTimer);
-    runtimeTimer = null;
-  }
-}
+// 15s 运行态轮询（issue #25）改 usePolling：in-flight 守卫由 loadRelayRuntime
+// 的 runtimeLoadingFlag 兜底，document.hidden 暂停 / 恢复可见补拉 / 卸载清理
+// 由 usePolling 统一负责（此前每轮置 loading 闪「刷新状态」按钮）。
+const runtimePoller = usePolling(() => loadRelayRuntime(false), { interval: RUNTIME_POLL_MS, immediate: false });
 
 function syncRuntimePolling() {
   if (!projectId.value || !anyTelemetryEnabled.value) {
-    stopRuntimePolling();
+    runtimePoller.stop();
     runtimeByAgent.value = {};
     runtimeError.value = false;
     runtimeLastAt.value = '';
     return;
   }
-  if (runtimeTimer) return;
-  loadRelayRuntime();
-  runtimeTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') loadRelayRuntime();
-  }, RUNTIME_POLL_MS);
+  loadRelayRuntime(true);
+  runtimePoller.start();
 }
 
 function refreshRuntime() {
-  loadRelayRuntime();
+  loadRelayRuntime(true);
 }
 
 function openNodeDetail(item: TopologyItem) {
@@ -1741,7 +1736,7 @@ watch(projectId, (id) => {
 });
 
 onBeforeUnmount(() => {
-  stopRuntimePolling();
+  runtimePoller.stop();
   taskPollers.forEach((poller) => {
     poller.stop();
     poller.dispose();

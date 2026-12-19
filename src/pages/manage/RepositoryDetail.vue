@@ -341,7 +341,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
@@ -364,6 +364,7 @@ import {
 } from '@/manage/api';
 import { formatBytes, formatTime, shortDigest } from '@/manage/format';
 import { fetchAllPages } from '@/manage/fetchAll';
+import { usePolling } from '@/manage/usePolling';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import { publishPageSelection } from '@/manage/pageContext';
 import RepositoryAiAnalysisPanel from '@/pages/repository/components/RepositoryAIAnalysisPanel.vue';
@@ -647,7 +648,6 @@ const tasksLoading = ref(false);
 const taskDrawerVisible = ref(false);
 const currentTask = ref<RepositoryTask | null>(null);
 const taskDetailLogs = ref('');
-let taskTimer: ReturnType<typeof setInterval> | null = null;
 
 // 仓库 AI 辅助分析（REST：/repositories/:id/ai-analysis，会话由控制面创建）
 const aiAnalysis = ref<RepositoryAIAnalysis | null>(null);
@@ -707,10 +707,10 @@ const taskColumns = [
 async function loadTasks() {
   tasksLoading.value = true;
   try {
-    const data = await repositoryApi.listTasks(repositoryId.value, { page: taskPage.value, page_size: taskPageSize.value });
-    tasks.value = data.list || [];
-    taskTotal.value = data.total || 0;
-    scheduleTaskPolling();
+    await refreshTasks();
+    // 有在途任务保持 5s 静默轮询（start 已运行时为 no-op），空闲停轮（issue #25）。
+    if (hasActiveRepoTasks()) taskPoller.start();
+    else taskPoller.stop();
   } catch (error: any) {
     notifyError(error, '加载任务失败');
   } finally {
@@ -718,16 +718,24 @@ async function loadTasks() {
   }
 }
 
-function scheduleTaskPolling() {
-  const active = tasks.value.some((row) => row.status === 'running' || row.status === 'pending');
-  if (active && !taskTimer) {
-    taskTimer = setInterval(() => {
-      if (!document.hidden) loadTasks();
-    }, 5000);
-  } else if (!active && taskTimer) {
-    clearInterval(taskTimer);
-    taskTimer = null;
-  }
+function hasActiveRepoTasks(): boolean {
+  return tasks.value.some((row) => row.status === 'running' || row.status === 'pending');
+}
+
+// 5s 静默轮询（issue #25）改 usePolling：不再每轮置 loading 闪表格，
+// in-flight 守卫 / document.hidden 暂停 / 恢复可见补拉 / 卸载清理由 usePolling 统一负责。
+const taskPoller = usePolling(
+  async () => {
+    await refreshTasks();
+    if (!hasActiveRepoTasks()) return false;
+  },
+  { interval: 5000, backoffBase: 5000, immediate: false },
+);
+
+async function refreshTasks() {
+  const data = await repositoryApi.listTasks(repositoryId.value, { page: taskPage.value, page_size: taskPageSize.value });
+  tasks.value = data.list || [];
+  taskTotal.value = data.total || 0;
 }
 
 async function openTaskDetail(row: RepositoryTask) {
@@ -1139,9 +1147,6 @@ watch(activeTab, (tab) => {
   if (tab === 'config' && !nodeConfigText.value && !nodeConfigLoading.value && currentRevision.value) {
     loadNodeConfig();
   }
-});
-onBeforeUnmount(() => {
-  if (taskTimer) clearInterval(taskTimer);
 });
 
 // 包来源：库里存的是 sync / upload，界面上按中文显示；缺失时显示 '-' 而不是空白。
