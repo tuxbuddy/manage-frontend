@@ -99,7 +99,7 @@
           {{ actionLabel(detail.action) }} · {{ statusLabel(detail.status) }} · {{ summaryLabel(detail.summary) }}
         </p>
         <!-- 失败原因置顶：详情此前只有一张 target 表，用户要自己在「消息」列里找 -->
-        <el-alert v-if="detail.reason" type="error" :message="failureReason(detail.reason)" class="detail-reason"/>
+        <el-alert v-if="detail.reason" type="error" :title="failureReason(detail.reason)" class="detail-reason"/>
         <h4 class="detail-title">任务载荷</h4>
         <pre class="manage-code">{{ JSON.stringify(detail.payload, null, 2) }}</pre>
         <MTable row-key="id" size="small" :data="detail.targets || []" :columns="targetColumns">

@@ -11,9 +11,7 @@ import { computed } from 'vue';
 import { ChatToast } from '@/pages/ai/utils/ChatToast';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
-import type Token from 'markdown-it/lib/token.mjs';
-import type { Options } from 'markdown-it';
-import type Renderer from 'markdown-it/lib/renderer.mjs';
+import type { Env, MarkdownItOptions, Renderer, Token } from 'markdown-it';
 import hljs from 'highlight.js/lib/core';
 // 引入深色主题作为基础（通过CSS覆盖实现亮色主题）
 import 'highlight.js/styles/atom-one-dark.css';
@@ -118,7 +116,7 @@ const md = new MarkdownIt({
 
 // 自定义代码块渲染规则（参考answer组件的实现）
 const defaultFenceRenderer = md.renderer.rules.fence;
-md.renderer.rules.fence = (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) => {
+md.renderer.rules.fence = (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) => {
   const token = tokens[idx];
   let code = token.content.trim();
   const lang = token.info.trim();
@@ -183,7 +181,7 @@ md.renderer.rules.fence = (tokens: Token[], idx: number, options: Options, env: 
 // 表格横向滚动：宽表在气泡里不再被固定布局压成一字一行，
 // 由 .markdown-table-wrap 承载 overflow-x。
 const defaultTableOpen = md.renderer.rules.table_open;
-md.renderer.rules.table_open = (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) =>
+md.renderer.rules.table_open = (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) =>
   `<div class="markdown-table-wrap">${
     defaultTableOpen
       ? defaultTableOpen(tokens, idx, options, env, self)
@@ -191,7 +189,7 @@ md.renderer.rules.table_open = (tokens: Token[], idx: number, options: Options, 
   }`;
 
 const defaultTableClose = md.renderer.rules.table_close;
-md.renderer.rules.table_close = (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) =>
+md.renderer.rules.table_close = (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) =>
   `${
     defaultTableClose
       ? defaultTableClose(tokens, idx, options, env, self)
@@ -201,11 +199,11 @@ md.renderer.rules.table_close = (tokens: Token[], idx: number, options: Options,
 // 自定义链接渲染规则（让所有链接在新窗口中打开）
 const defaultLinkOpenRenderer =
   md.renderer.rules.link_open ||
-  function (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) {
+  function (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) {
     return self.renderToken(tokens, idx, options);
   };
 
-md.renderer.rules.link_open = (tokens: Token[], idx: number, options: Options, env: unknown, self: Renderer) => {
+md.renderer.rules.link_open = (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) => {
   const token = tokens[idx];
 
   // 添加 target="_blank" 属性

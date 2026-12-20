@@ -1,21 +1,23 @@
 <template>
-  <codemirror
+  <div
+    ref="editorHost"
     class="codemirror"
-    v-model:value="code"
-    :options="cmOptions"
-    ref="cmRef"
-    :height="props.height"
-    style="width: 100%; min-height: 200px"
-  >
-  </codemirror>
+    :style="{ width: '100%', minHeight: '200px', height: hostHeight }"
+  ></div>
 </template>
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
-import 'codemirror/mode/shell/shell.js';
-import 'codemirror/theme/dracula.css';
-import Codemirror from 'codemirror-editor-vue3';
-import type { CmComponentRef } from 'codemirror-editor-vue3';
-import type { EditorConfiguration } from 'codemirror';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { basicSetup } from 'codemirror';
+import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  type DecorationSet,
+  type ViewUpdate,
+} from '@codemirror/view';
+import { StreamLanguage } from '@codemirror/language';
+import { shell } from '@codemirror/legacy-modes/mode/shell';
 
 const props = defineProps({
   value: {
@@ -35,87 +37,141 @@ const props = defineProps({
     default: true,
   },
 });
-// 核心修复点：通过计算属性建立双向绑定
-const code = computed({
-  get: () => props.value,
-  set: (val) => emit('update:value', val),
-});
 
 const emit = defineEmits(['update:value']);
-const cmRef = ref<CmComponentRef>();
-const cmOptions: EditorConfiguration = {
-  mode: 'text/x-sh',
-  lineNumbers: true,
-  theme: 'dracula',
-  // codemirror-editor-vue3 扩展选项，codemirror 类型定义未收录（运行时透传）。
-  ...({ KeepCursorInEnd: true } as any),
-  readOnly: props.readOnly,
-  lineWrapping: true,
-  indentUnit: 4,
+
+const editorHost = ref<HTMLElement | null>(null);
+let view: EditorView | null = null;
+const readOnlyCompartment = new Compartment();
+
+// 兼容原 height 传参：纯数字按 px 处理，'100%' 等带单位值原样使用。
+const hostHeight = computed(() => (/^\d+$/.test(props.height) ? `${props.height}px` : props.height));
+
+// Dracula 风格主题（对齐原 codemirror/theme/dracula.css 的观感）。
+const draculaTheme = EditorView.theme(
+  {
+    '&': { color: '#f8f8f2', backgroundColor: '#282a36', height: '100%' },
+    '.cm-content': { caretColor: '#f8f8f2' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#f8f8f2' },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+      backgroundColor: '#44475a',
+    },
+    '.cm-gutters': { backgroundColor: '#282a36', color: '#6272a4', border: 'none' },
+    '.cm-activeLine': { backgroundColor: '#44475a75' },
+    '.cm-activeLineGutter': { backgroundColor: '#44475a75' },
+    '.cm-scroller': { fontFamily: 'monospace' },
+  },
+  { dark: true },
+);
+
+const shellLanguage = StreamLanguage.define(shell);
+
+// 正则匹配所有 {} 内容并红色加粗（原 highlightVariables 的 CodeMirror 6 decoration 实现）。
+const VARIABLE_PATTERN = /\{([^}]+)\}/g;
+const VARIABLE_MARK = Decoration.mark({ attributes: { style: 'color: #ff0000; font-weight: bold' } });
+
+const buildVariableDecorations = (editor: EditorView): DecorationSet => {
+  const builder = new RangeSetBuilder<Decoration>();
+  // 全量扫描文档（与原 highlightVariables 的 getValue() 语义一致，命令片段/日志体量可控）。
+  const text = editor.state.doc.toString();
+  VARIABLE_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  // eslint-disable-next-line no-cond-assign
+  while ((match = VARIABLE_PATTERN.exec(text)) !== null) {
+    const start = match.index + 1;
+    const end = start + match[1].length;
+    if (end > start) builder.add(start, end, VARIABLE_MARK);
+  }
+  return builder.finish();
 };
+
+const variableHighlight = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+
+    constructor(editor: EditorView) {
+      this.decorations = buildVariableDecorations(editor);
+    }
+
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = buildVariableDecorations(update.view);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+const readOnlyExtensions = (readOnly: boolean) => [
+  EditorState.readOnly.of(readOnly),
+  EditorView.editable.of(!readOnly),
+];
+
+const scrollToBottom = () => {
+  if (!props.scrollToBottom || !view) return;
+  const scroller = view.scrollDOM;
+  scroller.scrollTop = scroller.scrollHeight;
+};
+
+const replaceDocument = (newValue: string) => {
+  if (!view) return;
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: newValue ?? '' },
+  });
+};
+
+onMounted(() => {
+  if (!editorHost.value) return;
+  view = new EditorView({
+    parent: editorHost.value,
+    state: EditorState.create({
+      doc: props.value ?? '',
+      extensions: [
+        basicSetup,
+        shellLanguage,
+        EditorView.lineWrapping,
+        draculaTheme,
+        variableHighlight,
+        readOnlyCompartment.of(readOnlyExtensions(props.readOnly)),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return;
+          const text = update.state.doc.toString();
+          if (text !== props.value) emit('update:value', text);
+        }),
+      ],
+    }),
+  });
+  nextTick(scrollToBottom);
+});
 
 // 监听父组件值变化并更新编辑器
 watch(
   () => props.value,
   (newVal) => {
-    if (cmRef.value?.cminstance?.getValue() !== newVal) {
-      cmRef.value?.cminstance?.setValue(newVal);
-      nextTick(() => {
-        cmRef.value?.cminstance?.refresh(); // 强制重绘视图
-        scrollToBottom(); // 滚动到底部（日志类场景需要）
-      });
-    }
+    if (!view || view.state.doc.toString() === (newVal ?? '')) return;
+    replaceDocument(newVal ?? '');
+    nextTick(scrollToBottom);
   },
-  { immediate: true },
 );
 
-// 初始化时设置初始值
-onMounted(() => {
-  nextTick(() => {
-    cmRef.value?.cminstance?.setValue(props.value);
-    highlightVariables(); // 高亮变量（日志类场景需要）
-    scrollToBottom();
-  });
-});
+// 只读状态随 prop 变化重新配置
+watch(
+  () => props.readOnly,
+  (readOnly) => {
+    view?.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtensions(readOnly)) });
+  },
+);
 
 // 暴露给父组件调用的方法
 const updateContent = (newValue: string) => {
-  cmRef.value?.cminstance?.setValue(newValue); // 更新 Codemirror 内容
-  cmRef.value?.cminstance?.refresh(); // 强制重绘
-  scrollToBottom(); // 自定义滚动逻辑
+  replaceDocument(newValue);
+  scrollToBottom();
 };
 defineExpose({ updateContent });
 
-// 滚动到底部方法
-const scrollToBottom = () => {
-  if (!props.scrollToBottom) return false;
-  const scrollEle = document.querySelector('.CodeMirror-scroll');
-  if (scrollEle) {
-    scrollEle.scrollTop = scrollEle.scrollHeight;
-  }
-};
-// 高亮逻辑
-const highlightVariables = () => {
-  if (!cmRef.value?.cminstance) return;
-  cmRef.value.cminstance.getAllMarks().forEach((m) => m.clear());
-  const content = cmRef.value.cminstance.getValue();
-
-  // 正则匹配所有{}内容
-  const regex = /\{([^}]+)\}/g;
-  let match;
-  while ((match = regex.exec(content)) !== null) {
-    const start = match.index;
-    const end = start + match[0].length;
-    cmRef.value.cminstance.markText(
-      cmRef.value.cminstance.posFromIndex(start + 1),
-      cmRef.value.cminstance.posFromIndex(end - 1),
-      { css: 'color: #ff0000; font-weight: bold' },
-    );
-  }
-};
-
 // 销毁时释放资源
-onUnmounted(() => {
-  cmRef.value?.destroy();
+onBeforeUnmount(() => {
+  view?.destroy();
+  view = null;
 });
 </script>

@@ -33,12 +33,17 @@ vi.mock('@/store/modules/user', () => ({
 vi.mock('./eventBus', () => ({ emitter: { emit: vi.fn() } }));
 vi.mock('@/utils/func', () => ({ getModuleId: vi.fn() }));
 
-await import('./http');
+// Vitest 5：顶层 await import 会在 vi.mock 工厂生效前执行，改用静态导入让 hoisted mock 生效。
+import './http';
 
 const source = readFileSync('src/utils/http.ts', 'utf8');
 
+// Vitest 5 默认 clearMocks=true，会在每个用例前清空 mock.calls；拦截器在模块导入期
+// 已注册，这里在模块求值期捕获已注册的处理函数，避免用例中拿到 undefined。
+const registeredResponseInterceptor = responseUse.mock.calls[0]?.[0];
+
 function responseHandler() {
-  return responseUse.mock.calls[0][0];
+  return registeredResponseInterceptor;
 }
 
 function errorResponse(returnCode: number) {

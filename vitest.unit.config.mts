@@ -1,5 +1,7 @@
 import { fileURLToPath, URL } from 'node:url';
 import vue from '@vitejs/plugin-vue';
+import Components from 'unplugin-vue-components/vite';
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 import vueJsx from '@vitejs/plugin-vue-jsx';
 import { defineConfig } from 'vitest/config';
 import svgLoader from 'vite-svg-loader';
@@ -17,8 +19,15 @@ export default defineConfig({
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     dedupe: ['vue', 'tdesign-icons-vue-next'],
   },
-  plugins: [vue(), vueJsx(), svgLoader()],
+  plugins: [vue(), vueJsx(), Components({ resolvers: [ElementPlusResolver({ importStyle: 'css' })], dts: false }), svgLoader()],
   test: {
+    server: {
+      deps: {
+        // Vitest 5 + Vite 8 默认把 node_modules 外部化交给 Node 原生 ESM：
+        // element-plus 引用 CJS 的 @popperjs/core 具名导出、tdesign 的 CSS 导入会失败，这里显式内联。
+        inline: [/element-plus/, /@element-plus/, /tdesign-vue-next/, /tdesign-icons-vue-next/, /@tdesign-vue-next/, /@popperjs/],
+      },
+    },
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./scripts/vitest.setup.storage.ts'],
@@ -36,5 +45,7 @@ export default defineConfig({
     // RepositoryUpload.queue 用例依赖真实定时器模拟分片上传，全量并发时
     // 单条可到 5s+，默认 5s 超时会偶发误报。
     testTimeout: 20000,
+    // 并发上限与 vite.config 同口径（历史假红治理）：默认每文件一个 worker 在高负载下会把 jsdom 压垮导致时序假红。
+    maxWorkers: 4,
   },
 });

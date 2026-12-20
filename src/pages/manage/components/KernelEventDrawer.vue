@@ -3,11 +3,11 @@
        证据对象（payload_json 结构化视图 + 制品下载）+ 按需诊断入口。
        observed_at 与 ingested_at 分开展示——补发场景下两者可能相差很远。 -->
   <el-drawer
-    :visible="visible"
+    :model-value="visible"
     :title="event ? `内核事件 · ${kernelKindLabel(event.kind)}` : '内核事件详情'"
     size="620px"
     
-    @visible-change="onVisibleChange">
+    @update:model-value="onVisibleChange">
     <template v-if="event">
       <el-descriptions :column="2" border size="small">
         <el-descriptions-item label="事件类型">

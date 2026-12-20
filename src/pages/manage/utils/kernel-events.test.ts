@@ -55,18 +55,18 @@ describe('kind 命名表（manage-service bpfevent.EventKinds 同序同文）', 
 });
 
 describe('级别 / 质量文案与主题', () => {
-  it('级别主题：critical→danger、warning→warning、其余 default', () => {
+  it('级别主题：critical→danger、warning→warning、其余 info', () => {
     expect(severityTagTheme('critical')).toBe('danger');
     expect(severityTagTheme('warning')).toBe('warning');
-    expect(severityTagTheme('info')).toBe('default');
-    expect(severityTagTheme('')).toBe('default');
+    expect(severityTagTheme('info')).toBe('info');
+    expect(severityTagTheme('')).toBe('info');
   });
 
-  it('质量主题：valid→success、stale→warning、error→danger、unsupported→default', () => {
+  it('质量主题：valid→success、stale→warning、error→danger、unsupported→info', () => {
     expect(qualityTagTheme('valid')).toBe('success');
     expect(qualityTagTheme('stale')).toBe('warning');
     expect(qualityTagTheme('error')).toBe('danger');
-    expect(qualityTagTheme('unsupported')).toBe('default');
+    expect(qualityTagTheme('unsupported')).toBe('info');
   });
 
   it('stale / unsupported 文案明确标注，不能当作 0 值', () => {

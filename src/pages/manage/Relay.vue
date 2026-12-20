@@ -311,11 +311,11 @@
         <el-alert
           v-if="!nodeDetail.telemetry?.enabled"
           type="info"
-          message="该节点未开启运行态指标（telemetry.enabled=false）。开启并下发后这里会显示链路状态与 OPEN 结果分布。"/>
+          title="该节点未开启运行态指标（telemetry.enabled=false）。开启并下发后这里会显示链路状态与 OPEN 结果分布。"/>
         <el-alert
           v-else-if="!nodeDetail.runtime?.reported"
           type="warning"
-          message="未上报：节点尚未上报 relay.* 指标（可能 agent 未升级、插件未开启 telemetry 或指标延迟）。"/>
+          title="未上报：节点尚未上报 relay.* 指标（可能 agent 未升级、插件未开启 telemetry 或指标延迟）。"/>
         <template v-else>
           <div class="relay-detail-grid">
             <div class="relay-detail-cell">
@@ -510,7 +510,7 @@
               <el-input v-model="form.e2e.server_name" placeholder="对端证书 SAN，如 relay-d"/>
             </el-form-item>
           </div>
-          <el-alert type="info" class="relay-tls-tip" message="内层为 TLS 1.3 双向认证（A 校 D、D 校 A）；四项均手摆路径，需在 agent 主机上存在。两端条目 E2E 不一致会明确拒绝，握手失败返回 e2e_failed，不降级明文。"/>
+          <el-alert type="info" class="relay-tls-tip" title="内层为 TLS 1.3 双向认证（A 校 D、D 校 A）；四项均手摆路径，需在 agent 主机上存在。两端条目 E2E 不一致会明确拒绝，握手失败返回 e2e_failed，不降级明文。"/>
         </template>
 
         <div class="relay-section-title">逐跳 TLS（mTLS）</div>
@@ -528,7 +528,7 @@
           <el-alert
             type="info"
             class="relay-tls-tip"
-            message="控制面将签发绑定 node_id 的证书（CN=relay:<node_id>，SAN URI=relay://<node_id>），下发后由 agent 落盘到 data_dir/relay/tls（0600）并写入 relay.yaml。保存配置后可一键签发/续签/吊销。"/>
+            title="控制面将签发绑定 node_id 的证书（CN=relay:<node_id>，SAN URI=relay://<node_id>），下发后由 agent 落盘到 data_dir/relay/tls（0600）并写入 relay.yaml。保存配置后可一键签发/续签/吊销。"/>
           <div v-if="editorId" class="relay-cert-box">
             <div class="relay-cert-line">
               <span class="relay-muted">签发状态</span>

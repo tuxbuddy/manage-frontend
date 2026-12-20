@@ -235,7 +235,7 @@
           v-if="kernelQualityNotice"
           type="warning"
           class="workbench-event-alert"
-          :message="kernelQualityNotice"/>
+          :title="kernelQualityNotice"/>
         <!-- 内核事件（issue #6）：bpfApi.kernelEvents 实时数据，observed_at（发生）与
              ingested_at（入库）分列展示；stale / unsupported 质量必须如实标注。 -->
         <MTable

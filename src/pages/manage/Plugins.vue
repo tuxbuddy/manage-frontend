@@ -19,7 +19,7 @@
 
     <el-alert
       type="info"
-      message="插件状态来自节点 agent 周期上报的清单；启用/禁用/运行操作经运维任务下发到节点执行，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。"/>
+      title="插件状态来自节点 agent 周期上报的清单；启用/禁用/运行操作经运维任务下发到节点执行，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。"/>
 
     <div class="plugins-stats">
       <div class="plugins-stat"><div class="plugins-stat__label">插件条目</div><div class="plugins-stat__num">{{ filtered.length }}</div></div>

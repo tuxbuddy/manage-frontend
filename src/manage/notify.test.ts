@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const errorMock = vi.hoisted(() => vi.fn());
-vi.mock('tdesign-vue-next', () => ({ MessagePlugin: { error: errorMock } }));
+vi.mock('element-plus', () => ({ ElMessage: { error: errorMock } }));
 
 import { notifyError, resolveErrorMessage } from './notify';
 

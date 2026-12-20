@@ -1,4 +1,13 @@
-{
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FlatCompat } from '@eslint/eslintrc';
+
+// ESLint 10 只支持 flat config：用 FlatCompat 等价承载原 .eslintrc 的全部规则与 overrides
+// （airbnb-base / prettier / @typescript-eslint recommended / vue essential）。
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const compat = new FlatCompat({ baseDirectory: __dirname });
+
+const legacy = {
   "extends": [
     "airbnb-base",
     "prettier",
@@ -125,4 +134,9 @@
       }
     }
   ]
-}
+};
+
+export default [
+  { ignores: legacy.ignorePatterns },
+  ...compat.config(legacy),
+];

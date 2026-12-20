@@ -40,7 +40,7 @@
 
     <el-alert
       v-if="lastBanner"
-      :theme="lastBanner.theme"
+      :type="lastBanner.theme"
       class="scan-banner">{{ lastBanner.text }}</el-alert>
 
     <div v-loading="findingsLoading">
@@ -106,7 +106,7 @@
         <el-empty v-if="!fixPlanLoading && !fixPlan" description="暂无修复计划（该节点无未修复发现）"/>
         <template v-else-if="fixPlan">
           <el-alert
-            :theme="fixPlan.remediation_enabled ? 'info' : 'warning'"
+            :type="fixPlan.remediation_enabled ? 'info' : 'warning'"
             class="fixplan-banner">
             <template v-if="fixPlan.remediation_enabled">
               修复通过运维任务（package_install）下发安装最新可用包；固定版本依赖软件仓已同步到含修复的上游。

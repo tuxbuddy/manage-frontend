@@ -7,6 +7,7 @@ describe('resolveDevProxyTargets', () => {
     expect(resolveDevProxyTargets({})).toEqual({
       footstone: 'http://127.0.0.1:21000',
       sysdiagnose: 'http://127.0.0.1:21006',
+      service: 'http://127.0.0.1:18080',
     });
   });
 
@@ -17,6 +18,7 @@ describe('resolveDevProxyTargets', () => {
     })).toEqual({
       footstone: 'http://footstone.example:31000',
       sysdiagnose: 'http://sysdiagnose.example:31006',
+      service: 'http://127.0.0.1:18080',
     });
   });
 });

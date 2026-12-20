@@ -270,8 +270,8 @@
 
           <el-alert
             v-if="detailNotice"
-            :theme="detailNotice.theme"
-            :message="detailNotice.title"
+            :type="detailNotice.theme"
+            :title="detailNotice.title"
             :description="detailNotice.text"
             class="cmd-alert"/>
 
