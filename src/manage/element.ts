@@ -54,7 +54,9 @@ export default defineComponent({
     const icon = computed<IconComponent | undefined>(() => ICON_MAP[props.name]);
     return () => {
       const comp = icon.value;
-      return h('span', { class: 'm-icon' }, comp ? [h(comp)] : []);
+      // 根元素用 <i>：EP 折叠菜单会用 span 选择器隐藏 title 里的文字，
+      // MIcon 若用 span 会被连带隐藏（对齐 EP el-icon 自身的 <i> 惯例）
+      return h('i', { class: 'm-icon' }, comp ? [h(comp)] : []);
     };
   },
 });

@@ -166,13 +166,16 @@ watch(
     const group = groupValueOfMenuPath(menuPath);
     if (!group) return;
     if (defaultOpeneds.value.length === 0) defaultOpeneds.value = [group];
+    // 折叠态（窄视口）分组靠 hover 弹出：menu.open() 会把弹出层永久钉住不收起
+    if (collapsed.value) return;
     if (menuRef.value?.open) menuRef.value.open(group);
   },
   { immediate: true },
 );
-watch(menuRef, (menu) => {
+watch([menuRef, collapsed], ([menu, isCollapsed]) => {
+  if (isCollapsed || !menu) return;
   const group = groupValueOfMenuPath(activeMenu.value);
-  if (menu && group) menu.open(group);
+  if (group) menu.open(group);
 });
 
 const MIN_POINT = 991;
