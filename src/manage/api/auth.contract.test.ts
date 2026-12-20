@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, SESSION_COOKIE_NAME } from '../auth';
 
+// 本契约测试只验证 axios 请求形状；把 element-plus 挡在模块图外，避免每次 vi.resetModules()
+// 动态重载 client.ts 时重复求值内联后的 element-plus（并发下可达 20s 超时）。
+vi.mock('element-plus', () => ({
+  ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
+
 /**
  * 鉴权后端契约锚点（issue #3 / manage-service c86c20c 配套）。
  *
