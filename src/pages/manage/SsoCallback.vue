@@ -8,7 +8,7 @@
 
     <template v-else-if="phase === 'success'">
       <div class="sso-icon sso-icon--success" aria-hidden="true">
-        <t-icon name="check-circle-filled" />
+        <MIcon name="check-circle-filled"/>
       </div>
       <h1 class="sso-title">登录成功</h1>
       <p class="sso-subtitle">正在进入控制台…</p>
@@ -16,14 +16,14 @@
 
     <template v-else>
       <div class="sso-icon sso-icon--error" aria-hidden="true">
-        <t-icon name="error-circle-filled" />
+        <MIcon name="error-circle-filled"/>
       </div>
       <h1 class="sso-title">统一身份登录未完成</h1>
       <p class="sso-subtitle">{{ errorMessage }}</p>
       <p v-if="errorCode" class="sso-error-code">错误码：{{ errorCode }}</p>
       <div class="sso-actions">
-        <t-button theme="primary" block size="large" @click="retrySSO">重新使用统一身份登录</t-button>
-        <t-button variant="outline" block size="large" @click="useLocal">使用本地账号登录</t-button>
+        <el-button type="primary" block size="large" @click="retrySSO">重新使用统一身份登录</el-button>
+        <el-button plain block size="large" @click="useLocal">使用本地账号登录</el-button>
       </div>
     </template>
   </sso-shell>

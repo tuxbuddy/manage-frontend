@@ -16,39 +16,38 @@
       </div>
 
       <div v-if="ssoEnabled" class="login-sso">
-        <t-button theme="primary" block size="large" @click="startSSO">
-          <template #icon><t-icon name="secured" /></template>
+        <el-button type="primary" block size="large" @click="startSSO">
+          <template #icon><MIcon name="secured"/></template>
           统一身份登录（SSO）
-        </t-button>
+        </el-button>
         <p class="login-sso__sub">使用企业统一身份账号登录</p>
         <p class="login-sso__hint">未开通统一身份时可继续使用本地账号</p>
       </div>
       <div v-if="ssoEnabled" class="login-divider"><span>或使用本地账号</span></div>
 
-      <t-form ref="formRef" class="login-form" :data="form" :rules="rules" label-width="0" @submit="onSubmit">
-        <t-form-item name="username">
-          <t-input v-model="form.username" size="large" clearable placeholder="请输入账号" autocomplete="username">
-            <template #prefix-icon><t-icon name="user" /></template>
-          </t-input>
-        </t-form-item>
-        <t-form-item name="password">
-          <t-input
+      <el-form ref="formRef" class="login-form" :model="form" :rules="rules" label-width="0" @submit.prevent="onSubmit">
+        <el-form-item name="username">
+          <el-input v-model="form.username" size="large" clearable placeholder="请输入账号" autocomplete="username">
+            <template #prefix-icon><MIcon name="user"/></template>
+          </el-input>
+        </el-form-item>
+        <el-form-item name="password">
+          <el-input
             v-model="form.password"
             size="large"
             type="password"
             clearable
             placeholder="请输入登录密码"
-            autocomplete="current-password"
-          >
-            <template #prefix-icon><t-icon name="lock-on" /></template>
-          </t-input>
-        </t-form-item>
-        <t-form-item>
-          <t-button :theme="ssoEnabled ? 'default' : 'primary'" type="submit" block size="large" :loading="loading">
+            autocomplete="current-password">
+            <template #prefix-icon><MIcon name="lock-on"/></template>
+          </el-input>
+        </el-form-item>
+        <el-form-item>
+          <el-button :type="ssoEnabled ? 'default' : 'primary'" native-type="submit" block size="large" :loading="loading">
             {{ loading ? '正在登录' : '登录' }}
-          </t-button>
-        </t-form-item>
-      </t-form>
+          </el-button>
+        </el-form-item>
+      </el-form>
     </div>
 
     <footer class="login-copyright">Copyright © {{ new Date().getFullYear() }} TuxBuddy. All Rights Reserved.</footer>
@@ -59,7 +58,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, manageSession } from '@/manage/api';
 import { oidcErrorMessage, sanitizeReturnTo, ssoRedirectLocation } from '@/manage/oidc';
 import { resetProjectScope } from '@/manage/projectScope';

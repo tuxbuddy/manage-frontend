@@ -9,7 +9,7 @@
 //   - 各领域模块（同目录 *.ts）只经这里的 get/post/patch/put/del 发请求，
 //     不各自 axios.create，保证拦截器与会话行为全站一致。
 import axios from 'axios';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { AUTH_MODE, CSRF_HEADER_NAME, manageSession, readCsrfToken, redirectToLogin } from '../auth';
 
 // 服务根路径：ai.ts（ai-service 反代）与命令执行 SSE 也用它拼绝对地址。

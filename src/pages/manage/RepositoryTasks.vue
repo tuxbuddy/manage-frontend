@@ -9,16 +9,16 @@
         <span class="repo-page-header__title">任务总览</span>
         <span class="repo-page-header__count">{{ filteredRows.length }} 个任务</span>
       </div>
-      <t-space size="10px">
-        <t-button variant="outline" @click="taskColumnVisible = true">
-          <template #icon><t-icon name="view-list" /></template>
+      <el-space :size="10">
+        <el-button plain @click="taskColumnVisible = true">
+          <template #icon><MIcon name="view-list"/></template>
           列配置
-        </t-button>
-        <t-button variant="outline" @click="reload">
-          <template #icon><t-icon name="refresh" /></template>
+        </el-button>
+        <el-button plain @click="reload">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-      </t-space>
+        </el-button>
+      </el-space>
     </div>
 
     <div class="task-stats">
@@ -37,112 +37,108 @@
     <SearchBox show-reset @query="applyFilters" @reset="resetFilters">
       <!-- 仓库筛选待服务端 TaskItem 补 repository_id 投影后恢复（issue #21，
            统一任务行当前无法按仓库过滤/跳转）。 -->
-      <t-form-item label="类型">
-        <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px" />
-      </t-form-item>
-      <t-form-item label="状态">
-        <t-select v-model="statusSelect" clearable :options="statusOptions" style="width: 160px" />
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="摘要关键字" @enter="applyFilters" />
-      </t-form-item>
+      <el-form-item label="类型">
+        <el-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px"/>
+      </el-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="statusSelect" clearable :options="statusOptions" style="width: 160px"/>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" clearable placeholder="摘要关键字" @enter="applyFilters"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-dialog v-model:visible="taskColumnVisible" header="列配置" :footer="false" width="560px" :close-on-overlay-click="false">
-      <t-checkbox-group v-model="taskVisibleColumns" :options="taskColumnOptions" @change="saveTaskColumns" />
+    <el-dialog v-model="taskColumnVisible" title="列配置"  width="560px" :close-on-click-modal="false">
+      <el-checkbox-group v-model="taskVisibleColumns" :options="taskColumnOptions" @change="saveTaskColumns"/>
       <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
-        <t-button variant="outline" @click="resetTaskColumns">恢复默认</t-button>
-        <t-button theme="primary" @click="taskColumnVisible = false">完成</t-button>
+        <el-button plain @click="resetTaskColumns">恢复默认</el-button>
+        <el-button type="primary" @click="taskColumnVisible = false">完成</el-button>
       </div>
-    </t-dialog>
+    </el-dialog>
 
-    <t-table row-key="key" :data="pagedRows" :columns="columns" :loading="loading" stripe hover>
+    <MTable row-key="key" :data="pagedRows" :columns="columns" :loading="loading" stripe hover>
       <template #repository="{ row }">
-        <t-link v-if="row.repository_id" theme="primary" @click="goDetail(row)">
+        <el-link underline="never" v-if="row.repository_id" theme="primary" @click="goDetail(row)">
           {{ row.repository_name || `仓库 #${row.repository_id}` }}
-        </t-link>
+        </el-link>
         <span v-else>-</span>
       </template>
       <template #type="{ row }">{{ typeText(row.type) }}</template>
       <template #status="{ row }">
-        <t-tag :theme="statusTheme(row.status)" light>{{ statusText(row.status) }}</t-tag>
+        <el-tag :type="statusTheme(row.status)" light>{{ statusText(row.status) }}</el-tag>
       </template>
       <template #progress="{ row }">
-        <t-progress
+        <el-progress
           v-if="row.total > 0"
-          :value="row.succeeded / row.total"
-          :status="row.failed > 0 ? 'error' : undefined"
-          :label="`${row.succeeded}/${row.total}`"
-          style="width: 130px"
-        />
+          :percentage="(row.succeeded / row.total) * 100"
+          :status="row.failed > 0 ? 'exception' : undefined"
+          :stroke-width="8"
+          style="width: 130px"/>
         <span v-else>-</span>
       </template>
       <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
       <template #action="{ row }">
-        <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
+        <el-link underline="never" theme="primary" @click="openDetail(row)">查看详情</el-link>
       </template>
-    </t-table>
-    <t-pagination
+    </MTable>
+    <el-pagination
       v-model="page"
       v-model:page-size="pageSize"
       :total="filteredRows.length"
       :page-size-options="[20, 50, 100]"
       show-jumper
-      style="margin-top: 12px; justify-content: flex-end"
-    />
+      style="margin-top: 12px; justify-content: flex-end"/>
 
     <!-- 任务详情抽屉 -->
-    <t-drawer v-model:visible="drawerVisible" :header="`任务详情 #${current?.id ?? ''}`" size="720px" :footer="false">
+    <el-drawer v-model="drawerVisible" :title="`任务详情 #${current?.id ?? ''}`" size="720px" >
       <template v-if="current">
-        <t-descriptions :column="2" border>
-          <t-descriptions-item label="任务 ID">{{ current.id }}</t-descriptions-item>
-          <t-descriptions-item label="仓库">
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="任务 ID">{{ current.id }}</el-descriptions-item>
+          <el-descriptions-item label="仓库">
             {{ current.repository_name || (current.repository_id ? `仓库 #${current.repository_id}` : '-') }}
-          </t-descriptions-item>
-          <t-descriptions-item label="类型">{{ typeText(current.type) }}</t-descriptions-item>
-          <t-descriptions-item label="状态">
-            <t-tag :theme="statusTheme(current.status)" light>{{ statusText(current.status) }}</t-tag>
-          </t-descriptions-item>
-          <t-descriptions-item label="创建时间">{{ formatTime(current.created_at) }}</t-descriptions-item>
-          <t-descriptions-item label="开始时间">{{ current.started_at ? formatTime(current.started_at) : '-' }}</t-descriptions-item>
-          <t-descriptions-item label="结束时间">{{ formatTime(current.finished_at) }}</t-descriptions-item>
-          <t-descriptions-item label="触发方式">{{ TRIGGER_LABEL[current.trigger || ''] || '-' }}</t-descriptions-item>
-          <t-descriptions-item label="执行节点">{{ current.storage_node_name || '-' }}</t-descriptions-item>
-          <t-descriptions-item label="处理进度" :span="2">
+          </el-descriptions-item>
+          <el-descriptions-item label="类型">{{ typeText(current.type) }}</el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag :type="statusTheme(current.status)" light>{{ statusText(current.status) }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ formatTime(current.created_at) }}</el-descriptions-item>
+          <el-descriptions-item label="开始时间">{{ current.started_at ? formatTime(current.started_at) : '-' }}</el-descriptions-item>
+          <el-descriptions-item label="结束时间">{{ formatTime(current.finished_at) }}</el-descriptions-item>
+          <el-descriptions-item label="触发方式">{{ TRIGGER_LABEL[current.trigger || ''] || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="执行节点">{{ current.storage_node_name || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="处理进度" :span="2">
             {{ current.succeeded }} 成功 / {{ current.failed }} 失败 / 共 {{ current.total }}
-          </t-descriptions-item>
-          <t-descriptions-item label="摘要" :span="2">{{ current.summary || '-' }}</t-descriptions-item>
-        </t-descriptions>
+          </el-descriptions-item>
+          <el-descriptions-item label="摘要" :span="2">{{ current.summary || '-' }}</el-descriptions-item>
+        </el-descriptions>
         <div class="drawer-actions">
           <!-- 统一投影暂缺 repository_id（issue #21）：取消/重试/日志需要
                (repository_id, task_id) 二元组，服务端补投影前隐藏。 -->
-          <t-space size="10px">
-            <t-button
+          <el-space :size="10">
+            <el-button
               v-if="current.repository_id && (current.status === 'pending' || current.status === 'running')"
-              variant="outline"
-              @click="onCancel(current)"
-            >
+              plain
+              @click="onCancel(current)">
               取消任务
-            </t-button>
-            <t-button
+            </el-button>
+            <el-button
               v-if="current.repository_id && (current.status === 'failed' || current.status === 'canceled')"
-              variant="outline"
-              @click="onRetry(current)"
-            >
+              plain
+              @click="onRetry(current)">
               重试
-            </t-button>
-            <t-button v-if="current.repository_id" variant="outline" @click="onDownloadLogs(current)">
-              <template #icon><t-icon name="download" /></template>
+            </el-button>
+            <el-button v-if="current.repository_id" plain @click="onDownloadLogs(current)">
+              <template #icon><MIcon name="download"/></template>
               下载日志
-            </t-button>
-          </t-space>
+            </el-button>
+          </el-space>
         </div>
-        <t-loading :loading="detailLoading">
+        <div v-loading="detailLoading">
           <pre v-if="detailLogs" class="task-log-pre">{{ detailLogs }}</pre>
           <div v-else class="task-log-empty">任务日志尚未生成或已过期</div>
-        </t-loading>
+        </div>
       </template>
-    </t-drawer>
+    </el-drawer>
   </div>
 </template>
 
@@ -151,7 +147,7 @@ import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   downloadFile,
   repositoryContentApi,

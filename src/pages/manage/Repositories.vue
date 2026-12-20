@@ -7,169 +7,168 @@
         <span class="repo-page-header__title">软件仓库</span>
         <span class="repo-page-header__count">{{ total }} 个仓库</span>
       </div>
-      <t-space size="10px">
-        <t-button variant="text" @click="goSources">
-          <template #icon><t-icon name="link" /></template>
+      <el-space :size="10">
+        <el-button text @click="goSources">
+          <template #icon><MIcon name="link"/></template>
           上游源
-        </t-button>
-        <t-button variant="text" @click="goNodes">
-          <template #icon><t-icon name="server" /></template>
+        </el-button>
+        <el-button text @click="goNodes">
+          <template #icon><MIcon name="server"/></template>
           仓库节点
-        </t-button>
-        <t-button variant="outline" @click="openBatch">
-          <template #icon><t-icon name="file-paste" /></template>
+        </el-button>
+        <el-button plain @click="openBatch">
+          <template #icon><MIcon name="file-paste"/></template>
           批量配置
-        </t-button>
-        <t-button variant="outline" @click="columnVisible = true">
-          <template #icon><t-icon name="view-list" /></template>
+        </el-button>
+        <el-button plain @click="columnVisible = true">
+          <template #icon><MIcon name="view-list"/></template>
           列配置
-        </t-button>
-        <t-button variant="outline" @click="reload">
-          <template #icon><t-icon name="refresh" /></template>
+        </el-button>
+        <el-button plain @click="reload">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button theme="primary" @click="openCreate">
-          <template #icon><t-icon name="add" /></template>
+        </el-button>
+        <el-button type="primary" @click="openCreate">
+          <template #icon><MIcon name="add"/></template>
           创建仓库
-        </t-button>
-      </t-space>
+        </el-button>
+      </el-space>
     </div>
 
     <SearchBox show-reset @query="reload" @reset="clearFilters">
-      <t-form-item label="包格式">
-        <t-select v-model="formatFilter" clearable :options="formatOptions" style="width: 140px" />
-      </t-form-item>
-      <t-form-item label="架构">
-        <t-select v-model="archFilter" clearable :options="ARCH_OPTIONS" style="width: 140px" @change="applyLocalFilters" />
-      </t-form-item>
-      <t-form-item label="状态">
-        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 140px" @change="applyLocalFilters" />
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称或描述" @enter="reload" />
-      </t-form-item>
+      <el-form-item label="包格式">
+        <el-select v-model="formatFilter" clearable :options="formatOptions" style="width: 140px"/>
+      </el-form-item>
+      <el-form-item label="架构">
+        <el-select v-model="archFilter" clearable :options="ARCH_OPTIONS" style="width: 140px" @change="applyLocalFilters"/>
+      </el-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 140px" @change="applyLocalFilters"/>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" clearable placeholder="名称或描述" @enter="reload"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-table row-key="id" :data="repos" :columns="columns" :loading="loading" stripe hover>
+    <MTable row-key="id" :data="repos" :columns="columns" :loading="loading" stripe hover>
       <template #empty>
         <div class="repo-empty">
-          <t-icon name="server" size="48px" />
+          <MIcon name="server" size="48px"/>
           <p>暂无软件仓库</p>
         </div>
       </template>
       <template #name="{ row }">
-        <t-link theme="primary" @click="goDetail(row)">{{ row.name }}</t-link>
+        <el-link underline="never" theme="primary" @click="goDetail(row)">{{ row.name }}</el-link>
       </template>
       <template #package_format="{ row }">
-        <t-tag :theme="row.package_format === 'deb' ? 'warning' : 'primary'" light>{{ row.package_format }}</t-tag>
+        <el-tag :type="row.package_format === 'deb' ? 'warning' : 'primary'" light>{{ row.package_format }}</el-tag>
       </template>
       <template #status="{ row }">
-        <t-tag :theme="row.status === 'disabled' ? 'default' : 'success'" light>
+        <el-tag :type="row.status === 'disabled' ? 'default' : 'success'" light>
           {{ row.status === 'disabled' ? '已停用' : '可用' }}
-        </t-tag>
+        </el-tag>
       </template>
       <template #updated="{ row }">{{ formatTime(row.updated_at, 'm') }}</template>
       <template #action="{ row }">
-        <t-space size="8px" separator="|">
-          <t-link theme="primary" @click="goDetail(row)">查看详情</t-link>
-          <t-link :disabled="syncingId === row.id" @click="sync(row)">
+        <el-space :size="8" separator="|">
+          <el-link underline="never" theme="primary" @click="goDetail(row)">查看详情</el-link>
+          <el-link underline="never" :disabled="syncingId === row.id" @click="sync(row)">
             {{ syncingId === row.id ? '同步中…' : '同步' }}
-          </t-link>
-          <t-link :disabled="publishingId === row.id" @click="publish(row)">
+          </el-link>
+          <el-link underline="never" :disabled="publishingId === row.id" @click="publish(row)">
             {{ publishingId === row.id ? '发布中…' : '发布' }}
-          </t-link>
-          <t-link theme="danger" @click="onDelete(row)">删除</t-link>
-        </t-space>
+          </el-link>
+          <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+        </el-space>
       </template>
-    </t-table>
-    <t-pagination
+    </MTable>
+    <el-pagination
       v-model="page"
       v-model:page-size="pageSize"
       :total="total"
       :page-size-options="[20, 50]"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="applyLocalFilters"
-    />
+      @change="applyLocalFilters"/>
 
     <!-- 批量 Repo 配置：粘贴 JSON 定义，按 mirror_path 创建或更新 -->
-    <t-dialog v-model:visible="batchVisible" header="批量 Repo 配置" :footer="false" width="760px" :close-on-overlay-click="false">
-      <t-alert theme="info" class="create-tip">
+    <el-dialog v-model="batchVisible" title="批量 Repo 配置"  width="760px" :close-on-click-modal="false">
+      <el-alert type="info" class="create-tip">
         粘贴仓库定义 JSON（数组或单条）。字段：name、package_format（rpm/deb）、arch、mirror_path、description，
         可选 system_product、product_version、type、gpg_policy、sync_mode。按 mirror_path 匹配已有仓库并更新。
-      </t-alert>
-      <t-textarea v-model="batchText" :autosize="{ minRows: 10, maxRows: 18 }" placeholder="[{&quot;name&quot;:&quot;oc9-base-x86_64&quot;,…}]" />
+      </el-alert>
+      <el-input v-model="batchText" :autosize="{ minRows: 10, maxRows: 18 }" placeholder="[{&quot;name&quot;:&quot;oc9-base-x86_64&quot;,…}]"/>
       <div v-if="batchPreview.length" class="batch-preview">
         <div class="batch-preview__title">预览 · 共 {{ batchPreview.length }} 条（按 mirror_path 匹配创建或更新）</div>
-        <t-table size="small" :data="batchPreview" :columns="previewColumns" max-height="220" />
+        <MTable size="small" :data="batchPreview" :columns="previewColumns" max-height="220"/>
       </div>
       <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px">
-        <t-button variant="outline" @click="fillBatchSample">填入示例</t-button>
-        <t-button variant="outline" @click="previewBatch">预览</t-button>
-        <t-button theme="primary" :loading="batching" :disabled="!batchPreview.length" @click="submitBatch">确认应用</t-button>
+        <el-button plain @click="fillBatchSample">填入示例</el-button>
+        <el-button plain @click="previewBatch">预览</el-button>
+        <el-button type="primary" :loading="batching" :disabled="!batchPreview.length" @click="submitBatch">确认应用</el-button>
       </div>
-    </t-dialog>
+    </el-dialog>
 
     <!-- 列配置 -->
-    <t-dialog v-model:visible="columnVisible" header="列配置" :footer="false" width="560px" :close-on-overlay-click="false">
-      <t-checkbox-group v-model="visibleColumns" :options="columnOptions" @change="saveColumns" />
+    <el-dialog v-model="columnVisible" title="列配置"  width="560px" :close-on-click-modal="false">
+      <el-checkbox-group v-model="visibleColumns" :options="columnOptions" @change="saveColumns"/>
       <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
-        <t-button variant="outline" @click="resetColumns">恢复默认</t-button>
-        <t-button theme="primary" @click="columnVisible = false">完成</t-button>
+        <el-button plain @click="resetColumns">恢复默认</el-button>
+        <el-button type="primary" @click="columnVisible = false">完成</el-button>
       </div>
-    </t-dialog>
+    </el-dialog>
 
     <!-- 创建仓库 -->
-    <t-dialog v-model:visible="createVisible" header="创建仓库" :footer="false" width="640px" :close-on-overlay-click="false" destroy-on-close>
-      <t-alert theme="info" class="create-tip">
+    <el-dialog v-model="createVisible" title="创建仓库"  width="640px" :close-on-click-modal="false" destroy-on-close>
+      <el-alert type="info" class="create-tip">
         创建后先配置上游源并同步，再发布生成不可变版本；镜像路径在项目内必须唯一。
-      </t-alert>
-      <t-form ref="createFormRef" :data="createForm" :rules="createRules" label-align="top" @submit="submitCreate">
-        <t-form-item label="仓库名称" name="name" help="仅支持字母、数字及 . _ + -">
-          <t-input v-model="createForm.name" placeholder="例如 oc9-base-x86_64" />
-        </t-form-item>
+      </el-alert>
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-position="top" @submit.prevent="submitCreate">
+        <el-form-item label="仓库名称" name="name" help="仅支持字母、数字及 . _ + -">
+          <el-input v-model="createForm.name" placeholder="例如 oc9-base-x86_64"/>
+        </el-form-item>
         <div class="form-grid">
-          <t-form-item label="包格式" name="package_format">
-            <t-select v-model="createForm.package_format">
-              <t-option value="rpm" label="rpm（RHEL / OpenCloudOS / Rocky / Kylin 系）" />
-              <t-option value="deb" label="deb（Debian / Ubuntu 系）" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="架构" name="arch">
-            <t-select v-model="createForm.arch" :options="ARCH_OPTIONS" />
-          </t-form-item>
-          <t-form-item label="镜像路径" name="mirror_path">
-            <t-input v-model="createForm.mirror_path" placeholder="/repo/oc9/x86_64" />
-          </t-form-item>
+          <el-form-item label="包格式" name="package_format">
+            <el-select v-model="createForm.package_format">
+              <el-option value="rpm" label="rpm（RHEL / OpenCloudOS / Rocky / Kylin 系）"/>
+              <el-option value="deb" label="deb（Debian / Ubuntu 系）"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="架构" name="arch">
+            <el-select v-model="createForm.arch" :options="ARCH_OPTIONS"/>
+          </el-form-item>
+          <el-form-item label="镜像路径" name="mirror_path">
+            <el-input v-model="createForm.mirror_path" placeholder="/repo/oc9/x86_64"/>
+          </el-form-item>
         </div>
-        <t-form-item label="描述">
-          <t-textarea v-model="createForm.description" :autosize="{ minRows: 2 }" />
-        </t-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="createForm.description" :autosize="{ minRows: 2 }"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="createVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="creating">创建</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="createVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="creating">创建</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 安全删除：输入仓库名确认（复刻原版输入名匹配才能删） -->
-    <t-dialog v-model:visible="deleteVisible" header="删除仓库" :footer="false" width="480px" :close-on-overlay-click="false">
-      <t-alert theme="warning">
+    <el-dialog v-model="deleteVisible" title="删除仓库"  width="480px" :close-on-click-modal="false">
+      <el-alert type="warning">
         这将永久删除仓库「{{ deleteRow?.name }}」，包括仓库内的软件包与发布版本，所有引用该仓库的功能将受到影响。
-      </t-alert>
-      <t-form label-align="top" @submit="submitDelete">
-        <t-form-item label="请输入仓库名以确认删除">
-          <t-input v-model="deleteName" :placeholder="deleteRow?.name" />
-        </t-form-item>
+      </el-alert>
+      <el-form label-position="top" @submit.prevent="submitDelete">
+        <el-form-item label="请输入仓库名以确认删除">
+          <el-input v-model="deleteName" :placeholder="deleteRow?.name"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="deleteVisible = false">取消</t-button>
-            <t-button theme="danger" type="submit" :disabled="deleteNameMismatch" :loading="deleteSaving">删除</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="deleteVisible = false">取消</el-button>
+            <el-button type="danger" native-native-type="submit" :disabled="deleteNameMismatch" :loading="deleteSaving">删除</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -178,8 +177,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   repositoryApi,
   repositoryExtraApi,

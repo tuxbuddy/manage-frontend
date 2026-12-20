@@ -3,7 +3,7 @@
 // 改造前每个页面都在 catch 里 MessagePlugin.error(error?.message || 'xxx')，
 // 与拦截器新增的全局提示叠成两条（同一故障两个气泡）。这里用 error.notified
 // 标记让页面提示"让位"，但页面仍然决定失败后的兜底文案。
-import { MessagePlugin } from 'tdesign-vue-next';
+import { ElMessage as MessagePlugin } from 'element-plus';
 
 /** 跨页面通用的后端英文错误→中文；页面自己的表（更具体）优先。 */
 const DEFAULT_ERROR_TEXT: Record<string, string> = {

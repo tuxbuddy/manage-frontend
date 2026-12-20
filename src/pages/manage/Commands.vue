@@ -3,73 +3,73 @@
        命令卡片网格 + 执行参数弹窗 + 命令确认 + 记录轮询 + 重跑/复制）。 -->
   <div class="page-container cmd-page">
     <h3 class="cmd-intro">命令助手为用户提供各种常用且实用操作命令，可按类型筛选命令，选中命令后按表单填写参数并选择主机执行；执行记录支持实时刷新与重跑。</h3>
-    <t-alert theme="info" class="cmd-hint">
+    <el-alert type="info" class="cmd-hint">
       命令由节点 agent 主动拉取执行，节点需开启命令执行能力（<code>execute_commands</code>）且在线。
       未开启或节点离线时，记录会停在「等待执行」，60 分钟内无人领取会自动置为「未执行」——
       命令从未在机器上运行，不是执行超时。
-    </t-alert>
+    </el-alert>
 
-    <t-tabs v-model="activeTab">
-      <t-tab-panel value="1" label="公共命令">
+    <el-tabs v-model="activeTab">
+      <el-tab-pane name="1"  label="公共命令">
         <div class="cmd-toolbar">
           <span class="cmd-toolbar__label">执行类型</span>
-          <t-radio-group v-model="typeFilter" variant="default-filled" @change="reloadCommands">
-            <t-radio-button value="">全部</t-radio-button>
-            <t-radio-button v-for="item in typeOptions" :key="item.value" :value="item.value">{{ item.label }}</t-radio-button>
-          </t-radio-group>
-          <t-input-adornment prepend="标题关键字">
-            <t-input v-model="commandKeyword" clearable style="width: 220px" @enter="reloadCommands" />
-          </t-input-adornment>
-          <t-button theme="primary" @click="reloadCommands">
-            <template #icon><t-icon name="search" /></template>
-          </t-button>
+          <el-radio-group v-model="typeFilter"  @change="reloadCommands">
+            <el-radio-button value="">全部</el-radio-button>
+            <el-radio-button v-for="item in typeOptions" :key="item.value" :value="item.value">{{ item.label }}</el-radio-button>
+          </el-radio-group>
+          <el-input ><template #prefix><span class="input-adorn">标题关键字</span></template>
+            <el-input v-model="commandKeyword" clearable style="width: 220px" @enter="reloadCommands"/>
+          </el-input>
+          <el-button type="primary" @click="reloadCommands">
+            <template #icon><MIcon name="search"/></template>
+          </el-button>
         </div>
-      </t-tab-panel>
-      <t-tab-panel value="3" label="自定义命令">
+      </el-tab-pane>
+      <el-tab-pane name="3"  label="自定义命令">
         <div class="cmd-toolbar">
-          <t-input-adornment prepend="命令标题">
-            <t-input v-model="commandKeyword" clearable style="width: 220px" @enter="reloadCommands" />
-          </t-input-adornment>
-          <t-button theme="primary" @click="reloadCommands">
-            <template #icon><t-icon name="search" /></template>
-          </t-button>
-          <t-button theme="primary" @click="openCreate">
-            <template #icon><t-icon name="add" /></template>
+          <el-input ><template #prefix><span class="input-adorn">命令标题</span></template>
+            <el-input v-model="commandKeyword" clearable style="width: 220px" @enter="reloadCommands"/>
+          </el-input>
+          <el-button type="primary" @click="reloadCommands">
+            <template #icon><MIcon name="search"/></template>
+          </el-button>
+          <el-button type="primary" @click="openCreate">
+            <template #icon><MIcon name="add"/></template>
             新增命令
-          </t-button>
+          </el-button>
         </div>
-      </t-tab-panel>
-      <t-tab-panel value="2" label="执行记录">
+      </el-tab-pane>
+      <el-tab-pane name="2"  label="执行记录">
         <div class="cmd-toolbar">
-          <t-input-adornment prepend="命令标题">
-            <t-input v-model="actionKeyword" clearable style="width: 180px" @enter="reloadActions" />
-          </t-input-adornment>
-          <t-input-adornment prepend="IP">
-            <t-input v-model="actionIp" clearable style="width: 160px" @enter="reloadActions" />
-          </t-input-adornment>
-          <t-select v-model="actionStatus" clearable placeholder="状态" style="width: 130px" @change="reloadActions">
-            <t-option v-for="item in statusOptions" :key="item.value" :value="item.value" :label="item.label" />
-          </t-select>
-          <t-input-adornment prepend="操作人">
-            <t-input v-model="actionOperator" clearable style="width: 140px" @enter="reloadActions" />
-          </t-input-adornment>
-          <t-button theme="primary" @click="reloadActions">
-            <template #icon><t-icon name="search" /></template>
-          </t-button>
-          <t-button variant="outline" theme="danger" @click="cleanupActions">
-            <template #icon><t-icon name="delete" /></template>
+          <el-input ><template #prefix><span class="input-adorn">命令标题</span></template>
+            <el-input v-model="actionKeyword" clearable style="width: 180px" @enter="reloadActions"/>
+          </el-input>
+          <el-input ><template #prefix><span class="input-adorn">IP</span></template>
+            <el-input v-model="actionIp" clearable style="width: 160px" @enter="reloadActions"/>
+          </el-input>
+          <el-select v-model="actionStatus" clearable placeholder="状态" style="width: 130px" @change="reloadActions">
+            <el-option v-for="item in statusOptions" :key="item.value" :value="item.value" :label="item.label"/>
+          </el-select>
+          <el-input ><template #prefix><span class="input-adorn">操作人</span></template>
+            <el-input v-model="actionOperator" clearable style="width: 140px" @enter="reloadActions"/>
+          </el-input>
+          <el-button type="primary" @click="reloadActions">
+            <template #icon><MIcon name="search"/></template>
+          </el-button>
+          <el-button plain type="danger" @click="cleanupActions">
+            <template #icon><MIcon name="delete"/></template>
             清理历史
-          </t-button>
+          </el-button>
         </div>
-      </t-tab-panel>
-    </t-tabs>
+      </el-tab-pane>
+    </el-tabs>
 
     <!-- 命令卡片网格（公共/自定义） -->
     <template v-if="activeTab !== '2'">
-      <t-loading :loading="loading">
-        <t-empty v-if="!loading && commandRows.length === 0" title="暂无命令" />
+      <div v-loading="loading">
+        <el-empty v-if="!loading && commandRows.length === 0" description="暂无命令"/>
         <div v-else class="cmd-grid">
-          <t-card v-for="row in commandRows" :key="row.id" size="small" hover-shadow class="cmd-card">
+          <el-card v-for="row in commandRows" :key="row.id"  hover-shadow class="cmd-card">
             <template #header>
               <div class="cmd-card__head">
                 <div class="cmd-card__title-row">
@@ -82,122 +82,119 @@
             <div class="cmd-card__content" :title="row.detail">{{ row.detail || '暂无说明' }}</div>
             <template #footer>
               <div class="cmd-card__actions">
-                <t-link theme="primary" hover="color" @click="openRun(row)">执行命令</t-link>
-                <t-divider layout="vertical" />
-                <t-link theme="primary" hover="color" @click="copyCommand(row)">复制命令</t-link>
+                <el-link underline="never" theme="primary" hover="color" @click="openRun(row)">执行命令</el-link>
+                <el-divider layout="vertical"/>
+                <el-link underline="never" theme="primary" hover="color" @click="copyCommand(row)">复制命令</el-link>
                 <template v-if="!row.builtin">
-                  <t-divider layout="vertical" />
-                  <t-link theme="primary" hover="color" @click="openEdit(row)">修改命令</t-link>
-                  <t-divider layout="vertical" />
-                  <t-link theme="danger" hover="color" @click="removeCommand(row)">删除命令</t-link>
+                  <el-divider layout="vertical"/>
+                  <el-link underline="never" theme="primary" hover="color" @click="openEdit(row)">修改命令</el-link>
+                  <el-divider layout="vertical"/>
+                  <el-link underline="never" theme="danger" hover="color" @click="removeCommand(row)">删除命令</el-link>
                 </template>
               </div>
             </template>
-          </t-card>
+          </el-card>
         </div>
-      </t-loading>
-      <t-pagination
+      </div>
+      <el-pagination
         v-if="commandTotal > commandPageSize"
         v-model="commandPage"
         v-model:page-size="commandPageSize"
         :total="commandTotal"
         style="margin-top: 12px; justify-content: flex-end"
-        @change="loadCommands"
-      />
+        @change="loadCommands"/>
     </template>
 
     <!-- 执行记录 -->
     <template v-else>
-      <t-loading :loading="actionLoading">
-        <t-empty v-if="!actionLoading && actionRows.length === 0" title="暂无执行记录（执行一条命令后会出现在这里）" />
-        <t-table v-else row-key="id" hover stripe :data="actionRows" :columns="actionColumns">
+      <div v-loading="actionLoading">
+        <el-empty v-if="!actionLoading && actionRows.length === 0" description="暂无执行记录（执行一条命令后会出现在这里）"/>
+        <MTable v-else row-key="id" hover stripe :data="actionRows" :columns="actionColumns">
           <template #index="{ rowIndex }">{{ (actionPage - 1) * actionPageSize + rowIndex + 1 }}</template>
           <template #status="{ row }">
-            <t-tag v-if="row.status === 'running'" theme="primary" light>
-              <t-icon name="loading" spin style="margin-right: 4px" />执行中
-            </t-tag>
-            <t-tooltip v-else-if="statusHint(row)" :content="statusHint(row)" placement="top-left">
-              <t-tag :theme="statusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</t-tag>
-            </t-tooltip>
-            <t-tag v-else :theme="statusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</t-tag>
+            <el-tag v-if="row.status === 'running'" type="primary" light>
+              <MIcon name="loading" spin style="margin-right: 4px"/>执行中
+            </el-tag>
+            <el-tooltip v-else-if="statusHint(row)" :content="statusHint(row)" placement="top-left">
+              <el-tag :type="statusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</el-tag>
+            </el-tooltip>
+            <el-tag v-else :type="statusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</el-tag>
           </template>
           <template #agent_ip="{ row }">{{ row.agent_ip || '-' }}</template>
           <template #created_display="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
           <template #action="{ row }">
-            <t-space size="8px" separator="|">
-              <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
-              <t-link theme="primary" @click="rerun(row)">重跑</t-link>
-            </t-space>
+            <el-space :size="8" separator="|">
+              <el-link underline="never" theme="primary" @click="openDetail(row)">查看详情</el-link>
+              <el-link underline="never" theme="primary" @click="rerun(row)">重跑</el-link>
+            </el-space>
           </template>
-        </t-table>
-      </t-loading>
-      <t-pagination
+        </MTable>
+      </div>
+      <el-pagination
         v-if="actionTotal > actionPageSize"
         v-model="actionPage"
         v-model:page-size="actionPageSize"
         :total="actionTotal"
         style="margin-top: 12px; justify-content: flex-end"
-        @change="loadActions"
-      />
+        @change="loadActions"/>
     </template>
 
     <!-- 新建 / 编辑命令 -->
-    <t-dialog v-model:visible="formVisible" :header="form.id ? '编辑命令' : '新增命令'" :footer="false" width="720px" :close-on-overlay-click="false">
-      <t-form :data="form" label-align="top" @submit="submitForm">
+    <el-dialog v-model="formVisible" :title="form.id ? '编辑命令' : '新增命令'"  width="720px" :close-on-click-modal="false">
+      <el-form :model="form" label-position="top" @submit.prevent="submitForm">
         <div class="form-grid">
-          <t-form-item label="命令名称" name="title" required-mark help="最多 50 字">
-            <t-input v-model="form.title" :maxlength="50" placeholder="例如：查看 Nginx 错误日志" />
-          </t-form-item>
-          <t-form-item label="超时时间" name="timeout_sec" help="1-15 分钟">
-            <t-input-number v-model="form.timeoutMin" :min="1" :max="15" theme="column" style="width: 120px" />
-          </t-form-item>
+          <el-form-item label="命令名称" name="title" required-mark help="最多 50 字">
+            <el-input v-model="form.title" :maxlength="50" placeholder="例如：查看 Nginx 错误日志"/>
+          </el-form-item>
+          <el-form-item label="超时时间" name="timeout_sec" help="1-15 分钟">
+            <el-input-number v-model="form.timeoutMin" :min="1" :max="15"  style="width: 120px"/>
+          </el-form-item>
         </div>
-        <t-form-item label="命令描述" name="detail" required-mark help="最多 256 字">
-          <t-input v-model="form.detail" :maxlength="256" placeholder="给使用者看的用途说明" />
-        </t-form-item>
-        <t-form-item label="示例命令" name="content" required-mark>
-          <t-textarea
+        <el-form-item label="命令描述" name="detail" required-mark help="最多 256 字">
+          <el-input v-model="form.detail" :maxlength="256" placeholder="给使用者看的用途说明"/>
+        </el-form-item>
+        <el-form-item label="示例命令" name="content" required-mark>
+          <el-input
             v-model="form.content"
             :autosize="{ minRows: 4, maxRows: 8 }"
-            placeholder="支持 {param} 占位符，例如：tail -n {lines} {path}"
-          />
-        </t-form-item>
+            placeholder="支持 {param} 占位符，例如：tail -n {lines} {path}"/>
+        </el-form-item>
 
-        <t-form-item label="输入参数">
+        <el-form-item label="输入参数">
           <div class="param-editor">
             <div v-for="(param, index) in form.params" :key="index" class="param-row">
-              <t-input v-model="param.name" placeholder="名称" style="width: 120px" />
-              <t-select v-model="param.type" style="width: 100px">
-                <t-option value="input" label="input" />
-                <t-option value="list" label="list" />
-              </t-select>
-              <t-input v-model="param.describe" placeholder="说明" style="width: 150px" />
-              <t-input v-model="param.default" placeholder="默认值" style="width: 110px" />
-              <t-input v-if="param.type === 'list'" v-model="param.optionsText" placeholder="选项，逗号分隔" style="width: 170px" />
-              <t-checkbox v-model="param.required">必填</t-checkbox>
-              <t-button variant="text" size="small" theme="danger" @click="removeParam(index)">删除</t-button>
+              <el-input v-model="param.name" placeholder="名称" style="width: 120px"/>
+              <el-select v-model="param.type" style="width: 100px">
+                <el-option value="input" label="input"/>
+                <el-option value="list" label="list"/>
+              </el-select>
+              <el-input v-model="param.describe" placeholder="说明" style="width: 150px"/>
+              <el-input v-model="param.default" placeholder="默认值" style="width: 110px"/>
+              <el-input v-if="param.type === 'list'" v-model="param.optionsText" placeholder="选项，逗号分隔" style="width: 170px"/>
+              <el-checkbox v-model="param.required">必填</el-checkbox>
+              <el-button text size="small" type="danger" @click="removeParam(index)">删除</el-button>
             </div>
-            <t-button variant="dashed" size="small" @click="addParam">添加参数</t-button>
+            <el-button plain size="small" @click="addParam">添加参数</el-button>
             <p class="cmd-tip">
               占位符写法为 <code>{name}</code>，名称需与参数一致；下发时参数值会自动加单引号，模板里不要再手动加引号。
             </p>
           </div>
-        </t-form-item>
+        </el-form-item>
 
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="formVisible = false">关闭</t-button>
-            <t-button theme="primary" type="submit" :loading="saving">提交</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="formVisible = false">关闭</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="saving">提交</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 执行命令（参数 + 目标主机） -->
-    <t-dialog v-model:visible="runVisible" :header="runCommand ? (isRun ? '执行命令' : '查看命令') : ''" :footer="false" width="680px" :close-on-overlay-click="false">
+    <el-dialog v-model="runVisible" :title="runCommand ? (isRun ? '执行命令' : '查看命令') : ''"  width="680px" :close-on-click-modal="false">
       <template v-if="runCommand">
-        <t-collapse default-value="content">
-          <t-collapse-panel value="content" header="命令内容">
+        <el-collapse :model="['content']">
+          <el-collapse-item name="content"  title="命令内容">
             <div class="detail-grid">
               <div class="detail-item"><span>命令名称</span><b>{{ runCommand.title }}</b></div>
               <div class="detail-item"><span>命令类型</span><b>{{ typeText(runCommand.type) }}</b></div>
@@ -205,65 +202,63 @@
               <div class="detail-item"><span>超时时间</span><b>{{ Math.round(runCommand.timeout_sec / 60) }} min</b></div>
             </div>
             <pre class="cmd-code">{{ runCommand.content }}</pre>
-          </t-collapse-panel>
-          <t-collapse-panel v-if="(runCommand.params || []).length" value="params" header="输入参数">
-            <t-form label-align="top">
-              <t-form-item
+          </el-collapse-item>
+          <el-collapse-item name="params" v-if="(runCommand.params || []).length"  title="输入参数">
+            <el-form label-position="top">
+              <el-form-item
                 v-for="param in runCommand.params"
                 :key="param.name"
                 :label="param.describe || param.name"
-                :required-mark="param.required"
-              >
-                <t-select v-if="param.type === 'list'" v-model="runParams[param.name]">
-                  <t-option v-for="option in param.options || []" :key="option" :value="option" :label="option" />
-                </t-select>
-                <t-input v-else v-model="runParams[param.name]" :placeholder="param.name" />
-              </t-form-item>
-            </t-form>
-          </t-collapse-panel>
-          <t-collapse-panel value="hosts" header="选择主机">
+                :required-mark="param.required">
+                <el-select v-if="param.type === 'list'" v-model="runParams[param.name]">
+                  <el-option v-for="option in param.options || []" :key="option" :value="option" :label="option"/>
+                </el-select>
+                <el-input v-else v-model="runParams[param.name]" :placeholder="param.name"/>
+              </el-form-item>
+            </el-form>
+          </el-collapse-item>
+          <el-collapse-item name="hosts"  title="选择主机">
             <div class="cmd-toolbar">
-              <t-input v-model="hostKeyword" clearable placeholder="搜索 IP / 主机名，可逗号分隔多个" style="width: 280px" />
+              <el-input v-model="hostKeyword" clearable placeholder="搜索 IP / 主机名，可逗号分隔多个" style="width: 280px"/>
             </div>
-            <t-table
+            <MTable
               row-key="id"
               :data="hostCandidates"
               :columns="hostColumns"
               max-height="280"
               :selected-row-keys="runAgentIds"
               :ellipsis="true"
-              @select-change="(keys: number[]) => (runAgentIds = keys)"
-            >
+              @select-change="(keys: number[]) => (runAgentIds = keys)">
               <template #status="{ row }">
-                <t-tag :theme="row.online === 'online' ? 'success' : 'default'" light>{{ row.online === 'online' ? '在线' : '离线' }}</t-tag>
+                <el-tag :type="row.online === 'online' ? 'success' : 'default'" light>{{ row.online === 'online' ? '在线' : '离线' }}</el-tag>
               </template>
-            </t-table>
+            </MTable>
             <p class="cmd-tip">
               节点需开启命令执行能力（<code>execute_commands</code>）才会领取命令；未开启或离线时记录会停在「等待执行」，
               60 分钟后置为「未执行」，不会真正执行。
             </p>
-          </t-collapse-panel>
-        </t-collapse>
+          </el-collapse-item>
+        </el-collapse>
         <div v-if="previewLine" class="cmd-preview">
           <div class="cmd-tip">渲染后的命令（可复制至设备上执行）：</div>
           <pre class="cmd-code">{{ previewLine }}</pre>
         </div>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="runVisible = false">关闭</t-button>
-            <t-button variant="outline" :loading="previewing" @click="previewCommandLine">预览</t-button>
-            <t-button theme="primary" :loading="running" @click="confirmRun">执行</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="runVisible = false">关闭</el-button>
+            <el-button plain :loading="previewing" @click="previewCommandLine">预览</el-button>
+            <el-button type="primary" :loading="running" @click="confirmRun">执行</el-button>
+          </el-space>
         </div>
       </template>
-    </t-dialog>
+    </el-dialog>
 
     <!-- 执行详情 -->
-    <t-drawer v-model:visible="detailVisible" header="任务详情" size="680px" :footer="false" @close="onDetailClose">
-      <t-loading :loading="detailLoading">
+    <el-drawer v-model="detailVisible" title="任务详情" size="680px"  @close="onDetailClose">
+      <div v-loading="detailLoading">
         <template v-if="detail">
           <div class="detail-grid">
-            <div class="detail-item"><span>状态</span><t-tag :theme="statusTheme(detail.status)" light>{{ actionStatusLabel(detail.status, detail.error) }}</t-tag></div>
+            <div class="detail-item"><span>状态</span><el-tag :type="statusTheme(detail.status)" light>{{ actionStatusLabel(detail.status, detail.error) }}</el-tag></div>
             <div class="detail-item"><span>退出码</span><b>{{ actionExitCodeText(detail.exit_code, detail.started_at) }}</b></div>
             <div class="detail-item"><span>命令</span><b>{{ detail.command_title }}</b></div>
             <div class="detail-item"><span>节点</span><b>{{ detail.agent_hostname }} · {{ detail.agent_ip }}</b></div>
@@ -273,13 +268,12 @@
             <div class="detail-item"><span>结束时间</span><b>{{ formatTime(detail.finished_at) }}</b></div>
           </div>
 
-          <t-alert
+          <el-alert
             v-if="detailNotice"
             :theme="detailNotice.theme"
             :message="detailNotice.title"
             :description="detailNotice.text"
-            class="cmd-alert"
-          />
+            class="cmd-alert"/>
 
           <h4 class="detail-title">命令内容</h4>
           <pre class="cmd-code">{{ detail.command_line }}</pre>
@@ -289,11 +283,11 @@
 
           <h4 class="detail-title">输出内容</h4>
           <pre class="cmd-code cmd-output">{{ detail.output || actionOutputPlaceholder(detail.status, detail.error) }}</pre>
-          <t-tag v-if="detail.output_truncated" theme="warning" light>输出已截断</t-tag>
+          <el-tag v-if="detail.output_truncated" type="warning" light>输出已截断</el-tag>
           <p v-if="detail.error" class="cmd-error">服务端信息：{{ failureReason(detail.error) }}</p>
         </template>
-      </t-loading>
-    </t-drawer>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -302,8 +296,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePolling } from '@/manage/usePolling';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   commandApi,
   manageApi,

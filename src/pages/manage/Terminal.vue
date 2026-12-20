@@ -8,51 +8,48 @@
     </h3>
 
     <div class="term-toolbar">
-      <t-select v-model="agentId" filterable clearable placeholder="选择主机（当前部门）" style="width: 320px" :disabled="connected">
-        <t-option
+      <el-select v-model="agentId" filterable clearable placeholder="选择主机（当前部门）" style="width: 320px" :disabled="connected">
+        <el-option
           v-for="agent in agents"
           :key="agent.id"
           :value="agent.id"
-          :label="`${agent.hostname || agent.ip}（${agent.ip}）${agent.online === 'online' ? ' · 在线' : ' · 离线'}`"
-        />
-      </t-select>
-      <t-tooltip v-if="!connected" :content="agentId ? '建立到目标主机的终端会话' : '请先选择目标主机'" :disabled="!!agentId">
+          :label="`${agent.hostname || agent.ip}（${agent.ip}）${agent.online === 'online' ? ' · 在线' : ' · 离线'}`"/>
+      </el-select>
+      <el-tooltip v-if="!connected" :content="agentId ? '建立到目标主机的终端会话' : '请先选择目标主机'" :disabled="!!agentId">
         <span>
-          <t-button theme="primary" :loading="connecting" :disabled="!agentId" @click="connect">
+          <el-button type="primary" :loading="connecting" :disabled="!agentId" @click="connect">
             连接终端
-          </t-button>
+          </el-button>
         </span>
-      </t-tooltip>
-      <t-button v-else variant="outline" theme="danger" @click="disconnect()">断开会话</t-button>
-      <t-tag v-if="session" :theme="state === 'active' ? 'success' : 'default'" light>
+      </el-tooltip>
+      <el-button v-else plain type="danger" @click="disconnect()">断开会话</el-button>
+      <el-tag v-if="session" :type="state === 'active' ? 'success' : 'default'" light>
         {{ state === 'active' ? '会话中' : '已断开' }} · #{{ session.id }}
-      </t-tag>
+      </el-tag>
       <span v-if="session" class="term-hint">主机：{{ currentAgentLabel }}</span>
     </div>
 
-    <t-alert
-      theme="info"
+    <el-alert
+      type="info"
       message="终端依赖节点 agent 开启命令执行与远程终端能力（execute_commands + enable_terminal，单机面板本机 agent 默认开启）；节点离线或未开启时不会产生输出。"
-      class="term-notice"
-    />
+      class="term-notice"/>
 
     <div class="term-screen">
-      <t-loading :loading="connecting">
+      <div v-loading="connecting">
         <pre ref="screenRef" class="term-output"></pre>
         <div v-if="!hasOutput" class="term-placeholder">{{ placeholderText }}</div>
         <div v-if="connectionNotice" class="term-reconnect">{{ connectionNotice }}</div>
-      </t-loading>
+      </div>
     </div>
 
     <div class="term-input-row">
-      <t-input
+      <el-input
         v-model="commandInput"
         :disabled="!connected || state !== 'active'"
         :placeholder="state === 'active' ? '输入命令后回车执行（↑/↓ 可翻阅本次历史）' : '未连接'"
         @enter="sendLine"
-        @keydown="onKeydown"
-      />
-      <t-button theme="primary" :disabled="!connected || state !== 'active'" @click="sendLine">发送</t-button>
+        @keydown="onKeydown"/>
+      <el-button type="primary" :disabled="!connected || state !== 'active'" @click="sendLine">发送</el-button>
     </div>
   </div>
 </template>
@@ -60,7 +57,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
 import { useProjectScope } from '@/manage/projectScope';
 import { usePolling } from '@/manage/usePolling';

@@ -5,10 +5,10 @@
       <span class="info-tabs__item">部门信息</span>
     </div>
 
-    <t-loading :loading="loading">
+    <div v-loading="loading">
       <div v-if="!loading && !project" class="info-empty">
-        <t-empty :title="noProjects ? '暂未创建部门' : '部门不存在或无权限'" />
-        <t-button v-if="noProjects" theme="primary" @click="goAllProjects">前往创建部门</t-button>
+        <el-empty :description="noProjects ? '暂未创建部门' : '部门不存在或无权限'"/>
+        <el-button v-if="noProjects" type="primary" @click="goAllProjects">前往创建部门</el-button>
       </div>
       <div v-else class="info-panel">
         <div class="info-grid">
@@ -27,41 +27,40 @@
         </div>
 
         <div class="info-actions">
-          <t-button theme="primary" @click="openEdit">修改部门</t-button>
-          <t-button variant="text" @click="goList">全部部门</t-button>
-          <t-button variant="text" @click="goMembers">成员管理</t-button>
+          <el-button type="primary" @click="openEdit">修改部门</el-button>
+          <el-button text @click="goList">全部部门</el-button>
+          <el-button text @click="goMembers">成员管理</el-button>
         </div>
       </div>
-    </t-loading>
+    </div>
 
-    <t-dialog
-      v-model:visible="editVisible"
-      header="修改部门"
-      :footer="false"
+    <el-dialog
+      v-model="editVisible"
+      title="修改部门"
+      
       width="480px"
-      :close-on-overlay-click="false"
-    >
-      <t-form :data="form" label-align="top" @submit="submitEdit">
-        <t-form-item label="部门名称">
-          <t-input v-model="form.name" placeholder="请输入部门名称" />
-        </t-form-item>
-        <t-form-item label="英文简称">
-          <t-input v-model="form.en_name" placeholder="例如：prod" />
-        </t-form-item>
-        <t-form-item label="所属组织">
-          <t-input v-model="form.organization" placeholder="例如：部门组织" />
-        </t-form-item>
-        <t-form-item label="描述">
-          <t-textarea v-model="form.description" :autosize="{ minRows: 2, maxRows: 4 }" />
-        </t-form-item>
+      :close-on-click-modal="false">
+      <el-form :model="form" label-position="top" @submit.prevent="submitEdit">
+        <el-form-item label="部门名称">
+          <el-input v-model="form.name" placeholder="请输入部门名称"/>
+        </el-form-item>
+        <el-form-item label="英文简称">
+          <el-input v-model="form.en_name" placeholder="例如：prod"/>
+        </el-form-item>
+        <el-form-item label="所属组织">
+          <el-input v-model="form.organization" placeholder="例如：部门组织"/>
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="form.description" :autosize="{ minRows: 2, maxRows: 4 }"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="editVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="saving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="editVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="saving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -69,7 +68,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, type Project, type ProjectMember } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { formatTime } from '@/manage/format';

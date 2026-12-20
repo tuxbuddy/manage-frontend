@@ -3,109 +3,108 @@
     <ToolBox @create="openCreate">
       <template #left>
         <span class="ops-title">运维任务</span>
-        <t-button theme="primary" @click="openCreate">
-          <template #icon><t-icon name="add" /></template>
+        <el-button type="primary" @click="openCreate">
+          <template #icon><MIcon name="add"/></template>
           新建任务
-        </t-button>
-        <t-button variant="outline" :loading="loading" @click="load">
-          <template #icon><t-icon name="refresh" /></template>
+        </el-button>
+        <el-button plain :loading="loading" @click="load">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button variant="outline" theme="danger" @click="cleanupTasks">
-          <template #icon><t-icon name="delete" /></template>
+        </el-button>
+        <el-button plain type="danger" @click="cleanupTasks">
+          <template #icon><MIcon name="delete"/></template>
           清理历史
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
     <SearchBox show-reset @query="reload" @reset="clearFilters">
-      <t-form-item label="状态">
-        <t-select v-model="status" style="width: 170px">
-          <t-option value="" label="全部状态" />
-          <t-option value="pending" label="等待执行" />
-          <t-option value="running" label="执行中" />
-          <t-option value="success" label="已完成" />
-          <t-option value="partial_success" label="部分成功" />
-          <t-option value="failed" label="失败" />
-          <t-option value="canceled" label="已取消" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="动作">
-        <t-select v-model="action" style="width: 200px">
-          <t-option value="" label="全部动作" />
-          <t-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label" />
-        </t-select>
-      </t-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="status" style="width: 170px">
+          <el-option value="" label="全部状态"/>
+          <el-option value="pending" label="等待执行"/>
+          <el-option value="running" label="执行中"/>
+          <el-option value="success" label="已完成"/>
+          <el-option value="partial_success" label="部分成功"/>
+          <el-option value="failed" label="失败"/>
+          <el-option value="canceled" label="已取消"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="动作">
+        <el-select v-model="action" style="width: 200px">
+          <el-option value="" label="全部动作"/>
+          <el-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label"/>
+        </el-select>
+      </el-form-item>
     </SearchBox>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="暂无运维任务" />
-      <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
+    <div v-loading="loading">
+      <el-empty v-if="!loading && rows.length === 0" description="暂无运维任务"/>
+      <MTable v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
         <template #status="{ row }">
-          <t-tag :theme="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
+          <el-tag :type="statusTheme(row.status)" light>{{ statusLabel(row.status) }}</el-tag>
         </template>
         <!-- 插槽名必须与「操作」列的 colKey 一致：此前写成 #action，把同名的
              「动作」列整个顶掉，导致动作名不显示、操作列空白。 -->
         <template #action_op="{ row }">
-          <t-space size="8px" separator="|">
-            <t-link theme="primary" @click="openDetail(row)">详情</t-link>
-            <t-link v-if="['pending', 'running'].includes(row.status)" theme="danger" @click="cancel(row)">取消</t-link>
-            <t-link v-if="['failed', 'partial_success', 'canceled'].includes(row.status)" theme="primary" @click="retry(row)">重试</t-link>
-          </t-space>
+          <el-space :size="8" separator="|">
+            <el-link underline="never" theme="primary" @click="openDetail(row)">详情</el-link>
+            <el-link underline="never" v-if="['pending', 'running'].includes(row.status)" theme="danger" @click="cancel(row)">取消</el-link>
+            <el-link underline="never" v-if="['failed', 'partial_success', 'canceled'].includes(row.status)" theme="primary" @click="retry(row)">重试</el-link>
+          </el-space>
         </template>
-      </t-table>
-    </t-loading>
-    <t-pagination
+      </MTable>
+    </div>
+    <el-pagination
       v-if="total > 0"
       v-model="page"
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="() => load()"
-    />
+      @change="() => load()"/>
   </div>
 
-  <t-dialog v-model:visible="createVisible" header="新建运维任务" :footer="false" width="720px">
-    <t-form :data="form" label-align="top" @submit="submitCreate">
-      <t-form-item label="动作">
-        <t-select v-model="form.action" @change="onActionChange">
-          <t-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="目标节点">
-        <t-select v-model="form.agent_ids" multiple filterable clearable>
-          <t-option v-for="agent in agents" :key="agent.id" :value="agent.id"
-            :label="`${agent.hostname || agent.ip}（${agent.ip}）`" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="载荷 JSON">
-        <t-textarea v-model="form.payload" :autosize="{ minRows: 6, maxRows: 14 }"
+  <el-dialog v-model="createVisible" title="新建运维任务"  width="720px">
+    <el-form :model="form" label-position="top" @submit.prevent="submitCreate">
+      <el-form-item label="动作">
+        <el-select v-model="form.action" @change="onActionChange">
+          <el-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="目标节点">
+        <el-select v-model="form.agent_ids" multiple filterable clearable>
+          <el-option v-for="agent in agents" :key="agent.id" :value="agent.id"
+            :label="`${agent.hostname || agent.ip}（${agent.ip}）`"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="载荷 JSON">
+        <el-input type="textarea" v-model="form.payload" :autosize="{ minRows: 6, maxRows: 14 }"
           placeholder='例如 restart: {"reason":"maintenance"}；config_push: {"files":[{"path":"/etc/x.conf","content":"..."}]}；file_pull: {"local_path":"/var/log/messages"}；plugin_action: {"plugin":"sysinfo-collector","action":"status"}' />
-      </t-form-item>
+      </el-form-item>
       <p class="manage-tip">
         节点 agent 需开启运维能力（enable_ops）；升级/重启/包安装还需分别开启
         allow_upgrade / allow_restart / allow_package_install——以各节点 agent 配置为准。
       </p>
       <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="createVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="creating">下发</t-button>
+        <el-button plain @click="createVisible = false">取消</el-button>
+        <el-button type="primary" native-native-type="submit" :loading="creating">下发</el-button>
       </div>
-    </t-form>
-  </t-dialog>
+    </el-form>
+  </el-dialog>
 
-  <t-drawer v-model:visible="detailVisible" :header="`任务详情 · #${detail?.id || ''}`" size="760px" :footer="false">
-    <t-loading :loading="detailLoading">
+  <el-drawer v-model="detailVisible" :title="`任务详情 · #${detail?.id || ''}`" size="760px" >
+    <div v-loading="detailLoading">
       <template v-if="detail">
         <p class="manage-tip">
           {{ actionLabel(detail.action) }} · {{ statusLabel(detail.status) }} · {{ summaryLabel(detail.summary) }}
         </p>
         <!-- 失败原因置顶：详情此前只有一张 target 表，用户要自己在「消息」列里找 -->
-        <t-alert v-if="detail.reason" theme="error" :message="failureReason(detail.reason)" class="detail-reason" />
+        <el-alert v-if="detail.reason" type="error" :message="failureReason(detail.reason)" class="detail-reason"/>
         <h4 class="detail-title">任务载荷</h4>
         <pre class="manage-code">{{ JSON.stringify(detail.payload, null, 2) }}</pre>
-        <t-table row-key="id" size="small" :data="detail.targets || []" :columns="targetColumns">
+        <MTable row-key="id" size="small" :data="detail.targets || []" :columns="targetColumns">
           <template #target_status="{ row }">
-            <t-tag :theme="statusTheme(row.status)" variant="light">{{ statusLabel(row.status) }}</t-tag>
+            <el-tag :type="statusTheme(row.status)" effect="light">{{ statusLabel(row.status) }}</el-tag>
           </template>
           <template #hostname="{ row }">
             <!-- 节点记录已删除时主机名取不到：明确标出来，空白会让人以为是加载失败 -->
@@ -119,10 +118,10 @@
           <template #result="{ row }">
             <pre class="manage-code manage-result">{{ JSON.stringify(row.result || {}, null, 2) }}</pre>
           </template>
-        </t-table>
+        </MTable>
       </template>
-    </t-loading>
-  </t-drawer>
+    </div>
+  </el-drawer>
 </template>
 
 <script setup lang="ts">
@@ -130,8 +129,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { instanceApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';

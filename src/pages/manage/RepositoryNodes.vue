@@ -6,24 +6,24 @@
         <span class="repo-page-header__title">仓库节点</span>
         <span class="repo-page-header__count">{{ rows.length }} 个节点</span>
       </div>
-      <t-space size="10px">
-        <t-button variant="outline" @click="reload">
-          <template #icon><t-icon name="refresh" /></template>
+      <el-space :size="10">
+        <el-button plain @click="reload">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button variant="outline" @click="openRegister">
-          <template #icon><t-icon name="user-add" /></template>
+        </el-button>
+        <el-button plain @click="openRegister">
+          <template #icon><MIcon name="user-add"/></template>
           手动注册
-        </t-button>
-        <t-button theme="primary" @click="openCreate">
-          <template #icon><t-icon name="add" /></template>
+        </el-button>
+        <el-button type="primary" @click="openCreate">
+          <template #icon><MIcon name="add"/></template>
           新建节点
-        </t-button>
-      </t-space>
+        </el-button>
+      </el-space>
     </div>
 
-    <t-tabs v-model="activeTab" class="node-tabs">
-      <t-tab-panel value="nodes" label="节点列表">
+    <el-tabs v-model="activeTab" class="node-tabs">
+      <el-tab-pane name="nodes"  label="节点列表">
         <div class="node-stats">
       <div class="node-stat">
         <div class="node-stat__label">节点总数</div>
@@ -44,21 +44,21 @@
         </div>
 
         <SearchBox show-reset @query="reload" @reset="clearFilters">
-      <t-form-item label="状态">
-        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px" />
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称、地址或根路径" @enter="reload" />
-      </t-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px"/>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" clearable placeholder="名称、地址或根路径" @enter="reload"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-table row-key="id" :data="rows" :columns="columns" :loading="loading" stripe hover>
+    <MTable row-key="id" :data="rows" :columns="columns" :loading="loading" stripe hover>
       <template #kind="{ row }">
-        <t-tag v-if="row.kind === 'remote'" theme="primary" light variant="light-outline">remote</t-tag>
-        <t-tag v-else theme="default" light>local</t-tag>
+        <el-tag v-if="row.kind === 'remote'" type="primary" light effect="plain">remote</el-tag>
+        <el-tag v-else type="info" light>local</el-tag>
       </template>
       <template #status="{ row }">
-        <t-tag :theme="statusTheme(row.status)" light>{{ statusText(row.status) }}</t-tag>
+        <el-tag :type="statusTheme(row.status)" light>{{ statusText(row.status) }}</el-tag>
       </template>
       <template #last_probe="{ row }">
         {{ formatTime(row.last_probe_at) }}
@@ -70,212 +70,211 @@
         {{ formatTime(row.last_heartbeat_at) }}
       </template>
       <template #action="{ row }">
-        <t-space size="8px" separator="|">
-          <t-link theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
+        <el-space :size="8" separator="|">
+          <el-link underline="never" theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
             {{ probingId === row.id ? '探测中…' : '立即探测' }}
-          </t-link>
-          <t-link theme="primary" @click="openOverview(row)">详情</t-link>
-          <t-link v-if="row.kind === 'remote'" theme="primary" @click="openAccess(row, 'install')">接入</t-link>
-          <t-link theme="danger" @click="onDelete(row)">删除</t-link>
-        </t-space>
+          </el-link>
+          <el-link underline="never" theme="primary" @click="openOverview(row)">详情</el-link>
+          <el-link underline="never" v-if="row.kind === 'remote'" theme="primary" @click="openAccess(row, 'install')">接入</el-link>
+          <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+        </el-space>
       </template>
-    </t-table>
-      </t-tab-panel>
+    </MTable>
+      </el-tab-pane>
 
-      <t-tab-panel value="sources" label="节点 RPM 安装源">
+      <el-tab-pane name="sources"  label="节点 RPM 安装源">
         <SearchBox :show-query="false">
-          <t-form-item label="仓库">
-            <t-select v-model="sourceRepoId" filterable :options="repoOptions" placeholder="选择仓库" style="width: 320px" @change="loadInstallSources" />
-          </t-form-item>
+          <el-form-item label="仓库">
+            <el-select v-model="sourceRepoId" filterable :options="repoOptions" placeholder="选择仓库" style="width: 320px" @change="loadInstallSources"/>
+          </el-form-item>
         </SearchBox>
         <div class="node-panel-actions">
-          <t-button theme="primary" size="small" :disabled="!sourceRepoId" @click="openSourceDialog">
-            <template #icon><t-icon name="add" /></template>
+          <el-button type="primary" size="small" :disabled="!sourceRepoId" @click="openSourceDialog">
+            <template #icon><MIcon name="add"/></template>
             添加安装源
-          </t-button>
+          </el-button>
         </div>
-        <t-table row-key="id" :data="installSources" :columns="sourceColumns" :loading="sourceLoading" stripe hover>
+        <MTable row-key="id" :data="installSources" :columns="sourceColumns" :loading="sourceLoading" stripe hover>
           <template #source_action="{ row }">
-            <t-link theme="danger" @click="removeInstallSource(row)">删除</t-link>
+            <el-link underline="never" theme="danger" @click="removeInstallSource(row)">删除</el-link>
           </template>
-        </t-table>
-      </t-tab-panel>
+        </MTable>
+      </el-tab-pane>
 
-      <t-tab-panel value="allowlist" label="注册白名单">
+      <el-tab-pane name="allowlist"  label="注册白名单">
         <div class="node-panel-actions">
-          <t-button theme="primary" size="small" @click="openAllowDialog">
-            <template #icon><t-icon name="add" /></template>
+          <el-button type="primary" size="small" @click="openAllowDialog">
+            <template #icon><MIcon name="add"/></template>
             添加白名单
-          </t-button>
+          </el-button>
         </div>
-        <t-table row-key="id" :data="allowlists" :columns="allowColumns" :loading="allowLoading" stripe hover>
+        <MTable row-key="id" :data="allowlists" :columns="allowColumns" :loading="allowLoading" stripe hover>
           <template #allow_action="{ row }">
-            <t-link theme="danger" @click="removeAllowlist(row)">删除</t-link>
+            <el-link underline="never" theme="danger" @click="removeAllowlist(row)">删除</el-link>
           </template>
-        </t-table>
-      </t-tab-panel>
-    </t-tabs>
+        </MTable>
+      </el-tab-pane>
+    </el-tabs>
 
-    <t-dialog
-      v-model:visible="createVisible"
-      header="新建仓库节点"
-      :footer="false"
+    <el-dialog
+      v-model="createVisible"
+      title="新建仓库节点"
+      
       width="640px"
-      :close-on-overlay-click="false"
-      destroy-on-close
-    >
-      <t-alert v-if="createdToken" theme="success" class="create-token">
+      :close-on-click-modal="false"
+      destroy-on-close>
+      <el-alert v-if="createdToken" type="success" class="create-token">
         节点已创建。一次性注册令牌（仅显示一次）：
         <code>{{ createdToken }}</code>
-      </t-alert>
-      <t-form :data="form" label-align="top" @submit="submitCreate">
-        <t-form-item label="节点名称" help="必填，项目内唯一">
-          <t-input v-model="form.name" />
-        </t-form-item>
-        <t-form-item label="类型">
-          <t-radio-group v-model="form.kind">
-            <t-radio-button value="local">local（本机镜像目录）</t-radio-button>
-            <t-radio-button value="remote">remote（远程存储节点）</t-radio-button>
-          </t-radio-group>
-        </t-form-item>
+      </el-alert>
+      <el-form :model="form" label-position="top" @submit.prevent="submitCreate">
+        <el-form-item label="节点名称" help="必填，项目内唯一">
+          <el-input v-model="form.name"/>
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-radio-group v-model="form.kind">
+            <el-radio-button value="local">local（本机镜像目录）</el-radio-button>
+            <el-radio-button value="remote">remote（远程存储节点）</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <template v-if="form.kind === 'remote'">
-          <t-form-item label="存储地址" help="例如 https://node.example.com:8090">
-            <t-input v-model="form.base_url" placeholder="https://" />
-          </t-form-item>
-          <t-form-item label="根路径">
-            <t-input v-model="form.root_path" placeholder="/data/repository-storage" />
-          </t-form-item>
+          <el-form-item label="存储地址" help="例如 https://node.example.com:8090">
+            <el-input v-model="form.base_url" placeholder="https://"/>
+          </el-form-item>
+          <el-form-item label="根路径">
+            <el-input v-model="form.root_path" placeholder="/data/repository-storage"/>
+          </el-form-item>
         </template>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="createVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="saving">创建</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="createVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="saving">创建</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 手动注册：选择远程节点后轮换令牌 -->
 
-    <t-dialog v-model:visible="overviewVisible" :header="`节点详情 · ${overviewNode?.name || ''}`" :footer="false"
-      width="920px" :close-on-overlay-click="false">
-      <t-loading :loading="overviewLoading" size="small">
+    <el-dialog v-model="overviewVisible" :title="`节点详情 · ${overviewNode?.name || ''}`" 
+      width="920px" :close-on-click-modal="false">
+      <div v-loading="overviewLoading">
         <div class="node-panel-actions"><span class="detail-muted">仓库分发（{{ overview?.repositories?.length || 0 }}）</span></div>
-        <t-empty v-if="!overview?.repositories?.length" title="该节点还没有仓库分发记录" />
-        <t-table v-else row-key="repository_id" size="small" :data="overview.repositories" :columns="overviewRepoColumns" max-height="220">
+        <el-empty v-if="!overview?.repositories?.length" description="该节点还没有仓库分发记录"/>
+        <MTable v-else row-key="repository_id" size="small" :data="overview.repositories" :columns="overviewRepoColumns" max-height="220">
           <template #updated_at="{ row }">{{ formatTime(row.updated_at) }}</template>
           <template #revision_id="{ row }">{{ row.revision_id || '-' }}</template>
-        </t-table>
+        </MTable>
 
         <div class="node-panel-actions"><span class="detail-muted">空间检查（{{ overview?.preflights?.length || 0 }}）</span></div>
-        <t-empty v-if="!overview?.preflights?.length" title="还没有空间检查记录（在仓库运维页对该节点执行预检）" />
-        <t-table v-else row-key="id" size="small" :data="overview.preflights" :columns="overviewPreflightColumns" max-height="200">
+        <el-empty v-if="!overview?.preflights?.length" description="还没有空间检查记录（在仓库运维页对该节点执行预检）"/>
+        <MTable v-else row-key="id" size="small" :data="overview.preflights" :columns="overviewPreflightColumns" max-height="200">
           <template #status="{ row }">
-            <t-tag :theme="row.status === 'success' ? 'success' : 'danger'" light>
+            <el-tag :type="row.status === 'success' ? 'success' : 'danger'" light>
               {{ row.status === 'success' ? '通过' : '失败' }}
-            </t-tag>
+            </el-tag>
           </template>
           <template #created_at="{ row }">{{ formatTime(row.created_at) }}</template>
-        </t-table>
+        </MTable>
 
         <div class="node-panel-actions"><span class="detail-muted">最近任务（{{ overview?.tasks?.length || 0 }}）</span></div>
-        <t-empty v-if="!overview?.tasks?.length" title="该节点还没有远程任务" />
-        <t-table v-else row-key="id" size="small" :data="overview.tasks" :columns="overviewTaskColumns" max-height="220">
+        <el-empty v-if="!overview?.tasks?.length" description="该节点还没有远程任务"/>
+        <MTable v-else row-key="id" size="small" :data="overview.tasks" :columns="overviewTaskColumns" max-height="220">
           <template #progress="{ row }">{{ row.progress }}%</template>
           <template #created_at="{ row }">{{ formatTime(row.created_at) }}</template>
-        </t-table>
-      </t-loading>
-    </t-dialog>
-    <t-dialog v-model:visible="registerVisible" header="手动注册仓库节点" :footer="false" width="520px" :close-on-overlay-click="false">
-      <t-alert theme="warning">注册会轮换该节点的接入令牌，旧令牌立即失效。</t-alert>
-      <t-form label-align="top" style="margin-top: 12px">
-        <t-form-item label="远程节点">
-          <t-select v-model="registerNodeId" :options="remoteOptions" placeholder="选择 kind=remote 的节点" />
-        </t-form-item>
-      </t-form>
-      <div class="console-dialog-actions">
-        <t-space size="10px">
-          <t-button variant="outline" @click="registerVisible = false">取消</t-button>
-          <t-button theme="primary" @click="submitRegister">生成接入指令</t-button>
-        </t-space>
+        </MTable>
       </div>
-    </t-dialog>
+    </el-dialog>
+    <el-dialog v-model="registerVisible" title="手动注册仓库节点"  width="520px" :close-on-click-modal="false">
+      <el-alert type="warning">注册会轮换该节点的接入令牌，旧令牌立即失效。</el-alert>
+      <el-form label-position="top" style="margin-top: 12px">
+        <el-form-item label="远程节点">
+          <el-select v-model="registerNodeId" :options="remoteOptions" placeholder="选择 kind=remote 的节点"/>
+        </el-form-item>
+      </el-form>
+      <div class="console-dialog-actions">
+        <el-space :size="10">
+          <el-button plain @click="registerVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitRegister">生成接入指令</el-button>
+        </el-space>
+      </div>
+    </el-dialog>
 
     <!-- 接入指令：安装 / 升级 / 轮换令牌 -->
-    <t-dialog v-model:visible="accessVisible" :header="`节点接入 · ${access?.node_name || ''}`" :footer="false" width="760px" :close-on-overlay-click="false">
-      <t-loading :loading="accessLoading">
-        <t-alert theme="info">在目标主机执行以下指令；令牌只在本次注册后可见，请立即保存。</t-alert>
+    <el-dialog v-model="accessVisible" :title="`节点接入 · ${access?.node_name || ''}`"  width="760px" :close-on-click-modal="false">
+      <div v-loading="accessLoading">
+        <el-alert type="info">在目标主机执行以下指令；令牌只在本次注册后可见，请立即保存。</el-alert>
         <div v-if="access?.token" class="access-row">
           <span>接入令牌</span>
           <code>{{ access.token }}</code>
-          <t-link theme="primary" @click="copyAccess(access.token)">复制</t-link>
+          <el-link underline="never" theme="primary" @click="copyAccess(access.token)">复制</el-link>
         </div>
         <div class="access-block">
           <div class="access-block__head">
             <span>安装</span>
-            <t-link theme="primary" @click="copyAccess(access?.install_command)">复制</t-link>
+            <el-link underline="never" theme="primary" @click="copyAccess(access?.install_command)">复制</el-link>
           </div>
           <pre>{{ access?.install_command }}</pre>
         </div>
         <div class="access-block">
           <div class="access-block__head">
             <span>升级</span>
-            <t-link theme="primary" @click="copyAccess(access?.upgrade_command)">复制</t-link>
+            <el-link underline="never" theme="primary" @click="copyAccess(access?.upgrade_command)">复制</el-link>
           </div>
           <pre>{{ access?.upgrade_command }}</pre>
         </div>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="accessVisible = false">关闭</t-button>
-            <t-button theme="primary" :loading="accessLoading" @click="rotateAccess">轮换令牌</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="accessVisible = false">关闭</el-button>
+            <el-button type="primary" :loading="accessLoading" @click="rotateAccess">轮换令牌</el-button>
+          </el-space>
         </div>
-      </t-loading>
-    </t-dialog>
+      </div>
+    </el-dialog>
 
     <!-- 添加安装源 -->
-    <t-dialog v-model:visible="sourceDialogVisible" header="添加节点 RPM 安装源" :footer="false" width="560px" :close-on-overlay-click="false">
-      <t-form :data="sourceForm" label-align="top" @submit="submitSource">
-        <t-form-item label="名称">
-          <t-input v-model="sourceForm.name" placeholder="例如 节点 RPM 源" />
-        </t-form-item>
-        <t-form-item label="地址" help="节点安装时读取的仓库地址">
-          <t-input v-model="sourceForm.url" placeholder="https://mirrors.example.com/node/rpm" />
-        </t-form-item>
+    <el-dialog v-model="sourceDialogVisible" title="添加节点 RPM 安装源"  width="560px" :close-on-click-modal="false">
+      <el-form :model="sourceForm" label-position="top" @submit.prevent="submitSource">
+        <el-form-item label="名称">
+          <el-input v-model="sourceForm.name" placeholder="例如 节点 RPM 源"/>
+        </el-form-item>
+        <el-form-item label="地址" help="节点安装时读取的仓库地址">
+          <el-input v-model="sourceForm.url" placeholder="https://mirrors.example.com/node/rpm"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="sourceDialogVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="sourceSaving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="sourceDialogVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="sourceSaving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 添加注册白名单 -->
-    <t-dialog v-model:visible="allowDialogVisible" header="添加注册白名单" :footer="false" width="560px" :close-on-overlay-click="false">
-      <t-form :data="allowForm" label-align="top" @submit="submitAllow">
-        <t-form-item label="匹配模式" help="支持 * 通配，例如 10.60.226.* 或 node-*.example.com">
-          <t-input v-model="allowForm.pattern" placeholder="10.60.226.*" />
-        </t-form-item>
-        <t-form-item label="备注">
-          <t-input v-model="allowForm.note" placeholder="可选" />
-        </t-form-item>
+    <el-dialog v-model="allowDialogVisible" title="添加注册白名单"  width="560px" :close-on-click-modal="false">
+      <el-form :model="allowForm" label-position="top" @submit.prevent="submitAllow">
+        <el-form-item label="匹配模式" help="支持 * 通配，例如 10.60.226.* 或 node-*.example.com">
+          <el-input v-model="allowForm.pattern" placeholder="10.60.226.*"/>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="allowForm.note" placeholder="可选"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="allowDialogVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="allowSaving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="allowDialogVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="allowSaving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   repositoryApi,
   repositoryProfileApi,

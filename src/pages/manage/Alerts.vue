@@ -6,132 +6,130 @@
       达到阈值后向已启用的通知渠道（Webhook/邮件/钉钉/企业微信/飞书）推送。
     </h3>
 
-    <t-tabs v-model="activeTab" @change="onTabChange">
+    <el-tabs v-model="activeTab" @change="onTabChange">
       <!-- ============ 告警实例 ============ -->
-      <t-tab-panel value="alerts" label="告警实例">
+      <el-tab-pane name="alerts"  label="告警实例">
         <div class="alert-toolbar">
-          <t-select v-model="alertState" clearable placeholder="状态" style="width: 150px" @change="reloadAlerts">
-            <t-option value="firing" label="告警触发" />
-            <t-option value="diagnosing" label="诊断中" />
-            <t-option value="resolved" label="已恢复" />
-            <t-option value="failed" label="处理失败" />
-          </t-select>
-          <t-button theme="primary" @click="reloadAlerts">
-            <template #icon><t-icon name="refresh" /></template>
+          <el-select v-model="alertState" clearable placeholder="状态" style="width: 150px" @change="reloadAlerts">
+            <el-option value="firing" label="告警触发"/>
+            <el-option value="diagnosing" label="诊断中"/>
+            <el-option value="resolved" label="已恢复"/>
+            <el-option value="failed" label="处理失败"/>
+          </el-select>
+          <el-button type="primary" @click="reloadAlerts">
+            <template #icon><MIcon name="refresh"/></template>
             刷新
-          </t-button>
+          </el-button>
         </div>
-        <t-loading :loading="alertLoading">
-          <t-empty v-if="!alertLoading && alertRows.length === 0" title="暂无告警（可在「告警规则」中创建阈值规则）" />
-          <t-table v-else row-key="id" hover stripe :data="alertRows" :columns="alertColumns">
+        <div v-loading="alertLoading">
+          <el-empty v-if="!alertLoading && alertRows.length === 0" description="暂无告警（可在「告警规则」中创建阈值规则）"/>
+          <MTable v-else row-key="id" hover stripe :data="alertRows" :columns="alertColumns">
             <template #severity="{ row }">
-              <t-tag :theme="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</t-tag>
+              <el-tag :type="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</el-tag>
             </template>
             <template #value="{ row }">
               <span>{{ formatValue(row.value) }} / {{ formatValue(row.threshold) }}</span>
             </template>
             <template #state="{ row }">
-              <t-tag :theme="stateTheme(row.state)" light>{{ stateLabel(row.state) }}</t-tag>
+              <el-tag :type="stateTheme(row.state)" light>{{ stateLabel(row.state) }}</el-tag>
             </template>
             <template #fired_at="{ row }">{{ formatTime(row.fired_at, 'm') }}</template>
             <template #action="{ row }">
-              <t-space size="8px" separator="|">
-                <t-link theme="primary" @click="openAlertDetail(row)">查看详情</t-link>
-                <t-link v-if="!row.acked_at && isOpenState(row.state)" theme="primary" @click="ackAlert(row)">确认</t-link>
-                <t-link v-if="isOpenState(row.state)" theme="danger" @click="resolveAlert(row)">关闭</t-link>
-              </t-space>
+              <el-space :size="8" separator="|">
+                <el-link underline="never" theme="primary" @click="openAlertDetail(row)">查看详情</el-link>
+                <el-link underline="never" v-if="!row.acked_at && isOpenState(row.state)" theme="primary" @click="ackAlert(row)">确认</el-link>
+                <el-link underline="never" v-if="isOpenState(row.state)" theme="danger" @click="resolveAlert(row)">关闭</el-link>
+              </el-space>
             </template>
-          </t-table>
-        </t-loading>
-        <t-pagination
+          </MTable>
+        </div>
+        <el-pagination
           v-if="alertTotal > alertPageSize"
           v-model="alertPage"
           v-model:page-size="alertPageSize"
           :total="alertTotal"
           style="margin-top: 12px; justify-content: flex-end"
-          @change="loadAlerts"
-        />
-      </t-tab-panel>
+          @change="loadAlerts"/>
+      </el-tab-pane>
 
       <!-- ============ 告警规则 ============ -->
-      <t-tab-panel value="rules" label="告警规则">
+      <el-tab-pane name="rules"  label="告警规则">
         <div class="alert-toolbar">
-          <t-select v-model="presetKey" clearable placeholder="从模板创建（CPU/内存/磁盘/负载）" style="width: 300px">
-            <t-option v-for="item in presets" :key="item.key" :value="item.key" :label="`${item.name}（${item.kind} > ${item.threshold}）`" />
-          </t-select>
-          <t-button variant="outline" :disabled="!presetKey" @click="applyPreset">从模板创建</t-button>
-          <t-button theme="primary" @click="openCreateRule()">
-            <template #icon><t-icon name="add" /></template>
+          <el-select v-model="presetKey" clearable placeholder="从模板创建（CPU/内存/磁盘/负载）" style="width: 300px">
+            <el-option v-for="item in presets" :key="item.key" :value="item.key" :label="`${item.name}（${item.kind} > ${item.threshold}）`"/>
+          </el-select>
+          <el-button plain :disabled="!presetKey" @click="applyPreset">从模板创建</el-button>
+          <el-button type="primary" @click="openCreateRule()">
+            <template #icon><MIcon name="add"/></template>
             新建规则
-          </t-button>
-          <t-button variant="outline" @click="loadRules">刷新</t-button>
+          </el-button>
+          <el-button plain @click="loadRules">刷新</el-button>
         </div>
-        <t-loading :loading="ruleLoading">
-          <t-empty v-if="!ruleLoading && rules.length === 0" title="暂无告警规则" />
-          <t-table v-else row-key="id" hover stripe :data="rules" :columns="ruleColumns">
+        <div v-loading="ruleLoading">
+          <el-empty v-if="!ruleLoading && rules.length === 0" description="暂无告警规则"/>
+          <MTable v-else row-key="id" hover stripe :data="rules" :columns="ruleColumns">
             <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
             <template #condition="{ row }">{{ ruleCondition(row) }}</template>
             <template #enabled="{ row }">
-              <t-switch :value="row.enabled" @change="(val: boolean) => toggleRule(row, val)" />
+              <el-switch :value="row.enabled" @change="(val: boolean) => toggleRule(row, val)"/>
             </template>
             <template #action="{ row }">
-              <t-space size="8px" separator="|">
-                <t-link theme="primary" @click="openEditRule(row)">修改</t-link>
-                <t-link theme="danger" @click="deleteRule(row)">删除</t-link>
-              </t-space>
+              <el-space :size="8" separator="|">
+                <el-link underline="never" theme="primary" @click="openEditRule(row)">修改</el-link>
+                <el-link underline="never" theme="danger" @click="deleteRule(row)">删除</el-link>
+              </el-space>
             </template>
-          </t-table>
-        </t-loading>
-        <t-pagination
+          </MTable>
+        </div>
+        <el-pagination
           v-if="ruleTotal > rulePageSize"
           v-model="rulePage"
           v-model:page-size="rulePageSize"
           :total="ruleTotal"
           style="margin-top: 12px; justify-content: flex-end"
-          @change="loadRules"
-        />
-      </t-tab-panel>
+          @change="loadRules"/>
+      </el-tab-pane>
 
       <!-- ============ 通知渠道 ============ -->
-      <t-tab-panel value="channels" label="通知渠道">
-        <t-alert v-if="!isSuperAdmin" theme="info" message="通知渠道为全局配置，仅超级管理员可查看和修改。" />
+      <el-tab-pane name="channels"  label="通知渠道">
+        <el-alert v-if="!isSuperAdmin" type="info" message="通知渠道为全局配置，仅超级管理员可查看和修改。"/>
         <template v-else>
           <div class="alert-toolbar">
-            <t-button theme="primary" @click="openCreateChannel">
-              <template #icon><t-icon name="add" /></template>
+            <el-button type="primary" @click="openCreateChannel">
+              <template #icon><MIcon name="add"/></template>
               新建渠道
-            </t-button>
-            <t-button variant="outline" @click="loadChannels">刷新</t-button>
+            </el-button>
+            <el-button plain @click="loadChannels">刷新</el-button>
           </div>
-          <t-loading :loading="channelLoading">
-            <t-empty v-if="!channelLoading && channels.length === 0" title="暂无通知渠道（未配置时仅控制台告警列表可见）" />
-            <t-table v-else row-key="id" hover stripe :data="channels" :columns="channelColumns">
+          <div v-loading="channelLoading">
+            <el-empty v-if="!channelLoading && channels.length === 0" description="暂无通知渠道（未配置时仅控制台告警列表可见）"/>
+            <MTable v-else row-key="id" hover stripe :data="channels" :columns="channelColumns">
               <template #type="{ row }">{{ channelTypeLabel(row.type) }}</template>
               <template #enabled="{ row }">
-                <t-switch :value="row.enabled" @change="(val: boolean) => toggleChannel(row, val)" />
+                <el-switch :value="row.enabled" @change="(val: boolean) => toggleChannel(row, val)"/>
               </template>
               <template #updated_at="{ row }">{{ formatTime(row.updated_at, 'm') }}</template>
               <template #action="{ row }">
-                <t-space size="8px" separator="|">
-                  <t-link theme="primary" @click="testChannel(row)">发送测试</t-link>
-                  <t-link theme="primary" @click="openEditChannel(row)">修改</t-link>
-                  <t-link theme="danger" @click="deleteChannel(row)">删除</t-link>
-                </t-space>
+                <el-space :size="8" separator="|">
+                  <el-link underline="never" theme="primary" @click="testChannel(row)">发送测试</el-link>
+                  <el-link underline="never" theme="primary" @click="openEditChannel(row)">修改</el-link>
+                  <el-link underline="never" theme="danger" @click="deleteChannel(row)">删除</el-link>
+                </el-space>
               </template>
-            </t-table>
-          </t-loading>
+            </MTable>
+          </div>
         </template>
-      </t-tab-panel>
-    </t-tabs>
+      </el-tab-pane>
+    </el-tabs>
 
     <!-- 告警详情 -->
-    <t-drawer v-model:visible="detailVisible" header="告警详情" size="640px" :footer="false">
-      <t-loading :loading="detailLoading">
+    <el-drawer v-model="detailVisible" title="告警详情" size="640px" >
+      <div v-loading="detailLoading">
         <template v-if="detail">
           <div class="detail-grid">
             <div class="detail-item"><span>规则</span><b>{{ detail.rule_name || '-' }}</b></div>
-            <div class="detail-item"><span>状态</span><t-tag :theme="stateTheme(detail.state)" light>{{ stateLabel(detail.state) }}</t-tag></div>
-            <div class="detail-item"><span>级别</span><t-tag :theme="severityTheme(detail.severity)" light>{{ severityLabel(detail.severity) }}</t-tag></div>
+            <div class="detail-item"><span>状态</span><el-tag :type="stateTheme(detail.state)" light>{{ stateLabel(detail.state) }}</el-tag></div>
+            <div class="detail-item"><span>级别</span><el-tag :type="severityTheme(detail.severity)" light>{{ severityLabel(detail.severity) }}</el-tag></div>
             <div class="detail-item"><span>指标/事件</span><b>{{ detail.kind }}</b></div>
             <div class="detail-item"><span>观测值 / 阈值</span><b>{{ formatValue(detail.value) }} / {{ formatValue(detail.threshold) }}</b></div>
             <div class="detail-item"><span>节点 ID</span><b>{{ detail.agent_id }}</b></div>
@@ -141,222 +139,216 @@
             <div class="detail-item"><span>通知时间</span><b>{{ detail.notified_at ? formatTime(detail.notified_at) : '-' }}</b></div>
           </div>
           <p v-if="detail.summary" class="alert-summary">{{ detail.summary }}</p>
-          <t-alert v-if="detail.notify_error" theme="warning" :message="`通知失败：${detail.notify_error}`" />
+          <el-alert v-if="detail.notify_error" type="warning" :message="`通知失败：${detail.notify_error}`"/>
           <p v-if="detail.suppressed_reason" class="alert-tip">自动诊断抑制原因：<code>{{ detail.suppressed_reason }}</code></p>
           <h4 class="detail-title">证据快照</h4>
           <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>
           <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
-            <t-space size="10px">
-              <t-button v-if="!detail.acked_at" variant="outline" @click="ackAlert(detail)">确认告警</t-button>
-              <t-button theme="danger" @click="resolveAlert(detail)">关闭告警</t-button>
-            </t-space>
+            <el-space :size="10">
+              <el-button v-if="!detail.acked_at" plain @click="ackAlert(detail)">确认告警</el-button>
+              <el-button type="danger" @click="resolveAlert(detail)">关闭告警</el-button>
+            </el-space>
           </div>
         </template>
-      </t-loading>
-    </t-drawer>
+      </div>
+    </el-drawer>
 
     <!-- 新建 / 编辑规则 -->
-    <t-dialog v-model:visible="ruleDialogVisible" :header="ruleForm.id ? '编辑告警规则' : '新建告警规则'" :footer="false" width="640px" :close-on-overlay-click="false">
-      <t-form :data="ruleForm" label-align="top" @submit="submitRule">
-        <t-form-item label="规则名称" name="name" required-mark>
-          <t-input v-model="ruleForm.name" :maxlength="128" placeholder="例如：CPU 使用率过高" />
-        </t-form-item>
+    <el-dialog v-model="ruleDialogVisible" :title="ruleForm.id ? '编辑告警规则' : '新建告警规则'"  width="640px" :close-on-click-modal="false">
+      <el-form :model="ruleForm" label-position="top" @submit.prevent="submitRule">
+        <el-form-item label="规则名称" name="name" required-mark>
+          <el-input v-model="ruleForm.name" :maxlength="128" placeholder="例如：CPU 使用率过高"/>
+        </el-form-item>
         <div class="form-grid">
-          <t-form-item label="触发源" name="source">
-            <t-select v-model="ruleForm.source">
-              <t-option value="metric" label="指标（metric）" />
-              <t-option value="event" label="内核事件（event）" />
-              <t-option value="histogram" label="直方图分位数（histogram）" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="指标名 / 事件 kind" name="kind" required-mark>
-            <t-input v-model="ruleForm.kind" placeholder="如 cpu_usage / mem_usage / disk_usage / load1" />
-          </t-form-item>
+          <el-form-item label="触发源" name="source">
+            <el-select v-model="ruleForm.source">
+              <el-option value="metric" label="指标（metric）"/>
+              <el-option value="event" label="内核事件（event）"/>
+              <el-option value="histogram" label="直方图分位数（histogram）"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="指标名 / 事件 kind" name="kind" required-mark>
+            <el-input v-model="ruleForm.kind" placeholder="如 cpu_usage / mem_usage / disk_usage / load1"/>
+          </el-form-item>
         </div>
         <div class="form-grid">
-          <t-form-item label="阈值" name="threshold" required-mark>
-            <t-input-number v-model="ruleForm.threshold" :min="0" theme="column" style="width: 160px" />
-          </t-form-item>
-          <t-form-item label="持续窗口（秒）" name="duration_sec">
-            <t-input-number v-model="ruleForm.duration_sec" :min="60" :max="3600" :step="60" theme="column" style="width: 160px" />
-          </t-form-item>
-          <t-form-item label="冷却（秒）" name="cooldown_sec">
-            <t-input-number v-model="ruleForm.cooldown_sec" :min="0" :step="300" theme="column" style="width: 160px" />
-          </t-form-item>
+          <el-form-item label="阈值" name="threshold" required-mark>
+            <el-input-number v-model="ruleForm.threshold" :min="0"  style="width: 160px"/>
+          </el-form-item>
+          <el-form-item label="持续窗口（秒）" name="duration_sec">
+            <el-input-number v-model="ruleForm.duration_sec" :min="60" :max="3600" :step="60"  style="width: 160px"/>
+          </el-form-item>
+          <el-form-item label="冷却（秒）" name="cooldown_sec">
+            <el-input-number v-model="ruleForm.cooldown_sec" :min="0" :step="300"  style="width: 160px"/>
+          </el-form-item>
         </div>
         <div class="form-grid">
-          <t-form-item v-if="ruleForm.source === 'metric'" label="比较符" name="comparator">
-            <t-select v-model="ruleForm.comparator">
-              <t-option value="above" label="above（窗口最大值 ≥ 阈值）" />
-              <t-option value="below" label="below（窗口最小值 ≤ 阈值）" />
-              <t-option value="growth" label="growth（窗口净增长 ≥ 阈值）" />
-            </t-select>
-          </t-form-item>
-          <t-form-item v-if="ruleForm.source === 'histogram'" label="分位数" name="quantile">
-            <t-select v-model="ruleForm.quantile">
-              <t-option value="p99" label="p99" />
-              <t-option value="p95" label="p95" />
-              <t-option value="p50" label="p50" />
-            </t-select>
-          </t-form-item>
-          <t-form-item v-if="ruleForm.source !== 'histogram'" label="级别" name="severity">
-            <t-select v-model="ruleForm.severity">
-              <t-option value="info" label="info" />
-              <t-option value="warning" label="warning" />
-              <t-option value="critical" label="critical" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="自动诊断联动" name="auto_diagnose">
-            <t-switch v-model="ruleForm.auto_diagnose" />
-          </t-form-item>
+          <el-form-item v-if="ruleForm.source === 'metric'" label="比较符" name="comparator">
+            <el-select v-model="ruleForm.comparator">
+              <el-option value="above" label="above（窗口最大值 ≥ 阈值）"/>
+              <el-option value="below" label="below（窗口最小值 ≤ 阈值）"/>
+              <el-option value="growth" label="growth（窗口净增长 ≥ 阈值）"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="ruleForm.source === 'histogram'" label="分位数" name="quantile">
+            <el-select v-model="ruleForm.quantile">
+              <el-option value="p99" label="p99"/>
+              <el-option value="p95" label="p95"/>
+              <el-option value="p50" label="p50"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="ruleForm.source !== 'histogram'" label="级别" name="severity">
+            <el-select v-model="ruleForm.severity">
+              <el-option value="info" label="info"/>
+              <el-option value="warning" label="warning"/>
+              <el-option value="critical" label="critical"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="自动诊断联动" name="auto_diagnose">
+            <el-switch v-model="ruleForm.auto_diagnose"/>
+          </el-form-item>
         </div>
         <!-- 联动诊断 / 证据回溯（issue #20：表单补齐三项高级字段）。
              服务端 UpdateRule 是全量字段语义，这里显式清空 = 提交空值清掉。 -->
         <div class="form-grid">
-          <t-form-item label="联动诊断模板" name="template">
-            <t-select
+          <el-form-item label="联动诊断模板" name="template">
+            <el-select
               v-model="ruleForm.template"
               clearable
               filterable
               :options="templateOptions"
-              placeholder="不联动（清空提交显式清除）"
-            />
-          </t-form-item>
-          <t-form-item
+              placeholder="不联动（清空提交显式清除）"/>
+          </el-form-item>
+          <el-form-item
             v-if="ruleForm.template || ruleForm.auto_diagnose"
             label="诊断采样时长（秒）"
-            name="diagnosis_duration_sec"
-          >
-            <t-input-number
+            name="diagnosis_duration_sec">
+            <el-input-number
               v-model="ruleForm.diagnosis_duration_sec"
               :min="0"
               :step="30"
-              theme="column"
-              style="width: 160px"
-            />
+              
+              style="width: 160px"/>
             <span class="field-hint">0 = 服务端回落缺省 60 秒</span>
-          </t-form-item>
+          </el-form-item>
         </div>
         <div v-if="templateMappingHint" class="field-hint-block">
           缺省映射：{{ templateMappingHint }}
         </div>
-        <t-form-item
+        <el-form-item
           v-if="ruleForm.source === 'metric'"
           label="证据回溯事件 kind"
-          name="evidence_kind"
-        >
-          <t-select
+          name="evidence_kind">
+          <el-select
             v-model="ruleForm.evidence_kind"
             clearable
             filterable
             :options="evidenceKindOptions"
-            placeholder="不携带证据回溯（仅 metric 规则支持）"
-          />
-        </t-form-item>
-        <t-form-item label="启用">
-          <t-switch v-model="ruleForm.enabled" />
-        </t-form-item>
+            placeholder="不携带证据回溯（仅 metric 规则支持）"/>
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="ruleForm.enabled"/>
+        </el-form-item>
         <div class="dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="ruleDialogVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="ruleSaving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="ruleDialogVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="ruleSaving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 新建 / 编辑通知渠道 -->
-    <t-dialog v-model:visible="channelDialogVisible" :header="channelForm.id ? '编辑通知渠道' : '新建通知渠道'" :footer="false" width="620px" :close-on-overlay-click="false">
-      <t-form :data="channelForm" label-align="top" @submit="submitChannel">
+    <el-dialog v-model="channelDialogVisible" :title="channelForm.id ? '编辑通知渠道' : '新建通知渠道'"  width="620px" :close-on-click-modal="false">
+      <el-form :model="channelForm" label-position="top" @submit.prevent="submitChannel">
         <div class="form-grid">
-          <t-form-item label="渠道名称" name="name" required-mark>
-            <t-input v-model="channelForm.name" :maxlength="128" placeholder="例如：运维告警群" />
-          </t-form-item>
-          <t-form-item label="渠道类型" name="type">
-            <t-select v-model="channelForm.type">
-              <t-option value="webhook" label="Webhook（通用 JSON）" />
-              <t-option value="email" label="邮件（SMTP）" />
-              <t-option value="dingtalk" label="钉钉群机器人" />
-              <t-option value="wecom" label="企业微信群机器人" />
-              <t-option value="feishu" label="飞书群机器人" />
-            </t-select>
-          </t-form-item>
+          <el-form-item label="渠道名称" name="name" required-mark>
+            <el-input v-model="channelForm.name" :maxlength="128" placeholder="例如：运维告警群"/>
+          </el-form-item>
+          <el-form-item label="渠道类型" name="type">
+            <el-select v-model="channelForm.type">
+              <el-option value="webhook" label="Webhook（通用 JSON）"/>
+              <el-option value="email" label="邮件（SMTP）"/>
+              <el-option value="dingtalk" label="钉钉群机器人"/>
+              <el-option value="wecom" label="企业微信群机器人"/>
+              <el-option value="feishu" label="飞书群机器人"/>
+            </el-select>
+          </el-form-item>
         </div>
 
         <template v-if="channelForm.type === 'webhook'">
-          <t-form-item label="Webhook URL" required-mark>
-            <t-input v-model="channelForm.url" placeholder="http(s)://..." />
-          </t-form-item>
+          <el-form-item label="Webhook URL" required-mark>
+            <el-input v-model="channelForm.url" placeholder="http(s)://..."/>
+          </el-form-item>
         </template>
 
         <template v-else-if="channelForm.type === 'email'">
           <div class="form-grid">
-            <t-form-item label="SMTP 主机" required-mark>
-              <t-input v-model="channelForm.smtp_host" placeholder="smtp.example.com" />
-            </t-form-item>
-            <t-form-item label="端口">
-              <t-input-number
+            <el-form-item label="SMTP 主机" required-mark>
+              <el-input v-model="channelForm.smtp_host" placeholder="smtp.example.com"/>
+            </el-form-item>
+            <el-form-item label="端口">
+              <el-input-number
                 v-model="channelForm.smtp_port"
                 :min="1"
                 :max="65535"
-                theme="column"
+                
                 style="width: 130px"
-                @change="smtpPortTouched = true"
-              />
-            </t-form-item>
+                @change="smtpPortTouched = true"/>
+            </el-form-item>
           </div>
           <div class="form-grid">
-            <t-form-item label="用户名">
-              <t-input v-model="channelForm.username" />
-            </t-form-item>
-            <t-form-item label="密码 / 授权码">
-              <t-input v-model="channelForm.password" type="password" placeholder="留空或保持 ****** 表示不修改" />
-            </t-form-item>
+            <el-form-item label="用户名">
+              <el-input v-model="channelForm.username"/>
+            </el-form-item>
+            <el-form-item label="密码 / 授权码">
+              <el-input v-model="channelForm.password" type="password" placeholder="留空或保持 ****** 表示不修改"/>
+            </el-form-item>
           </div>
-          <t-form-item label="发件地址" required-mark>
-            <t-input v-model="channelForm.from" placeholder="alert@example.com" />
-          </t-form-item>
-          <t-form-item label="收件人（逗号分隔）" required-mark>
-            <t-input v-model="channelForm.toText" placeholder="ops@example.com, dev@example.com" />
-          </t-form-item>
+          <el-form-item label="发件地址" required-mark>
+            <el-input v-model="channelForm.from" placeholder="alert@example.com"/>
+          </el-form-item>
+          <el-form-item label="收件人（逗号分隔）" required-mark>
+            <el-input v-model="channelForm.toText" placeholder="ops@example.com, dev@example.com"/>
+          </el-form-item>
           <!-- 安全模式三态（manage-service#97）：明文 / STARTTLS（缺省）/ 隐式 TLS；
                SMTP 端口缺省值随模式联动（587/465），用户手改过则不覆盖。 -->
-          <t-form-item label="安全模式">
-            <t-select v-model="channelForm.security_mode" @change="onSecurityModeChange">
-              <t-option value="none" label="none（明文，不加密）" />
-              <t-option value="starttls" label="STARTTLS（通常 587）" />
-              <t-option value="tls" label="隐式 TLS（465）" />
-            </t-select>
-          </t-form-item>
+          <el-form-item label="安全模式">
+            <el-select v-model="channelForm.security_mode" @change="onSecurityModeChange">
+              <el-option value="none" label="none（明文，不加密）"/>
+              <el-option value="starttls" label="STARTTLS（通常 587）"/>
+              <el-option value="tls" label="隐式 TLS（465）"/>
+            </el-select>
+          </el-form-item>
         </template>
 
         <template v-else>
-          <t-form-item label="群机器人 Webhook URL" required-mark>
-            <t-input v-model="channelForm.webhook_url" placeholder="https://..." />
-          </t-form-item>
-          <t-form-item v-if="channelForm.type === 'dingtalk'" label="加签 Secret（可选）">
-            <t-input v-model="channelForm.secret" placeholder="SEC...；留空或保持 ****** 表示不修改" />
-          </t-form-item>
+          <el-form-item label="群机器人 Webhook URL" required-mark>
+            <el-input v-model="channelForm.webhook_url" placeholder="https://..."/>
+          </el-form-item>
+          <el-form-item v-if="channelForm.type === 'dingtalk'" label="加签 Secret（可选）">
+            <el-input v-model="channelForm.secret" placeholder="SEC...；留空或保持 ****** 表示不修改"/>
+          </el-form-item>
         </template>
 
-        <t-form-item label="启用">
-          <t-switch v-model="channelForm.enabled" />
-        </t-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="channelForm.enabled"/>
+        </el-form-item>
         <div class="dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="channelDialogVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="channelSaving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="channelDialogVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="channelSaving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';

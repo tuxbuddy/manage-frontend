@@ -3,7 +3,7 @@
     <div class="sso-spinner" aria-hidden="true" />
     <h1 class="sso-title">正在前往统一身份登录</h1>
     <p class="sso-subtitle">即将跳转到企业统一身份认证平台，请稍候…</p>
-    <t-button variant="text" class="sso-cancel" @click="cancel">取消，改用本地账号</t-button>
+    <el-button text class="sso-cancel" @click="cancel">取消，改用本地账号</el-button>
   </sso-shell>
 </template>
 

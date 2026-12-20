@@ -5,88 +5,82 @@
         <span class="audit-title">操作记录</span>
       </template>
       <template #right>
-        <t-button variant="outline" :loading="loading" @click="load">
-          <template #icon><t-icon name="refresh" /></template>
+        <el-button plain :loading="loading" @click="load">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
     <SearchBox show-reset @query="reload" @reset="clearFilters">
-      <t-form-item label="动作类型">
-        <t-select v-model="action" style="width: 140px">
-          <t-option value="" label="全部动作" />
-          <t-option value="write" label="写操作" />
-          <t-option value="browse" label="浏览" />
+      <el-form-item label="动作类型">
+        <el-select v-model="action" style="width: 140px">
+          <el-option value="" label="全部动作"/>
+          <el-option value="write" label="写操作"/>
+          <el-option value="browse" label="浏览"/>
           <!-- 控制台只记录写操作与浏览日志（读取类请求不进审计），
                原先保留「读操作」选项会永远返回 0 条，容易误判成功能故障。 -->
-        </t-select>
-      </t-form-item>
-      <t-form-item label="路径前缀">
-        <t-input v-model="path" placeholder="如 /api/v1/repositories" clearable style="width: 260px" @enter="reload" />
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload" />
-      </t-form-item>
-      <t-form-item label="时间范围">
+        </el-select>
+      </el-form-item>
+      <el-form-item label="路径前缀">
+        <el-input v-model="path" placeholder="如 /api/v1/repositories" clearable style="width: 260px" @enter="reload"/>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" placeholder="用户 / 路径 / 详情" clearable style="width: 220px" @enter="reload"/>
+      </el-form-item>
+      <el-form-item label="时间范围">
         <div class="audit-range">
-          <t-date-range-picker
+          <el-date-picker
             v-model="dateRange"
-            enable-time-picker
-            allow-input
-            value-type="YYYY-MM-DD HH:mm:ss"
+            type="datetimerange"
+            value-format="YYYY-MM-DD HH:mm:ss"
             clearable
+            range-separator="-"
+            start-placeholder="开始"
+            end-placeholder="结束"
             style="width: 340px"
-            placeholder="开始 - 结束"
-            :popup-props="{ onVisibleChange: onRangePopupVisibleChange }"
-            @pick="onRangePick"
-            @change="onRangeChange"
-          />
+            @change="reload" />
           <div class="audit-range__quick">
-            <t-button size="small" variant="text" @click="applyQuickRange('1h')">最近1小时</t-button>
-            <t-button size="small" variant="text" @click="applyQuickRange('today')">今天</t-button>
-            <t-button size="small" variant="text" @click="applyQuickRange('7d')">近7天</t-button>
-            <t-button size="small" variant="text" @click="applyQuickRange('30d')">近30天</t-button>
+            <el-button size="small" text @click="applyQuickRange('1h')">最近1小时</el-button>
+            <el-button size="small" text @click="applyQuickRange('today')">今天</el-button>
+            <el-button size="small" text @click="applyQuickRange('7d')">近7天</el-button>
+            <el-button size="small" text @click="applyQuickRange('30d')">近30天</el-button>
           </div>
-          <span class="audit-range__hint">
-            面板点选：先选开始日期 → 点面板「确定」→ 再选结束日期 → 点「确定」；也可直接键入日期时间
-          </span>
         </div>
-      </t-form-item>
+      </el-form-item>
     </SearchBox>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="暂无记录" />
-      <t-table v-else row-key="id" hover stripe table-layout="fixed" :data="tableRows" :columns="columns">
+    <div v-loading="loading">
+      <el-empty v-if="!loading && rows.length === 0" description="暂无记录"/>
+      <MTable v-else row-key="id" hover stripe table-layout="fixed" :data="tableRows" :columns="columns">
         <template #action_tag="{ row }">
-          <t-tag :theme="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" variant="light">{{ auditActionLabel(row.action) }}</t-tag>
+          <el-tag :type="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" effect="light">{{ auditActionLabel(row.action) }}</el-tag>
         </template>
         <template #status_tag="{ row }">
-          <t-tag :theme="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" variant="light">
+          <el-tag :type="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" effect="light">
             {{ row.status }}
-          </t-tag>
+          </el-tag>
         </template>
         <!-- fixed 布局下列宽严格生效（时间列此前被压缩折行）；路径/详情 hover 全文 tooltip -->
         <template #path="{ row }">
-          <t-tooltip :content="row.path">
+          <el-tooltip :content="row.path">
             <span class="audit-cell-ellipsis">{{ row.path }}</span>
-          </t-tooltip>
+          </el-tooltip>
         </template>
         <template #detail_display="{ row }">
-          <t-tooltip :content="row.detail_display">
+          <el-tooltip :content="row.detail_display">
             <span class="audit-cell-ellipsis">{{ row.detail_display }}</span>
-          </t-tooltip>
+          </el-tooltip>
         </template>
-      </t-table>
-    </t-loading>
-    <t-pagination
+      </MTable>
+    </div>
+    <el-pagination
       v-if="total > 0"
       v-model="page"
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="load"
-    />
+      @change="load"/>
   </div>
 </template>
 
@@ -94,7 +88,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { auditApi, type AuditLog } from '@/manage/api';
 import { buildQuickRange, toUnixSeconds, type AuditQuickRange } from '@/pages/manage/utils/audit-time-range';
 import { auditActionLabel } from '@/pages/manage/utils/ops-labels';
@@ -169,28 +163,13 @@ function reload() {
 
 // TDesign 的日期范围面板在 enable-time-picker 下是「两段式确认」：
 // 选开始日期 → 面板「确定」→ 选结束日期 → 面板「确定」。
-// 如果不点中间的「确定」就连点两个日期，第二次会静默覆盖开始日期，
-// 用户看到的是「选了两次只剩一个」而不知该点哪里，这里给出明确提示。
-let lastPickPartial = '';
-function onRangePick(_date: unknown, context: { partial?: string } = {}) {
-  const partial = context.partial || '';
-  if (partial === 'start' && lastPickPartial === 'start') {
-    MessagePlugin.info('已重选开始日期：面板点选需先点「确定」，再选结束日期');
-  }
-  lastPickPartial = partial;
-}
 function onRangeChange() {
-  lastPickPartial = '';
-}
-function onRangePopupVisibleChange(visible: boolean) {
-  // 面板关闭后重置，避免下次打开时把上一次的选择误判成「连续点了两次」。
-  if (!visible) lastPickPartial = '';
+  // EP datetimerange 选完即赋值，无 TDesign「两次确定」交互，无需辅助提示。
 }
 // 快捷范围：常见窗口一键命中，同时保留时分秒精度（最近1小时）。
 function applyQuickRange(kind: AuditQuickRange) {
   const { from, to } = buildQuickRange(kind);
   dateRange.value = [from, to];
-  lastPickPartial = '';
   reload();
 }
 

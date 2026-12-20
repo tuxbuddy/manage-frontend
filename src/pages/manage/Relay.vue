@@ -3,23 +3,23 @@
     <ToolBox>
       <template #left>
         <span class="relay-title">中继管理</span>
-        <t-button variant="outline" :loading="loading" @click="load">
-          <template #icon><t-icon name="refresh" /></template>
+        <el-button plain :loading="loading" @click="load">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button theme="primary" @click="openCreate">
-          <template #icon><t-icon name="add" /></template>
+        </el-button>
+        <el-button type="primary" @click="openCreate">
+          <template #icon><MIcon name="add"/></template>
           新建中继节点
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
-    <t-alert theme="info">
+    <el-alert type="info">
       通用多跳中继：A 无法直达 D 时按层级前缀逐跳转发（A → B → C → D）。每跳 mTLS + yamux
       多路复用隧道，按节点前缀路由；节点配置默认关闭，保存后点「下发」写入 agent 的 relay
       插件清单并重启生效（需主机 agent 已分发 relay 插件清单并开启插件管理能力
       allow_plugin_management）。
-    </t-alert>
+    </el-alert>
 
     <div class="relay-stats">
       <div class="relay-stat">
@@ -41,20 +41,19 @@
     </div>
 
     <SearchBox :show-query="false">
-      <t-form-item label="状态">
-        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px" />
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称 / node_id / 主机" style="width: 240px" />
-      </t-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px"/>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" clearable placeholder="名称 / node_id / 主机" style="width: 240px"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-loading :loading="loading" size="small">
-      <t-empty
+    <div v-loading="loading">
+      <el-empty
         v-if="!loading && filtered.length === 0"
-        title="暂无中继节点，点击「新建中继节点」开始配置"
-      />
-      <t-table v-else row-key="id" size="small" :data="filtered" :columns="columns" stripe hover>
+        description="暂无中继节点，点击「新建中继节点」开始配置"/>
+      <MTable v-else row-key="id" size="small" :data="filtered" :columns="columns" stripe hover>
         <template #name="{ row }">
           <div class="relay-name">{{ row.name }}</div>
           <code class="relay-muted">{{ row.node_id }}</code>
@@ -65,73 +64,71 @@
         </template>
         <template #links="{ row }">
           <template v-if="row.links.length">
-            <t-tag
+            <el-tag
               v-for="(link, idx) in row.links"
               :key="idx"
               size="small"
-              variant="light-outline"
-              :theme="link.dial === 'peer' ? 'warning' : 'primary'"
-              class="relay-tag"
-            >
+              effect="plain"
+              :type="link.dial === 'peer' ? 'warning' : 'primary'"
+              class="relay-tag">
               {{ link.dial === 'peer' ? '←' : '→' }} {{ link.peer_id }}
-            </t-tag>
+            </el-tag>
           </template>
           <span v-else class="relay-muted">-</span>
         </template>
         <template #expose="{ row }">
           <template v-if="row.expose.length">
-            <t-tag
+            <el-tag
               v-for="(item, idx) in row.expose"
               :key="idx"
               size="small"
-              theme="success"
-              variant="light"
-              class="relay-tag"
-            >
+              type="success"
+              effect="light"
+              class="relay-tag">
               {{ item.name }}
-            </t-tag>
+            </el-tag>
           </template>
           <span v-else class="relay-muted">-</span>
         </template>
         <template #status="{ row }">
-          <t-tag :theme="pluginStatusTheme(row)" variant="light">{{ pluginStatusLabel(row) }}</t-tag>
+          <el-tag :type="pluginStatusTheme(row)" effect="light">{{ pluginStatusLabel(row) }}</el-tag>
         </template>
         <template #enabled="{ row }">
-          <t-tag :theme="row.enabled ? 'success' : 'default'" variant="outline">
+          <el-tag :type="row.enabled ? 'success' : 'default'" effect="plain">
             {{ row.enabled ? '启用' : '停用' }}
-          </t-tag>
+          </el-tag>
         </template>
         <template #last_apply="{ row }">
           <div>{{ formatTime(row.last_applied_at, 'm') }}</div>
           <div v-if="needsApply(row)" class="relay-pending">配置已变更，待下发</div>
           <template v-if="taskStates[row.id]">
             <div class="relay-task-line">
-              <t-tag size="small" variant="light" :theme="taskStatusTheme(taskStates[row.id].status)">
+              <el-tag size="small" effect="light" :type="taskStatusTheme(taskStates[row.id].status)">
                 {{ taskStatusLabel(taskStates[row.id].status) }}
-              </t-tag>
+              </el-tag>
               <span class="relay-muted">任务 #{{ taskStates[row.id].taskId }}</span>
             </div>
             <div v-if="taskStates[row.id].reason && isFailedTaskStatus(taskStates[row.id].status)" class="relay-task-error">
               {{ taskStates[row.id].reason }}
             </div>
-            <t-link theme="primary" @click="goTaskDetail(row)">运维任务详情</t-link>
+            <el-link underline="never" theme="primary" @click="goTaskDetail(row)">运维任务详情</el-link>
           </template>
           <div v-else-if="row.last_apply_task_id" class="relay-muted">
             任务 #{{ row.last_apply_task_id }}
           </div>
         </template>
         <template #action="{ row }">
-          <t-space size="8px" separator="|">
-            <t-link theme="primary" @click="openEdit(row)">编辑</t-link>
-            <t-link theme="primary" :disabled="applyingId === row.id" @click="applyNode(row)">
+          <el-space :size="8" separator="|">
+            <el-link underline="never" theme="primary" @click="openEdit(row)">编辑</el-link>
+            <el-link underline="never" theme="primary" :disabled="applyingId === row.id" @click="applyNode(row)">
               {{ applyingId === row.id ? '下发中…' : '下发' }}
-            </t-link>
-            <t-link theme="primary" @click="previewYaml(row)">YAML</t-link>
-            <t-link theme="danger" @click="onDelete(row)">删除</t-link>
-          </t-space>
+            </el-link>
+            <el-link underline="never" theme="primary" @click="previewYaml(row)">YAML</el-link>
+            <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+          </el-space>
         </template>
-      </t-table>
-    </t-loading>
+      </MTable>
+    </div>
 
     <div v-if="rows.length" class="relay-topology">
       <div class="relay-topology__head">
@@ -141,7 +138,7 @@
           运行态指标每 {{ RUNTIME_POLL_MS / 1000 }}s 刷新
           <template v-if="runtimeLastAt"> · 最近 {{ runtimeLastAt }}</template>
         </span>
-        <t-link v-if="anyTelemetryEnabled" theme="primary" :loading="runtimeLoading" @click="refreshRuntime">刷新状态</t-link>
+        <el-link underline="never" v-if="anyTelemetryEnabled" theme="primary" :loading="runtimeLoading" @click="refreshRuntime">刷新状态</el-link>
       </div>
       <div v-if="runtimeError" class="relay-runtime-error">实时指标加载失败，当前显示最近一次状态</div>
       <div
@@ -150,15 +147,15 @@
         class="relay-topology__row"
         :style="{ paddingLeft: `${item.depth * 20 + 4}px` }"
       >
-        <t-icon name="git-branch" class="relay-topology__icon" />
+        <MIcon name="git-branch" class="relay-topology__icon"/>
         <span class="relay-topology__node">{{ item.name }}</span>
         <code class="relay-topology__path">{{ item.node_id }}</code>
-        <t-tag size="small" :theme="item.enabled ? 'success' : 'default'" variant="light">
+        <el-tag size="small" :type="item.enabled ? 'success' : 'default'" effect="light">
           {{ item.enabled ? '启用' : '停用' }}
-        </t-tag>
+        </el-tag>
         <span class="relay-muted">{{ item.agent_hostname || item.agent_ip || `主机 #${item.agent_id}` }}</span>
         <template v-if="anyTelemetryEnabled">
-          <t-tag size="small" variant="light" :theme="linkStateTheme(item)">{{ linkStateLabel(item) }}</t-tag>
+          <el-tag size="small" effect="light" :type="linkStateTheme(item)">{{ linkStateLabel(item) }}</el-tag>
           <template v-if="item.runtime?.reported">
             <span class="relay-muted">子会话 {{ item.runtime.children ?? '-' }} · 活跃流 {{ item.runtime.activeStreams ?? '-' }} · 累计流 {{ item.runtime.streamsTotal ?? '-' }}</span>
             <span v-if="item.runtime.reconnects || item.runtime.dialFailures" class="relay-muted">
@@ -169,7 +166,7 @@
           <span v-else class="relay-muted">未上报</span>
         </template>
         <span v-if="item.linkText" class="relay-topology__link">{{ item.linkText }}</span>
-        <t-link theme="primary" class="relay-topology__detail" @click="openNodeDetail(item)">详情</t-link>
+        <el-link underline="never" theme="primary" class="relay-topology__detail" @click="openNodeDetail(item)">详情</el-link>
       </div>
     </div>
 
@@ -181,43 +178,43 @@
       <div v-if="aclEnabled" class="relay-acl__section">
         <div class="relay-acl__subhead">
           <span>ACL 规则（{{ aclRules.length }}）</span>
-          <t-button size="small" theme="primary" @click="openAclCreate">新建规则</t-button>
+          <el-button size="small" type="primary" @click="openAclCreate">新建规则</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="aclRules" :columns="aclColumns" stripe hover>
+        <MTable row-key="id" size="small" :data="aclRules" :columns="aclColumns" stripe hover>
           <template #services="{ row }">
             <span v-if="row.services && row.services.length">{{ row.services.join(', ') }}</span>
             <span v-else class="relay-muted">全部服务</span>
           </template>
           <template #enabled="{ row }">
-            <t-tag size="small" :theme="row.enabled ? 'success' : 'default'" variant="light">
+            <el-tag size="small" :type="row.enabled ? 'success' : 'default'" effect="light">
               {{ row.enabled ? '启用' : '停用' }}
-            </t-tag>
+            </el-tag>
           </template>
           <template #actions="{ row }">
-            <t-space size="8px" separator="|">
-              <t-link theme="primary" @click="openAclEdit(row)">编辑</t-link>
-              <t-link theme="danger" @click="removeAclRule(row)">删除</t-link>
-            </t-space>
+            <el-space :size="8" separator="|">
+              <el-link underline="never" theme="primary" @click="openAclEdit(row)">编辑</el-link>
+              <el-link underline="never" theme="danger" @click="removeAclRule(row)">删除</el-link>
+            </el-space>
           </template>
-        </t-table>
-        <t-empty v-if="!aclRules.length" title="暂无 ACL 规则：开启 ACL 后未匹配规则的 OPEN 默认拒绝" />
+        </MTable>
+        <el-empty v-if="!aclRules.length" description="暂无 ACL 规则：开启 ACL 后未匹配规则的 OPEN 默认拒绝"/>
       </div>
       <div v-if="auditEnabled" class="relay-acl__section">
         <div class="relay-acl__subhead">
           <span>OPEN 审计（共 {{ auditTotal }} 条）</span>
-          <t-space size="8px">
-            <t-input v-model="auditFilter.node_id" clearable placeholder="节点 node_id" style="width: 170px" size="small" />
-            <t-select v-model="auditFilter.result" clearable :options="auditResultOptions" placeholder="结果" size="small" style="width: 140px" />
-            <t-button size="small" :loading="auditLoading" @click="loadOpenAudit">查询</t-button>
-          </t-space>
+          <el-space :size="8">
+            <el-input v-model="auditFilter.node_id" clearable placeholder="节点 node_id" style="width: 170px" size="small"/>
+            <el-select v-model="auditFilter.result" clearable :options="auditResultOptions" placeholder="结果" size="small" style="width: 140px"/>
+            <el-button size="small" :loading="auditLoading" @click="loadOpenAudit">查询</el-button>
+          </el-space>
         </div>
-        <t-table row-key="id" size="small" :data="auditRows" :columns="auditColumns" stripe hover>
+        <MTable row-key="id" size="small" :data="auditRows" :columns="auditColumns" stripe hover>
           <template #result="{ row }">
-            <t-tag size="small" variant="light" :theme="row.result === 'ok' ? 'success' : 'danger'">{{ row.result }}</t-tag>
+            <el-tag size="small" effect="light" :type="row.result === 'ok' ? 'success' : 'danger'">{{ row.result }}</el-tag>
           </template>
           <template #observed_at="{ row }">{{ formatTime(row.observed_at, 's') }}</template>
-        </t-table>
-        <t-empty v-if="!auditRows.length" title="暂无 OPEN 审计记录" />
+        </MTable>
+        <el-empty v-if="!auditRows.length" description="暂无 OPEN 审计记录"/>
       </div>
     </div>
 
@@ -226,104 +223,99 @@
         <span class="relay-topology__title">内置中继入口（manage-service 进程内）</span>
         <span class="relay-muted">保存即热重载入口节点，无需重启 service；代理 API：/api/v1/projects/:project_id/relay/ingress/proxy/*path?target=...&service=...</span>
       </div>
-      <t-form label-width="130px">
+      <el-form label-width="130px">
         <div class="relay-form-grid">
-          <t-form-item label="启用">
-            <t-switch v-model="ingressForm.enabled" />
-          </t-form-item>
-          <t-form-item label="入口 node_id">
-            <t-input v-model="ingressForm.node_id" placeholder="如 /svc（需为目标节点祖先前缀）" />
-          </t-form-item>
-          <t-form-item label="监听地址">
-            <t-input v-model="ingressForm.listen" placeholder="host:port（允许子节点 dial 入时填写）" />
-          </t-form-item>
-          <t-form-item label="Links">
-            <t-textarea
+          <el-form-item label="启用">
+            <el-switch v-model="ingressForm.enabled"/>
+          </el-form-item>
+          <el-form-item label="入口 node_id">
+            <el-input v-model="ingressForm.node_id" placeholder="如 /svc（需为目标节点祖先前缀）"/>
+          </el-form-item>
+          <el-form-item label="监听地址">
+            <el-input v-model="ingressForm.listen" placeholder="host:port（允许子节点 dial 入时填写）"/>
+          </el-form-item>
+          <el-form-item label="Links">
+            <el-input
               v-model="ingressForm.links_text"
               :autosize="{ minRows: 2, maxRows: 5 }"
-              placeholder="每行：peer_id addr dial，如 /chain/a 10.60.226.43:19443 self"
-            />
-          </t-form-item>
-          <t-form-item label="TLS ca_file">
-            <t-input v-model="ingressForm.ca_file" placeholder="可留空；mTLS 三项需同时配置" />
-          </t-form-item>
-          <t-form-item label="TLS cert_file">
-            <t-input v-model="ingressForm.cert_file" placeholder="证书路径" />
-          </t-form-item>
-          <t-form-item label="TLS key_file">
-            <t-input v-model="ingressForm.key_file" placeholder="私钥路径" />
-          </t-form-item>
-          <t-form-item label="TLS server_name">
-            <t-input v-model="ingressForm.server_name" placeholder="缺省取对端地址主机名" />
-          </t-form-item>
-          <t-form-item label="校验证书身份">
-            <t-switch v-model="ingressForm.verify_identity" />
-          </t-form-item>
-          <t-form-item label="TLS crl_file">
-            <t-input v-model="ingressForm.crl_file" placeholder="可留空；配置后校验对端证书吊销状态" />
-          </t-form-item>
+              placeholder="每行：peer_id addr dial，如 /chain/a 10.60.226.43:19443 self"/>
+          </el-form-item>
+          <el-form-item label="TLS ca_file">
+            <el-input v-model="ingressForm.ca_file" placeholder="可留空；mTLS 三项需同时配置"/>
+          </el-form-item>
+          <el-form-item label="TLS cert_file">
+            <el-input v-model="ingressForm.cert_file" placeholder="证书路径"/>
+          </el-form-item>
+          <el-form-item label="TLS key_file">
+            <el-input v-model="ingressForm.key_file" placeholder="私钥路径"/>
+          </el-form-item>
+          <el-form-item label="TLS server_name">
+            <el-input v-model="ingressForm.server_name" placeholder="缺省取对端地址主机名"/>
+          </el-form-item>
+          <el-form-item label="校验证书身份">
+            <el-switch v-model="ingressForm.verify_identity"/>
+          </el-form-item>
+          <el-form-item label="TLS crl_file">
+            <el-input v-model="ingressForm.crl_file" placeholder="可留空；配置后校验对端证书吊销状态"/>
+          </el-form-item>
         </div>
-        <t-space size="10px">
-          <t-button theme="primary" :loading="ingressSaving" @click="submitIngress">保存并热生效</t-button>
-          <t-button variant="outline" :loading="ingressLoading" @click="loadIngress">刷新</t-button>
-        </t-space>
-      </t-form>
+        <el-space :size="10">
+          <el-button type="primary" :loading="ingressSaving" @click="submitIngress">保存并热生效</el-button>
+          <el-button plain :loading="ingressLoading" @click="loadIngress">刷新</el-button>
+        </el-space>
+      </el-form>
     </div>
 
-    <t-dialog
-      v-model:visible="aclDialogVisible"
-      :header="aclEditingId ? '编辑 ACL 规则' : '新建 ACL 规则'"
+    <el-dialog
+      v-model="aclDialogVisible"
+      :title="aclEditingId ? '编辑 ACL 规则' : '新建 ACL 规则'"
       width="540px"
-      :close-on-overlay-click="false"
-    >
-      <t-form label-width="120px">
-        <t-form-item label="来源前缀">
-          <t-input v-model="aclForm.source_prefix" placeholder="如 /dc1/relay-a；/ 表示任意来源" />
-        </t-form-item>
-        <t-form-item label="目标前缀">
-          <t-input v-model="aclForm.target_prefix" placeholder="如 /dc1/relay-b；/ 表示任意目标" />
-        </t-form-item>
-        <t-form-item label="服务（逗号分隔）">
-          <t-input v-model="aclForm.services_text" placeholder="留空表示全部服务，如 http, ssh" />
-        </t-form-item>
-        <t-form-item label="动作">
-          <t-select v-model="aclForm.action" :options="aclActionOptions" style="width: 180px" />
-        </t-form-item>
-        <t-form-item label="启用">
-          <t-switch v-model="aclForm.enabled" />
-        </t-form-item>
-      </t-form>
+      :close-on-click-modal="false">
+      <el-form label-width="120px">
+        <el-form-item label="来源前缀">
+          <el-input v-model="aclForm.source_prefix" placeholder="如 /dc1/relay-a；/ 表示任意来源"/>
+        </el-form-item>
+        <el-form-item label="目标前缀">
+          <el-input v-model="aclForm.target_prefix" placeholder="如 /dc1/relay-b；/ 表示任意目标"/>
+        </el-form-item>
+        <el-form-item label="服务（逗号分隔）">
+          <el-input v-model="aclForm.services_text" placeholder="留空表示全部服务，如 http, ssh"/>
+        </el-form-item>
+        <el-form-item label="动作">
+          <el-select v-model="aclForm.action" :options="aclActionOptions" style="width: 180px"/>
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="aclForm.enabled"/>
+        </el-form-item>
+      </el-form>
       <div class="console-dialog-actions">
-        <t-space size="10px">
-          <t-button variant="outline" @click="aclDialogVisible = false">取消</t-button>
-          <t-button theme="primary" :loading="aclSaving" @click="submitAclRule">保存</t-button>
-        </t-space>
+        <el-space :size="10">
+          <el-button plain @click="aclDialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="aclSaving" @click="submitAclRule">保存</el-button>
+        </el-space>
       </div>
-    </t-dialog>
+    </el-dialog>
 
     <!-- 节点运行详情抽屉（#15）：实时链路状态 + 最近 OPEN 结果分布 -->
-    <t-drawer
-      v-model:visible="nodeDetailVisible"
-      :header="`节点运行详情 · ${nodeDetail?.name || ''}`"
+    <el-drawer
+      v-model="nodeDetailVisible"
+      :title="`节点运行详情 · ${nodeDetail?.name || ''}`"
       size="660px"
-      :footer="false"
-    >
+      >
       <template v-if="nodeDetail">
         <div class="relay-detail-meta">
           <code>{{ nodeDetail.node_id }}</code>
           <span class="relay-muted">{{ nodeDetail.agent_hostname || nodeDetail.agent_ip || `主机 #${nodeDetail.agent_id}` }}</span>
-          <t-tag size="small" :theme="linkStateTheme(nodeDetail)" variant="light">{{ linkStateLabel(nodeDetail) }}</t-tag>
+          <el-tag size="small" :type="linkStateTheme(nodeDetail)" effect="light">{{ linkStateLabel(nodeDetail) }}</el-tag>
         </div>
-        <t-alert
+        <el-alert
           v-if="!nodeDetail.telemetry?.enabled"
-          theme="info"
-          message="该节点未开启运行态指标（telemetry.enabled=false）。开启并下发后这里会显示链路状态与 OPEN 结果分布。"
-        />
-        <t-alert
+          type="info"
+          message="该节点未开启运行态指标（telemetry.enabled=false）。开启并下发后这里会显示链路状态与 OPEN 结果分布。"/>
+        <el-alert
           v-else-if="!nodeDetail.runtime?.reported"
-          theme="warning"
-          message="未上报：节点尚未上报 relay.* 指标（可能 agent 未升级、插件未开启 telemetry 或指标延迟）。"
-        />
+          type="warning"
+          message="未上报：节点尚未上报 relay.* 指标（可能 agent 未升级、插件未开启 telemetry 或指标延迟）。"/>
         <template v-else>
           <div class="relay-detail-grid">
             <div class="relay-detail-cell">
@@ -355,205 +347,196 @@
           </div>
         </template>
         <div class="console-dialog-actions">
-          <t-button class="relay-detail-close" variant="outline" @click="nodeDetailVisible = false">关闭</t-button>
+          <el-button class="relay-detail-close" plain @click="nodeDetailVisible = false">关闭</el-button>
         </div>
       </template>
-    </t-drawer>
+    </el-drawer>
 
     <!-- 新建 / 编辑中继节点 -->
-    <t-dialog
-      v-model:visible="editorVisible"
-      :header="editorId ? `编辑中继节点 · ${form.name || ''}` : '新建中继节点'"
-      :footer="false"
+    <el-dialog
+      v-model="editorVisible"
+      :title="editorId ? `编辑中继节点 · ${form.name || ''}` : '新建中继节点'"
+      
       width="860px"
-      :close-on-overlay-click="false"
-      destroy-on-close
-    >
-      <t-form :data="form" label-align="top">
+      :close-on-click-modal="false"
+      destroy-on-close>
+      <el-form :model="form" label-position="top">
         <div class="relay-section-title">基础信息</div>
         <div class="relay-form-grid">
-          <t-form-item label="名称" help="必填">
-            <t-input v-model="form.name" placeholder="例如 华东入口中继" />
-          </t-form-item>
-          <t-form-item label="绑定主机" help="中继节点运行在该主机的 agent relay 插件内">
-            <t-select v-model="form.agent_id" filterable placeholder="选择主机">
-              <t-option
+          <el-form-item label="名称" help="必填">
+            <el-input v-model="form.name" placeholder="例如 华东入口中继"/>
+          </el-form-item>
+          <el-form-item label="绑定主机" help="中继节点运行在该主机的 agent relay 插件内">
+            <el-select v-model="form.agent_id" filterable placeholder="选择主机">
+              <el-option
                 v-for="agent in projectAgents"
                 :key="agent.id"
                 :value="agent.id"
-                :label="`${agent.hostname || agent.ip}（${agent.ip}）`"
-              />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="节点前缀 node_id" help="层级前缀决定父子关系与路由，如 /dc1/relay-b">
-            <t-input v-model="form.node_id" placeholder="/dc1/relay-b" />
-          </t-form-item>
-          <t-form-item label="监听地址 listen" help="接受对端隧道的 host:port；可留空（仅出站场景）">
-            <t-input v-model="form.listen" placeholder="0.0.0.0:9443" />
-          </t-form-item>
-          <t-form-item label="启用节点" help="默认关闭；开启并下发后才会监听/拨号">
-            <t-switch v-model="form.enabled" />
-          </t-form-item>
+                :label="`${agent.hostname || agent.ip}（${agent.ip}）`"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="节点前缀 node_id" help="层级前缀决定父子关系与路由，如 /dc1/relay-b">
+            <el-input v-model="form.node_id" placeholder="/dc1/relay-b"/>
+          </el-form-item>
+          <el-form-item label="监听地址 listen" help="接受对端隧道的 host:port；可留空（仅出站场景）">
+            <el-input v-model="form.listen" placeholder="0.0.0.0:9443"/>
+          </el-form-item>
+          <el-form-item label="启用节点" help="默认关闭；开启并下发后才会监听/拨号">
+            <el-switch v-model="form.enabled"/>
+          </el-form-item>
         </div>
 
         <div class="relay-section-title">高可用（双上游主备）</div>
         <div class="relay-form-grid">
-          <t-form-item
+          <el-form-item
             label="HA 双上游主备"
-            help="默认关闭；关闭时同一 peer_id 仅允许一条链路。开启后允许同一父 peer_id 多条链路按 priority 主备预热，主链路断开后备链路立即接管（两端需同时开启 HA）"
-          >
-            <t-switch v-model="form.ha.enabled" />
-          </t-form-item>
-          <t-form-item label="主链路恢复自动回切（failback）" help="默认关闭：主链路恢复后仅作为备链路预热，不自动回切以避免抖动">
-            <t-switch v-model="form.ha.failback" :disabled="!form.ha.enabled" />
-          </t-form-item>
+            help="默认关闭；关闭时同一 peer_id 仅允许一条链路。开启后允许同一父 peer_id 多条链路按 priority 主备预热，主链路断开后备链路立即接管（两端需同时开启 HA）">
+            <el-switch v-model="form.ha.enabled"/>
+          </el-form-item>
+          <el-form-item label="主链路恢复自动回切（failback）" help="默认关闭：主链路恢复后仅作为备链路预热，不自动回切以避免抖动">
+            <el-switch v-model="form.ha.failback" :disabled="!form.ha.enabled"/>
+          </el-form-item>
         </div>
 
         <div class="relay-section-head">
           <span class="relay-section-title">上游链路</span>
-          <t-link theme="primary" @click="addLink">+ 添加链路</t-link>
+          <el-link underline="never" theme="primary" @click="addLink">+ 添加链路</el-link>
         </div>
         <div v-if="!form.links.length" class="relay-empty-row">
           暂无链路；中继/端点节点通常配置一条到上级的链路（如 /dc1/relay-a）。
         </div>
         <div v-for="(link, idx) in form.links" :key="`link-${idx}`" class="relay-row">
-          <t-input v-model="link.peer_id" placeholder="对端前缀 /dc1/relay-a" />
-          <t-input v-model="link.addr" placeholder="对端地址 host:port" />
-          <t-select v-model="link.dial" style="width: 180px">
-            <t-option value="self" label="本节点出站 dial" />
-            <t-option value="peer" label="对端 dial 本节点" />
-          </t-select>
-          <t-input-number
+          <el-input v-model="link.peer_id" placeholder="对端前缀 /dc1/relay-a"/>
+          <el-input v-model="link.addr" placeholder="对端地址 host:port"/>
+          <el-select v-model="link.dial" style="width: 180px">
+            <el-option value="self" label="本节点出站 dial"/>
+            <el-option value="peer" label="对端 dial 本节点"/>
+          </el-select>
+          <el-input-number
             v-model="link.priority"
             :min="0"
             :max="65535"
             :disabled="!form.ha.enabled"
-            style="width: 110px"
-          />
+            style="width: 110px"/>
           <span class="relay-muted">priority</span>
-          <t-link theme="danger" @click="form.links.splice(idx, 1)">删除</t-link>
+          <el-link underline="never" theme="danger" @click="form.links.splice(idx, 1)">删除</el-link>
         </div>
 
         <div class="relay-section-head">
           <span class="relay-section-title">暴露服务（端点节点）</span>
-          <t-link theme="primary" @click="addExpose">+ 添加服务</t-link>
+          <el-link underline="never" theme="primary" @click="addExpose">+ 添加服务</el-link>
         </div>
         <div v-if="!form.expose.length" class="relay-empty-row">
           端点节点在这里声明服务名 → 本地地址白名单（禁止裸地址转发）。
         </div>
         <div v-for="(item, idx) in form.expose" :key="`expose-${idx}`" class="relay-row">
-          <t-input v-model="item.name" placeholder="服务名，如 http" style="width: 150px" />
-          <t-input v-model="item.addr" placeholder="本地地址 127.0.0.1:18081" />
-          <t-input v-model="item.allow_from_text" placeholder="允许来源前缀，逗号分隔，如 /dc1" />
-          <t-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</t-checkbox>
-          <t-link theme="danger" @click="form.expose.splice(idx, 1)">删除</t-link>
+          <el-input v-model="item.name" placeholder="服务名，如 http" style="width: 150px"/>
+          <el-input v-model="item.addr" placeholder="本地地址 127.0.0.1:18081"/>
+          <el-input v-model="item.allow_from_text" placeholder="允许来源前缀，逗号分隔，如 /dc1"/>
+          <el-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</el-checkbox>
+          <el-link underline="never" theme="danger" @click="form.expose.splice(idx, 1)">删除</el-link>
         </div>
 
         <div class="relay-section-head">
           <span class="relay-section-title">入口转发（入口节点）</span>
-          <t-link theme="primary" @click="addIngress">+ 添加转发</t-link>
+          <el-link underline="never" theme="primary" @click="addIngress">+ 添加转发</el-link>
         </div>
         <div v-if="!form.ingress.length" class="relay-empty-row">
           入口节点在这里配置本地端口 → 目标节点服务的转发（A 侧访问入口端口即走多跳隧道）。
         </div>
         <div v-for="(item, idx) in form.ingress" :key="`ingress-${idx}`" class="relay-row">
-          <t-input v-model="item.listen" placeholder="本地监听 127.0.0.1:18090" />
-          <t-input v-model="item.target" placeholder="目标节点前缀 /dc1/relay-c/host-d" />
-          <t-input v-model="item.service" placeholder="服务名 http" style="width: 150px" />
-          <t-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</t-checkbox>
-          <t-link theme="danger" @click="form.ingress.splice(idx, 1)">删除</t-link>
+          <el-input v-model="item.listen" placeholder="本地监听 127.0.0.1:18090"/>
+          <el-input v-model="item.target" placeholder="目标节点前缀 /dc1/relay-c/host-d"/>
+          <el-input v-model="item.service" placeholder="服务名 http" style="width: 150px"/>
+          <el-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</el-checkbox>
+          <el-link underline="never" theme="danger" @click="form.ingress.splice(idx, 1)">删除</el-link>
         </div>
 
         <div class="relay-section-title">限额</div>
         <div class="relay-form-grid relay-form-grid--three">
-          <t-form-item label="并发 stream 上限">
-            <t-input-number v-model="form.limits.max_streams" :min="1" :max="65535" theme="column" />
-          </t-form-item>
-          <t-form-item label="最大跳数 hop_limit">
-            <t-input-number v-model="form.limits.hop_limit" :min="1" :max="64" theme="column" />
-          </t-form-item>
-          <t-form-item label="OPEN 超时（毫秒）">
-            <t-input-number v-model="form.limits.open_timeout_ms" :min="100" :max="600000" theme="column" />
-          </t-form-item>
+          <el-form-item label="并发 stream 上限">
+            <el-input-number v-model="form.limits.max_streams" :min="1" :max="65535" />
+          </el-form-item>
+          <el-form-item label="最大跳数 hop_limit">
+            <el-input-number v-model="form.limits.hop_limit" :min="1" :max="64" />
+          </el-form-item>
+          <el-form-item label="OPEN 超时（毫秒）">
+            <el-input-number v-model="form.limits.open_timeout_ms" :min="100" :max="600000" />
+          </el-form-item>
         </div>
         <div class="relay-form-grid">
-          <t-form-item
+          <el-form-item
             label="节点带宽上限（Mbps）"
-            help="0 = 不限；开启后 ingress/中继/端点 copy 路径共享节点级令牌桶（manage-agent#105）"
-          >
-            <t-input-number v-model="form.limits.bandwidth_mbps" :min="0" :step="0.5" theme="column" />
-          </t-form-item>
-          <t-form-item
+            help="0 = 不限；开启后 ingress/中继/端点 copy 路径共享节点级令牌桶（manage-agent#105）">
+            <el-input-number v-model="form.limits.bandwidth_mbps" :min="0" :step="0.5" />
+          </el-form-item>
+          <el-form-item
             label="流空闲超时（毫秒）"
-            help="0 = 关闭；代理 stream 无读写超过该时长后关闭并释放本地连接，不影响 yamux keepalive"
-          >
-            <t-input-number v-model="form.limits.idle_timeout_ms" :min="0" :step="500" theme="column" />
-          </t-form-item>
+            help="0 = 关闭；代理 stream 无读写超过该时长后关闭并释放本地连接，不影响 yamux keepalive">
+            <el-input-number v-model="form.limits.idle_timeout_ms" :min="0" :step="500" />
+          </el-form-item>
         </div>
 
         <div class="relay-section-title">运行态指标（自观测）</div>
         <div class="relay-form-grid">
-          <t-form-item label="指标上报" help="默认关闭；开启后经插件 SDK 周期上报 relay.* 指标序列">
-            <t-switch v-model="form.telemetry.enabled" />
-          </t-form-item>
-          <t-form-item label="上报周期 push_interval" help="Go duration 格式，如 60s / 10s；默认 60s">
-            <t-input v-model="form.telemetry.push_interval" :disabled="!form.telemetry.enabled" placeholder="60s" />
-          </t-form-item>
+          <el-form-item label="指标上报" help="默认关闭；开启后经插件 SDK 周期上报 relay.* 指标序列">
+            <el-switch v-model="form.telemetry.enabled"/>
+          </el-form-item>
+          <el-form-item label="上报周期 push_interval" help="Go duration 格式，如 60s / 10s；默认 60s">
+            <el-input v-model="form.telemetry.push_interval" :disabled="!form.telemetry.enabled" placeholder="60s"/>
+          </el-form-item>
         </div>
 
         <div class="relay-section-title">端到端内层加密（A↔D）</div>
         <div class="relay-form-grid">
-          <t-form-item
+          <el-form-item
             label="E2E 总开关"
-            help="默认关闭；开启后入口 ingress 与端点 expose 条目须同时勾选 E2E，中继节点仅见路由头与 TLS 密文"
-          >
-            <t-switch v-model="form.e2e.enabled" />
-          </t-form-item>
+            help="默认关闭；开启后入口 ingress 与端点 expose 条目须同时勾选 E2E，中继节点仅见路由头与 TLS 密文">
+            <el-switch v-model="form.e2e.enabled"/>
+          </el-form-item>
         </div>
         <template v-if="form.e2e.enabled">
           <div class="relay-form-grid">
-            <t-form-item label="内层 CA 文件">
-              <t-input v-model="form.e2e.ca_file" placeholder="/etc/relay-tls/ca.crt" />
-            </t-form-item>
-            <t-form-item label="内层证书文件">
-              <t-input v-model="form.e2e.cert_file" placeholder="/etc/relay-tls/a.crt" />
-            </t-form-item>
-            <t-form-item label="内层私钥文件">
-              <t-input v-model="form.e2e.key_file" placeholder="/etc/relay-tls/a.key" />
-            </t-form-item>
-            <t-form-item label="内层 ServerName">
-              <t-input v-model="form.e2e.server_name" placeholder="对端证书 SAN，如 relay-d" />
-            </t-form-item>
+            <el-form-item label="内层 CA 文件">
+              <el-input v-model="form.e2e.ca_file" placeholder="/etc/relay-tls/ca.crt"/>
+            </el-form-item>
+            <el-form-item label="内层证书文件">
+              <el-input v-model="form.e2e.cert_file" placeholder="/etc/relay-tls/a.crt"/>
+            </el-form-item>
+            <el-form-item label="内层私钥文件">
+              <el-input v-model="form.e2e.key_file" placeholder="/etc/relay-tls/a.key"/>
+            </el-form-item>
+            <el-form-item label="内层 ServerName">
+              <el-input v-model="form.e2e.server_name" placeholder="对端证书 SAN，如 relay-d"/>
+            </el-form-item>
           </div>
-          <t-alert theme="info" class="relay-tls-tip" message="内层为 TLS 1.3 双向认证（A 校 D、D 校 A）；四项均手摆路径，需在 agent 主机上存在。两端条目 E2E 不一致会明确拒绝，握手失败返回 e2e_failed，不降级明文。" />
+          <el-alert type="info" class="relay-tls-tip" message="内层为 TLS 1.3 双向认证（A 校 D、D 校 A）；四项均手摆路径，需在 agent 主机上存在。两端条目 E2E 不一致会明确拒绝，握手失败返回 e2e_failed，不降级明文。"/>
         </template>
 
         <div class="relay-section-title">逐跳 TLS（mTLS）</div>
         <div v-if="certIssuanceEnabled" class="relay-form-grid">
-          <t-form-item
+          <el-form-item
             label="证书来源"
-            help="控制面签发会自动落盘到 agent 的 data_dir/relay/tls 并写入清单；手工模式沿用本机路径"
-          >
-            <t-radio-group v-model="form.tls.cert_source" @change="onCertSourceChange">
-              <t-radio value="manual">本机路径手工配置</t-radio>
-              <t-radio value="control_plane">控制面签发（推荐）</t-radio>
-            </t-radio-group>
-          </t-form-item>
+            help="控制面签发会自动落盘到 agent 的 data_dir/relay/tls 并写入清单；手工模式沿用本机路径">
+            <el-radio-group v-model="form.tls.cert_source" @change="onCertSourceChange">
+              <el-radio value="manual">本机路径手工配置</el-radio>
+              <el-radio value="control_plane">控制面签发（推荐）</el-radio>
+            </el-radio-group>
+          </el-form-item>
         </div>
         <template v-if="certIssuanceEnabled && form.tls.cert_source === 'control_plane'">
-          <t-alert
-            theme="info"
+          <el-alert
+            type="info"
             class="relay-tls-tip"
-            message="控制面将签发绑定 node_id 的证书（CN=relay:<node_id>，SAN URI=relay://<node_id>），下发后由 agent 落盘到 data_dir/relay/tls（0600）并写入 relay.yaml。保存配置后可一键签发/续签/吊销。"
-          />
+            message="控制面将签发绑定 node_id 的证书（CN=relay:<node_id>，SAN URI=relay://<node_id>），下发后由 agent 落盘到 data_dir/relay/tls（0600）并写入 relay.yaml。保存配置后可一键签发/续签/吊销。"/>
           <div v-if="editorId" class="relay-cert-box">
             <div class="relay-cert-line">
               <span class="relay-muted">签发状态</span>
-              <t-tag v-if="certStatus?.active" size="small" theme="success" variant="light">
+              <el-tag v-if="certStatus?.active" size="small" type="success" effect="light">
                 {{ certStatus?.renewal_due ? '即将到期（建议续签）' : '有效' }}
-              </t-tag>
-              <t-tag v-else-if="certStatus?.revoked" size="small" theme="danger" variant="light">已吊销</t-tag>
-              <t-tag v-else size="small" theme="default" variant="light">未签发</t-tag>
+              </el-tag>
+              <el-tag v-else-if="certStatus?.revoked" size="small" type="danger" effect="light">已吊销</el-tag>
+              <el-tag v-else size="small" type="info" effect="light">未签发</el-tag>
               <template v-if="certStatus?.serial">
                 <span class="relay-muted">序列号</span>
                 <code>{{ certStatus.serial }}</code>
@@ -570,88 +553,84 @@
               <span class="relay-muted">指纹 (SHA-256)</span>
               <code class="relay-cert-fp">{{ certStatus.fingerprint }}</code>
             </div>
-            <t-space size="8px">
-              <t-button size="small" theme="primary" :loading="certLoading" @click="issueNodeCertificate(editorId)">
+            <el-space :size="8">
+              <el-button size="small" type="primary" :loading="certLoading" @click="issueNodeCertificate(editorId)">
                 一键签发并下发
-              </t-button>
-              <t-button
+              </el-button>
+              <el-button
                 size="small"
-                variant="outline"
+                plain
                 :loading="certLoading"
                 :disabled="!certStatus?.active"
-                @click="renewNodeCertificate(editorId)"
-              >
+                @click="renewNodeCertificate(editorId)">
                 续签
-              </t-button>
-              <t-button
+              </el-button>
+              <el-button
                 size="small"
-                variant="outline"
-                theme="danger"
+                plain
+                type="danger"
                 :loading="certLoading"
                 :disabled="!certStatus?.serial || certStatus?.revoked"
-                @click="revokeNodeCertificate(editorId)"
-              >
+                @click="revokeNodeCertificate(editorId)">
                 吊销
-              </t-button>
-            </t-space>
+              </el-button>
+            </el-space>
           </div>
           <div v-else class="relay-muted relay-cert-hint">保存配置后可在此一键签发并下发到绑定主机。</div>
         </template>
         <div v-else class="relay-form-grid">
-          <t-form-item label="CA 文件">
-            <t-input v-model="form.tls.ca_file" placeholder="/etc/manage-agent/relay/ca.crt" />
-          </t-form-item>
-          <t-form-item label="证书文件">
-            <t-input v-model="form.tls.cert_file" placeholder="/etc/manage-agent/relay/relay.crt" />
-          </t-form-item>
-          <t-form-item label="私钥文件">
-            <t-input v-model="form.tls.key_file" placeholder="/etc/manage-agent/relay/relay.key" />
-          </t-form-item>
-          <t-form-item label="ServerName（可选）">
-            <t-input v-model="form.tls.server_name" placeholder="缺省取对端地址主机名" />
-          </t-form-item>
+          <el-form-item label="CA 文件">
+            <el-input v-model="form.tls.ca_file" placeholder="/etc/manage-agent/relay/ca.crt"/>
+          </el-form-item>
+          <el-form-item label="证书文件">
+            <el-input v-model="form.tls.cert_file" placeholder="/etc/manage-agent/relay/relay.crt"/>
+          </el-form-item>
+          <el-form-item label="私钥文件">
+            <el-input v-model="form.tls.key_file" placeholder="/etc/manage-agent/relay/relay.key"/>
+          </el-form-item>
+          <el-form-item label="ServerName（可选）">
+            <el-input v-model="form.tls.server_name" placeholder="缺省取对端地址主机名"/>
+          </el-form-item>
         </div>
         <div class="relay-form-grid">
-          <t-form-item
+          <el-form-item
             label="证书身份绑定校验（verify_identity）"
-            help="默认关闭（仅 CA 校验）；开启后握手强制校验对端证书身份 == Hello node_id（控制面签发证书使用 SAN URI relay://<node_id>）"
-          >
-            <t-switch v-model="form.tls.verify_identity" />
-          </t-form-item>
+            help="默认关闭（仅 CA 校验）；开启后握手强制校验对端证书身份 == Hello node_id（控制面签发证书使用 SAN URI relay://<node_id>）">
+            <el-switch v-model="form.tls.verify_identity"/>
+          </el-form-item>
         </div>
-        <t-alert v-if="!certIssuanceEnabled || form.tls.cert_source !== 'control_plane'" theme="warning" class="relay-tls-tip">
+        <el-alert v-if="!certIssuanceEnabled || form.tls.cert_source !== 'control_plane'" type="warning" class="relay-tls-tip">
           ca_file / cert_file / key_file 必须三项同时配置才启用 mTLS；全部留空表示明文传输，仅限可信内网或实验环境。
           verify_identity 开启时必须配置 mTLS。
-        </t-alert>
+        </el-alert>
 
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="editorVisible = false">取消</t-button>
-            <t-button variant="outline" :loading="saving" @click="submitForm(false)">保存</t-button>
-            <t-button theme="primary" :loading="saving" @click="submitForm(true)">保存并下发</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="editorVisible = false">取消</el-button>
+            <el-button plain :loading="saving" @click="submitForm(false)">保存</el-button>
+            <el-button type="primary" :loading="saving" @click="submitForm(true)">保存并下发</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 下发清单预览 -->
-    <t-dialog
-      v-model:visible="yamlVisible"
-      :header="`下发清单预览 · ${yamlTitle}`"
-      :footer="false"
+    <el-dialog
+      v-model="yamlVisible"
+      :title="`下发清单预览 · ${yamlTitle}`"
+      
       width="860px"
-      :close-on-overlay-click="false"
-    >
-      <t-loading :loading="yamlLoading" size="small">
+      :close-on-click-modal="false">
+      <div v-loading="yamlLoading">
         <div class="relay-yaml-section-title">当前配置 YAML</div>
         <pre class="relay-yaml">{{ yamlText }}</pre>
         <div class="relay-yaml-section-title relay-yaml-diff-head">
           与最近成功下发配置的差异
-          <t-tag v-if="yamlDiff.status === 'same'" size="small" theme="success" variant="light">一致</t-tag>
-          <t-tag v-else-if="yamlDiff.status === 'different'" size="small" theme="warning" variant="light">
+          <el-tag v-if="yamlDiff.status === 'same'" size="small" type="success" effect="light">一致</el-tag>
+          <el-tag v-else-if="yamlDiff.status === 'different'" size="small" type="warning" effect="light">
             待下发（+{{ yamlDiff.added }} / -{{ yamlDiff.removed }}）
-          </t-tag>
-          <t-tag v-else size="small" theme="default" variant="light">暂无成功下发记录</t-tag>
+          </el-tag>
+          <el-tag v-else size="small" type="info" effect="light">暂无成功下发记录</el-tag>
         </div>
         <div v-if="yamlDiff.status === 'different'" class="relay-diff-box">
           <div
@@ -666,22 +645,22 @@
         </div>
         <div v-else-if="yamlDiff.status === 'same'" class="relay-muted">当前配置与最近成功下发内容一致。</div>
         <div v-else class="relay-muted">该节点尚无成功下发记录，无法比对。</div>
-      </t-loading>
-      <div class="console-dialog-actions">
-        <t-space size="10px">
-          <t-button variant="outline" @click="yamlVisible = false">关闭</t-button>
-          <t-button theme="primary" @click="copyYaml">复制 YAML</t-button>
-        </t-space>
       </div>
-    </t-dialog>
+      <div class="console-dialog-actions">
+        <el-space :size="10">
+          <el-button plain @click="yamlVisible = false">关闭</el-button>
+          <el-button type="primary" @click="copyYaml">复制 YAML</el-button>
+        </el-space>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   manageApi,
   metricApi,

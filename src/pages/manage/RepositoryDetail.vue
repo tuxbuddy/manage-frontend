@@ -2,51 +2,50 @@
   <!-- 仓库详情：复刻原版 detail.vue 五 Tab（概览/软件包/任务/节点分发/仓库配置）+
        头部操作（同步/发布/编辑/上传/回收/删除）+ 分片上传抽屉 + 活跃任务轮询。 -->
   <div v-if="repoLoaded && !repo" class="page-container">
-    <t-empty title="仓库不存在或已被删除" />
+    <el-empty description="仓库不存在或已被删除"/>
     <div class="repo-missing-actions">
-      <t-button variant="outline" @click="goBack">返回仓库列表</t-button>
+      <el-button plain @click="goBack">返回仓库列表</el-button>
     </div>
   </div>
   <div v-else class="page-container">
     <div class="repo-detail-header">
       <div class="repo-detail-header__left">
-        <t-button variant="text" shape="square" @click="goBack">
-          <template #icon><t-icon name="chevron-left" /></template>
-        </t-button>
+        <el-button text  @click="goBack">
+          <template #icon><MIcon name="chevron-left"/></template>
+        </el-button>
         <span class="repo-detail-header__name">{{ repo?.name || '…' }}</span>
-        <t-tag v-if="repo" theme="primary" light variant="light-outline">{{ repo.package_format }}</t-tag>
-        <t-tag v-if="repo" theme="default" light>{{ repo.arch }}</t-tag>
-        <t-tag v-if="repo" :theme="repoStatusTheme(repo.status)" light>{{ repoStatusText(repo.status) }}</t-tag>
+        <el-tag v-if="repo" type="primary" light effect="plain">{{ repo.package_format }}</el-tag>
+        <el-tag v-if="repo" type="info" light>{{ repo.arch }}</el-tag>
+        <el-tag v-if="repo" :type="repoStatusTheme(repo.status)" light>{{ repoStatusText(repo.status) }}</el-tag>
       </div>
-      <t-space size="10px">
-        <t-button variant="outline" @click="reloadAll">
-          <template #icon><t-icon name="refresh" /></template>
+      <el-space :size="10">
+        <el-button plain @click="reloadAll">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button variant="outline" :loading="syncing" @click="onSync">同步</t-button>
-        <t-button variant="outline" :loading="publishing" @click="onPublish">发布</t-button>
-        <t-button variant="outline" @click="openEdit">编辑</t-button>
-        <t-button v-if="repo?.allow_upload" theme="primary" @click="uploadVisible = true">
-          <template #icon><t-icon name="upload" /></template>
+        </el-button>
+        <el-button plain :loading="syncing" @click="onSync">同步</el-button>
+        <el-button plain :loading="publishing" @click="onPublish">发布</el-button>
+        <el-button plain @click="openEdit">编辑</el-button>
+        <el-button v-if="repo?.allow_upload" type="primary" @click="uploadVisible = true">
+          <template #icon><MIcon name="upload"/></template>
           上传软件包
-        </t-button>
-        <t-dropdown
-          :options="[
-            { content: '回收旧版本', value: 'gc' },
-            { content: '删除仓库', value: 'delete', theme: 'error' },
-          ]"
-          trigger="click"
-          @click="onMoreAction"
-        >
-          <t-button variant="outline" shape="square">
-            <template #icon><t-icon name="ellipsis" /></template>
-          </t-button>
-        </t-dropdown>
-      </t-space>
+        </el-button>
+        <el-dropdown trigger="click" @command="onMoreAction">
+          <el-button plain>
+            <MIcon name="ellipsis" />
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="gc">回收旧版本</el-dropdown-item>
+              <el-dropdown-item command="delete">删除仓库</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </el-space>
     </div>
 
-    <t-tabs v-model="activeTab">
-      <t-tab-panel value="overview" label="概览">
+    <el-tabs v-model="activeTab">
+      <el-tab-pane name="overview"  label="概览">
         <div class="overview-metrics">
           <div class="overview-metric">
             <div class="overview-metric__label">软件包</div>
@@ -69,48 +68,48 @@
           </div>
         </div>
 
-        <t-collapse v-model="activePanels" class="overview-collapse">
-          <t-collapse-panel value="config" header="低频配置">
-            <t-descriptions :column="3" border>
-              <t-descriptions-item label="系统/产品">{{ repo?.system_product || '-' }}</t-descriptions-item>
-              <t-descriptions-item label="产品版本">{{ repo?.product_version || '-' }}</t-descriptions-item>
-              <t-descriptions-item label="仓库类型">{{ repo?.type || '-' }}</t-descriptions-item>
-              <t-descriptions-item label="镜像路径">{{ repo?.mirror_path }}</t-descriptions-item>
-              <t-descriptions-item label="GPG 策略">{{ repo?.gpg_policy || '-' }}</t-descriptions-item>
-              <t-descriptions-item label="同步模式">{{ repo?.sync_mode || '-' }}</t-descriptions-item>
-              <t-descriptions-item label="允许上传">{{ repo?.allow_upload ? '是' : '否' }}</t-descriptions-item>
-              <t-descriptions-item label="存储节点">{{ repo?.primary_storage_node_id || '-' }}</t-descriptions-item>
-              <t-descriptions-item label="创建时间">{{ formatTime(repo?.created_at) }}</t-descriptions-item>
-              <t-descriptions-item label="描述" :span="3">{{ repo?.description || '-' }}</t-descriptions-item>
-            </t-descriptions>
-          </t-collapse-panel>
-          <t-collapse-panel value="schedule" header="定时同步">
+        <el-collapse v-model="activePanels" class="overview-collapse">
+          <el-collapse-item name="config"  title="低频配置">
+            <el-descriptions :column="3" border>
+              <el-descriptions-item label="系统/产品">{{ repo?.system_product || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="产品版本">{{ repo?.product_version || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="仓库类型">{{ repo?.type || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="镜像路径">{{ repo?.mirror_path }}</el-descriptions-item>
+              <el-descriptions-item label="GPG 策略">{{ repo?.gpg_policy || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="同步模式">{{ repo?.sync_mode || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="允许上传">{{ repo?.allow_upload ? '是' : '否' }}</el-descriptions-item>
+              <el-descriptions-item label="存储节点">{{ repo?.primary_storage_node_id || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="创建时间">{{ formatTime(repo?.created_at) }}</el-descriptions-item>
+              <el-descriptions-item label="描述" :span="3">{{ repo?.description || '-' }}</el-descriptions-item>
+            </el-descriptions>
+          </el-collapse-item>
+          <el-collapse-item name="schedule"  title="定时同步">
             <div class="schedule-form">
-              <t-space size="16px" align="center">
+              <el-space :size="16" align="center">
                 <span>同步间隔（分钟）</span>
-                <t-input-number v-model="schedule.interval_sec_min" :min="5" :max="1440" theme="column" style="width: 120px" />
-                <t-switch v-model="schedule.enabled" :label="['启用', '停用']" />
-                <t-button variant="outline" :loading="scheduleSaving" @click="saveSchedule">保存计划</t-button>
-                <t-button v-if="schedule.enabled" variant="outline" @click="pauseSchedule">暂停</t-button>
-                <t-button v-else variant="outline" @click="resumeSchedule">恢复</t-button>
-              </t-space>
+                <el-input-number v-model="schedule.interval_sec_min" :min="5" :max="1440"  style="width: 120px"/>
+                <el-switch v-model="schedule.enabled" inline-prompt active-text="启用" inactive-text="停用" />
+                <el-button plain :loading="scheduleSaving" @click="saveSchedule">保存计划</el-button>
+                <el-button v-if="schedule.enabled" plain @click="pauseSchedule">暂停</el-button>
+                <el-button v-else plain @click="resumeSchedule">恢复</el-button>
+              </el-space>
             </div>
-          </t-collapse-panel>
-        </t-collapse>
-      </t-tab-panel>
+          </el-collapse-item>
+        </el-collapse>
+      </el-tab-pane>
 
-      <t-tab-panel value="packages" :label="`软件包${quarantineCount ? `（隔离 ${quarantineCount}）` : ''}`">
-        <t-radio-group v-model="packageView" variant="default-filled" @change="reloadPackages">
-          <t-radio-button value="list">软件包清单</t-radio-button>
-          <t-radio-button value="quarantine">隔离区{{ quarantineCount ? `（${quarantineCount}）` : '' }}</t-radio-button>
-        </t-radio-group>
+      <el-tab-pane name="packages"  :label="`软件包${quarantineCount ? `（隔离 ${quarantineCount}）` : ''}`">
+        <el-radio-group v-model="packageView"  @change="reloadPackages">
+          <el-radio-button value="list">软件包清单</el-radio-button>
+          <el-radio-button value="quarantine">隔离区{{ quarantineCount ? `（${quarantineCount}）` : '' }}</el-radio-button>
+        </el-radio-group>
         <template v-if="packageView === 'list'">
           <SearchBox :show-query="false" class="package-search">
-            <t-form-item label="关键字">
-              <t-input v-model="packageKeyword" clearable placeholder="包名或摘要" @enter="reloadPackages" @clear="reloadPackages" />
-            </t-form-item>
+            <el-form-item label="关键字">
+              <el-input v-model="packageKeyword" clearable placeholder="包名或摘要" @enter="reloadPackages" @clear="reloadPackages"/>
+            </el-form-item>
           </SearchBox>
-          <t-table row-key="id" :data="packages" :columns="packageColumns" :loading="packagesLoading" stripe hover>
+          <MTable row-key="id" :data="packages" :columns="packageColumns" :loading="packagesLoading" stripe hover>
             <template #version="{ row }">
               {{ row.version }}<template v-if="row.release">-{{ row.release }}</template>
             </template>
@@ -120,186 +119,184 @@
             <template #size="{ row }">{{ formatBytes(row.size) }}</template>
             <template #origin="{ row }">{{ originLabel(row.origin) }}</template>
             <template #created_at="{ row }">{{ row.created_at ? formatTime(row.created_at) : '-' }}</template>
-          </t-table>
-          <t-pagination
+          </MTable>
+          <el-pagination
             v-model="packagePage"
             v-model:page-size="packagePageSize"
             :total="packageTotal"
             :page-size-options="[20, 50]"
             show-jumper
             style="margin-top: 12px; justify-content: flex-end"
-            @change="reloadPackages"
-          />
+            @change="reloadPackages"/>
         </template>
         <template v-else>
-          <t-table row-key="id" :data="quarantineList" :columns="quarantineColumns" :loading="quarantineLoading" stripe hover>
+          <MTable row-key="id" :data="quarantineList" :columns="quarantineColumns" :loading="quarantineLoading" stripe hover>
             <template #action="{ row }">
-              <t-space size="8px" separator="|">
-                <t-link theme="primary" @click="releasePackage(row)">解除隔离</t-link>
-                <t-link theme="danger" @click="removePackage(row)">删除</t-link>
-              </t-space>
+              <el-space :size="8" separator="|">
+                <el-link underline="never" theme="primary" @click="releasePackage(row)">解除隔离</el-link>
+                <el-link underline="never" theme="danger" @click="removePackage(row)">删除</el-link>
+              </el-space>
             </template>
-          </t-table>
+          </MTable>
         </template>
-      </t-tab-panel>
+      </el-tab-pane>
 
-      <t-tab-panel value="tasks" label="任务">
-        <t-table row-key="id" :data="tasks" :columns="taskColumns" :loading="tasksLoading" stripe hover>
+      <el-tab-pane name="tasks"  label="任务">
+        <MTable row-key="id" :data="tasks" :columns="taskColumns" :loading="tasksLoading" stripe hover>
           <template #type="{ row }">{{ typeText(row.type) }}</template>
           <template #status="{ row }">
-            <t-tag :theme="statusTheme(row.status)" light>{{ statusText(row.status) }}</t-tag>
+            <el-tag :type="statusTheme(row.status)" light>{{ statusText(row.status) }}</el-tag>
           </template>
           <template #progress="{ row }">
-            <t-progress v-if="row.total > 0" :value="row.succeeded / row.total" :label="`${row.succeeded}/${row.total}`" style="width: 120px" />
+            <el-progress v-if="row.total > 0" :percentage="(row.succeeded / row.total) * 100" :stroke-width="8" style="width: 120px"/>
             <span v-else>-</span>
           </template>
           <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
           <template #action="{ row }">
-            <t-space size="8px" separator="|">
-              <t-link theme="primary" @click="openTaskDetail(row)">详情</t-link>
-              <t-link v-if="row.status === 'running' || row.status === 'pending'" theme="warning" @click="onCancelTask(row)">取消</t-link>
-              <t-link v-if="row.status === 'failed' || row.status === 'canceled'" theme="primary" @click="onRetryTask(row)">重试</t-link>
-            </t-space>
+            <el-space :size="8" separator="|">
+              <el-link underline="never" theme="primary" @click="openTaskDetail(row)">详情</el-link>
+              <el-link underline="never" v-if="row.status === 'running' || row.status === 'pending'" theme="warning" @click="onCancelTask(row)">取消</el-link>
+              <el-link underline="never" v-if="row.status === 'failed' || row.status === 'canceled'" theme="primary" @click="onRetryTask(row)">重试</el-link>
+            </el-space>
           </template>
-        </t-table>
-        <t-pagination
+        </MTable>
+        <el-pagination
           v-model="taskPage"
           v-model:page-size="taskPageSize"
           :total="taskTotal"
           :page-size-options="[10, 20, 50]"
           style="margin-top: 12px; justify-content: flex-end"
-          @change="loadTasks"
-        />
-      </t-tab-panel>
+          @change="loadTasks"/>
+      </el-tab-pane>
 
-      <t-tab-panel value="distributions" label="节点分发">
+      <el-tab-pane name="distributions"  label="节点分发">
         <div class="panel-toolbar">
           <span>把不可变发布版本分发到受管节点</span>
-          <t-button theme="primary" :disabled="!currentRevision" @click="openDistribute">
-            <template #icon><t-icon name="add" /></template>
+          <el-button type="primary" :disabled="!currentRevision" @click="openDistribute">
+            <template #icon><MIcon name="add"/></template>
             创建分发
-          </t-button>
+          </el-button>
         </div>
-        <t-alert v-if="!currentRevision" theme="warning">仓库发布首个版本后才能分发到节点。</t-alert>
-        <t-table row-key="id" :data="distributions" :columns="distributionColumns" :loading="distributionsLoading" stripe hover>
+        <el-alert v-if="!currentRevision" type="warning">仓库发布首个版本后才能分发到节点。</el-alert>
+        <MTable row-key="id" :data="distributions" :columns="distributionColumns" :loading="distributionsLoading" stripe hover>
           <template #revision="{ row }">
             <code class="mono">{{ row.revision_key?.slice(0, 8) }}</code>
           </template>
           <template #status="{ row }">
-            <t-tag :theme="statusTheme(row.status)" light>{{ statusText(row.status) }}</t-tag>
+            <el-tag :type="statusTheme(row.status)" light>{{ statusText(row.status) }}</el-tag>
           </template>
           <template #agent="{ row }">{{ row.agent_hostname }}（#{{ row.agent_id }}）</template>
           <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
-        </t-table>
-      </t-tab-panel>
+        </MTable>
+      </el-tab-pane>
 
-      <t-tab-panel value="config" label="仓库配置">
-        <t-radio-group v-model="configView" variant="default-filled">
-          <t-radio-button value="repo">Repo 配置</t-radio-button>
-          <t-radio-button value="gpg">GPG 公钥与策略</t-radio-button>
-        </t-radio-group>
+      <el-tab-pane name="config"  label="仓库配置">
+        <el-radio-group v-model="configView" >
+          <el-radio-button value="repo">Repo 配置</el-radio-button>
+          <el-radio-button value="gpg">GPG 公钥与策略</el-radio-button>
+        </el-radio-group>
         <template v-if="configView === 'repo'">
           <div class="panel-toolbar">
-            <t-space size="10px" align="center">
-              <t-select v-model="configRevision" clearable placeholder="当前发布版本" style="width: 220px" @change="loadNodeConfig">
-                <t-option v-for="item in revisions" :key="item.id" :value="item.revision_key" :label="item.revision_key" />
-              </t-select>
-              <t-button variant="outline" @click="copyNodeConfig">复制配置</t-button>
-              <t-button variant="outline" @click="downloadNodeConfig">下载</t-button>
-            </t-space>
+            <el-space :size="10" align="center">
+              <el-select v-model="configRevision" clearable placeholder="当前发布版本" style="width: 220px" @change="loadNodeConfig">
+                <el-option v-for="item in revisions" :key="item.id" :value="item.revision_key" :label="item.revision_key"/>
+              </el-select>
+              <el-button plain @click="copyNodeConfig">复制配置</el-button>
+              <el-button plain @click="downloadNodeConfig">下载</el-button>
+            </el-space>
           </div>
-          <t-loading :loading="nodeConfigLoading">
+          <div v-loading="nodeConfigLoading">
             <pre v-if="nodeConfigText" class="repo-config-pre">{{ nodeConfigText }}</pre>
             <div v-else class="task-log-empty">
               {{ !currentRevision ? '尚未发布，暂无 Repo 配置' : nodeConfigError ? `配置加载失败：${nodeConfigError}` : '正在加载 Repo 配置…' }}
             </div>
-          </t-loading>
+          </div>
         </template>
         <template v-else>
-          <t-alert theme="info">公钥只用于 RPM 包签名校验，私钥不进入控制面。</t-alert>
+          <el-alert type="info">公钥只用于 RPM 包签名校验，私钥不进入控制面。</el-alert>
           <div class="panel-toolbar">
-            <t-button variant="outline" @click="pickGpgKey">
-              <template #icon><t-icon name="upload" /></template>
+            <el-button plain @click="pickGpgKey">
+              <template #icon><MIcon name="upload"/></template>
               注册公钥
-            </t-button>
+            </el-button>
             <input ref="gpgInputRef" type="file" accept=".key,.asc,.pub,.pem" style="display: none" @change="onGpgFile" />
           </div>
-          <t-table row-key="id" :data="gpgKeys" :columns="gpgColumns" :loading="gpgLoading" stripe hover>
+          <MTable row-key="id" :data="gpgKeys" :columns="gpgColumns" :loading="gpgLoading" stripe hover>
             <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
             <template #action="{ row }">
-              <t-link theme="danger" @click="onDeleteGpgKey(row)">删除</t-link>
+              <el-link underline="never" theme="danger" @click="onDeleteGpgKey(row)">删除</el-link>
             </template>
-          </t-table>
+          </MTable>
         </template>
-      </t-tab-panel>
-    </t-tabs>
+      </el-tab-pane>
+    </el-tabs>
 
     <!-- 编辑仓库 -->
-    <t-dialog v-model:visible="editVisible" header="编辑仓库" :footer="false" width="560px" :close-on-overlay-click="false">
-      <t-form :data="editForm" label-align="top" @submit="submitEdit">
-        <t-form-item label="仓库名称">
-          <t-input v-model="editForm.name" />
-        </t-form-item>
-        <t-form-item label="描述">
-          <t-textarea v-model="editForm.description" :autosize="{ minRows: 3 }" />
-        </t-form-item>
-        <t-form-item label="启用仓库">
-          <t-switch v-model="editForm.enabled" />
-        </t-form-item>
+    <el-dialog v-model="editVisible" title="编辑仓库"  width="560px" :close-on-click-modal="false">
+      <el-form :model="editForm" label-position="top" @submit.prevent="submitEdit">
+        <el-form-item label="仓库名称">
+          <el-input v-model="editForm.name"/>
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="editForm.description" :autosize="{ minRows: 3 }"/>
+        </el-form-item>
+        <el-form-item label="启用仓库">
+          <el-switch v-model="editForm.enabled"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="editVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="editSaving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="editVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="editSaving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 上传软件包（分片 4MiB + 进度） -->
-    <t-drawer v-model:visible="uploadVisible" header="上传软件包" size="480px" :footer="false" :close-on-overlay-click="false">
+    <el-drawer v-model="uploadVisible" title="上传软件包" size="480px"  :close-on-overlay-click="false">
       <input ref="uploadInputRef" type="file" style="display: none" @change="onUploadFile" />
-      <t-button theme="primary" block variant="outline" @click="uploadInputRef?.click()">
-        <template #icon><t-icon name="add" /></template>
+      <el-button type="primary" block plain @click="uploadInputRef?.click()">
+        <template #icon><MIcon name="add"/></template>
         选择 RPM/DEB 文件
-      </t-button>
+      </el-button>
       <div v-if="uploadState.name" class="upload-progress">
         <div class="upload-progress__name">{{ uploadState.name }}（{{ formatBytes(uploadState.size) }}）</div>
-        <t-progress :value="uploadState.percent" :status="uploadState.error ? 'error' : undefined" />
+        <el-progress :percentage="(uploadState.percent) * 100" :status="uploadState.error ? 'error' : undefined"/>
         <div class="upload-progress__hint">
           <template v-if="uploadState.error">{{ uploadState.error }}</template>
           <template v-else-if="uploadState.percent >= 100">校验入库中…</template>
           <template v-else>分片上传中（4 MiB/片）</template>
         </div>
-        <t-space size="10px" style="margin-top: 10px">
-          <t-button variant="outline" @click="uploadInputRef?.click()">重选文件</t-button>
-          <t-button v-if="!uploadState.done" variant="outline" theme="danger" @click="abortUpload">取消上传</t-button>
-        </t-space>
+        <el-space :size="10" style="margin-top: 10px">
+          <el-button plain @click="uploadInputRef?.click()">重选文件</el-button>
+          <el-button v-if="!uploadState.done" plain type="danger" @click="abortUpload">取消上传</el-button>
+        </el-space>
       </div>
-    </t-drawer>
+    </el-drawer>
 
     <!-- 任务详情抽屉 -->
-    <t-drawer v-model:visible="taskDrawerVisible" :header="`任务详情 #${currentTask?.id ?? ''}`" size="720px" :footer="false">
+    <el-drawer v-model="taskDrawerVisible" :title="`任务详情 #${currentTask?.id ?? ''}`" size="720px" >
       <template v-if="currentTask">
-        <t-descriptions :column="2" border>
-          <t-descriptions-item label="类型">{{ typeText(currentTask.type) }}</t-descriptions-item>
-          <t-descriptions-item label="状态">
-            <t-tag :theme="statusTheme(currentTask.status)" light>{{ statusText(currentTask.status) }}</t-tag>
-          </t-descriptions-item>
-          <t-descriptions-item label="创建时间">{{ formatTime(currentTask.created_at) }}</t-descriptions-item>
-          <t-descriptions-item label="结束时间">{{ formatTime(currentTask.finished_at) }}</t-descriptions-item>
-          <t-descriptions-item label="摘要" :span="2">{{ currentTask.summary || '-' }}</t-descriptions-item>
-        </t-descriptions>
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="类型">{{ typeText(currentTask.type) }}</el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag :type="statusTheme(currentTask.status)" light>{{ statusText(currentTask.status) }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ formatTime(currentTask.created_at) }}</el-descriptions-item>
+          <el-descriptions-item label="结束时间">{{ formatTime(currentTask.finished_at) }}</el-descriptions-item>
+          <el-descriptions-item label="摘要" :span="2">{{ currentTask.summary || '-' }}</el-descriptions-item>
+        </el-descriptions>
         <div class="drawer-actions">
-          <t-button variant="outline" @click="onDownloadTaskLogs(currentTask)">
-            <template #icon><t-icon name="download" /></template>
+          <el-button plain @click="onDownloadTaskLogs(currentTask)">
+            <template #icon><MIcon name="download"/></template>
             下载日志
-          </t-button>
-          <t-button v-if="canAnalyzeTask(currentTask)" variant="outline" :loading="aiLoading" @click="openAIAnalysis">
-            <template #icon><t-icon name="chat" /></template>
+          </el-button>
+          <el-button v-if="canAnalyzeTask(currentTask)" plain :loading="aiLoading" @click="openAIAnalysis">
+            <template #icon><MIcon name="chat"/></template>
             {{ aiAnalysis ? '查看分析' : 'AI 分析' }}
-          </t-button>
+          </el-button>
         </div>
-        <t-alert v-if="aiError" theme="error">{{ aiError }}</t-alert>
+        <el-alert v-if="aiError" type="error">{{ aiError }}</el-alert>
         <RepositoryAiAnalysisPanel
           v-if="taskDrawerVisible && aiAnalysis"
           :key="aiAnalysis.id"
@@ -311,32 +308,31 @@
         />
         <pre v-if="taskDetailLogs" class="repo-config-pre">{{ taskDetailLogs }}</pre>
       </template>
-    </t-drawer>
+    </el-drawer>
 
     <!-- 创建分发 -->
-    <t-dialog v-model:visible="distributeVisible" header="创建分发" :footer="false" width="640px" :close-on-overlay-click="false">
-      <t-form label-align="top" @submit="submitDistribute">
-        <t-form-item label="发布版本">
-          <t-select v-model="distributeForm.revision" :placeholder="currentRevision?.revision_key || '当前发布版本'">
-            <t-option
+    <el-dialog v-model="distributeVisible" title="创建分发"  width="640px" :close-on-click-modal="false">
+      <el-form label-position="top" @submit.prevent="submitDistribute">
+        <el-form-item label="发布版本">
+          <el-select v-model="distributeForm.revision" :placeholder="currentRevision?.revision_key || '当前发布版本'">
+            <el-option
               v-for="item in revisions"
               :key="item.id"
               :value="item.revision_key"
-              :label="`${item.revision_key}（${item.package_count} 个包）`"
-            />
-          </t-select>
-        </t-form-item>
-        <t-form-item label="目标节点" help="分发会把版本目录与节点配置下发到所选节点">
-          <t-select v-model="distributeForm.agent_ids" multiple :options="agentOptions" placeholder="选择受管节点" />
-        </t-form-item>
+              :label="`${item.revision_key}（${item.package_count} 个包）`"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标节点" help="分发会把版本目录与节点配置下发到所选节点">
+          <el-select v-model="distributeForm.agent_ids" multiple :options="agentOptions" placeholder="选择受管节点"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="distributeVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="distributeSaving">创建分发任务</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="distributeVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="distributeSaving">创建分发任务</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -344,8 +340,8 @@
 import { computed, nextTick, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   downloadFile,
   manageApi,
@@ -1007,8 +1003,8 @@ async function onPublish() {
   }
 }
 
-function onMoreAction(item: { value: string }) {
-  if (item.value === 'gc') {
+function onMoreAction(value: string | number | object) {
+  if (value === 'gc') {
     DialogPlugin.confirm({
       header: '回收旧版本',
       body: '将清理历史发布版本目录（保留当前发布版本）。确认继续？',
@@ -1024,7 +1020,7 @@ function onMoreAction(item: { value: string }) {
         }
       },
     });
-  } else if (item.value === 'delete') {
+  } else if (value === 'delete') {
     const dialog = DialogPlugin.confirm({
       header: '删除仓库',
       body: `确定删除仓库「${repo.value?.name}」？该操作不可恢复。`,

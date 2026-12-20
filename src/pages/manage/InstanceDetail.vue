@@ -4,19 +4,19 @@
   <div v-if="agent" class="page-container detail-page">
     <div class="detail-header">
       <div class="detail-header__left">
-        <t-button variant="text" shape="square" @click="back">
-          <template #icon><t-icon name="chevron-left" /></template>
-        </t-button>
+        <el-button text  @click="back">
+          <template #icon><MIcon name="chevron-left"/></template>
+        </el-button>
         <span class="detail-ip">{{ agent.ip || '-' }}</span>
         <span class="detail-host">{{ agent.hostname || '' }}</span>
         <StatusText :status="agentStatusOf(agent)" />
-        <t-tag v-if="agent.status === 'blocked'" theme="danger" light>已封禁</t-tag>
+        <el-tag v-if="agent.status === 'blocked'" type="danger" light>已封禁</el-tag>
       </div>
-      <t-button variant="outline" :loading="loading" @click="reloadAll">刷新</t-button>
+      <el-button plain :loading="loading" @click="reloadAll">刷新</el-button>
     </div>
 
-    <t-tabs v-model="tabValue" @change="onTabChange">
-      <t-tab-panel value="0" :label="`${TERMS.INSTANCE}信息`">
+    <el-tabs v-model="tabValue" @change="onTabChange">
+      <el-tab-pane name="0"  :label="`${TERMS.INSTANCE}信息`">
         <div class="detail-body">
           <div class="detail-scroll" ref="scrollDivRef">
             <CardInfo card-title="基础信息" id="basic">
@@ -37,8 +37,8 @@
                   <span class="info-value">
                     {{ agent.agent_version || '--' }}
                     <!-- 版本漂移角标（issue #13 判据 1/2）：低版本红标、落后推荐黄标 -->
-                    <t-tag v-if="agentCommandChannelBad" theme="danger" variant="light" size="small">命令通道不可用</t-tag>
-                    <t-tag v-else-if="agentVersionLagging" theme="warning" variant="light" size="small">落后</t-tag>
+                    <el-tag v-if="agentCommandChannelBad" type="danger" effect="light" size="small">命令通道不可用</el-tag>
+                    <el-tag v-else-if="agentVersionLagging" type="warning" effect="light" size="small">落后</el-tag>
                   </span>
                 </div>
                 <div class="flex-info"><span class="info-label">最近心跳</span><span class="info-value">{{ formatTime(agent.last_seen_at) }}</span></div>
@@ -54,221 +54,220 @@
                 按版本号的前端判定；推荐版本取自控制面升级清单{{ releaseLatest ? `（${releaseLatest}）` : '（未配置，落后判定暂不可用）' }}。
                 服务端能力门禁生效前，命令/运维下发请先核对下表。
               </p>
-              <t-table row-key="key" size="small" :data="capabilityRows" :columns="capabilityColumns" :bordered="false">
+              <MTable row-key="key" size="small" :data="capabilityRows" :columns="capabilityColumns" :bordered="false">
                 <template #state="{ row }">
-                  <t-tag :theme="CAPABILITY_THEME[row.state]" light>{{ CAPABILITY_LABEL[row.state] }}</t-tag>
+                  <el-tag :type="CAPABILITY_THEME[row.state]" light>{{ CAPABILITY_LABEL[row.state] }}</el-tag>
                 </template>
                 <template #note="{ row }">
                   <span class="detail-capability__note">{{ row.note }}</span>
                 </template>
-              </t-table>
+              </MTable>
             </CardInfo>
 
             <CardInfo card-title="资产信息" id="asset">
-              <t-form :data="assetForm" label-align="top">
+              <el-form :model="assetForm" label-position="top">
                 <div class="detail-form-grid">
-                  <t-form-item label="主机名"><t-input v-model="assetForm.hostname" /></t-form-item>
-                  <t-form-item label="IP"><t-input v-model="assetForm.ip" /></t-form-item>
-                  <t-form-item label="固资"><t-input v-model="assetForm.asset_id" /></t-form-item>
-                  <t-form-item label="SN"><t-input v-model="assetForm.sn" /></t-form-item>
-                  <t-form-item label="操作系统"><t-input v-model="assetForm.os_name" /></t-form-item>
-                  <t-form-item label="内核"><t-input v-model="assetForm.os_kernel" /></t-form-item>
-                  <t-form-item label="负责人"><t-input v-model="assetForm.maintainer" /></t-form-item>
-                  <t-form-item label="备负责人"><t-input v-model="assetForm.maintainer_bak" /></t-form-item>
-                  <t-form-item label="业务线"><t-input v-model="assetForm.business_level1" /></t-form-item>
-                  <t-form-item label="部门"><t-input v-model="assetForm.department" /></t-form-item>
-                  <t-form-item label="环境">
-                    <t-select v-model="assetForm.cluster_id" clearable>
-                      <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
-                    </t-select>
-                  </t-form-item>
+                  <el-form-item label="主机名"><el-input v-model="assetForm.hostname"/></el-form-item>
+                  <el-form-item label="IP"><el-input v-model="assetForm.ip"/></el-form-item>
+                  <el-form-item label="固资"><el-input v-model="assetForm.asset_id"/></el-form-item>
+                  <el-form-item label="SN"><el-input v-model="assetForm.sn"/></el-form-item>
+                  <el-form-item label="操作系统"><el-input v-model="assetForm.os_name"/></el-form-item>
+                  <el-form-item label="内核"><el-input v-model="assetForm.os_kernel"/></el-form-item>
+                  <el-form-item label="负责人"><el-input v-model="assetForm.maintainer"/></el-form-item>
+                  <el-form-item label="备负责人"><el-input v-model="assetForm.maintainer_bak"/></el-form-item>
+                  <el-form-item label="业务线"><el-input v-model="assetForm.business_level1"/></el-form-item>
+                  <el-form-item label="部门"><el-input v-model="assetForm.department"/></el-form-item>
+                  <el-form-item label="环境">
+                    <el-select v-model="assetForm.cluster_id" clearable>
+                      <el-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name"/>
+                    </el-select>
+                  </el-form-item>
                 </div>
-                <t-button theme="primary" :loading="saving" @click="saveAsset">保存资产信息</t-button>
-              </t-form>
-              <t-divider>多 IP 映射</t-divider>
+                <el-button type="primary" :loading="saving" @click="saveAsset">保存资产信息</el-button>
+              </el-form>
+              <el-divider>多 IP 映射</el-divider>
               <div class="detail-toolbar">
-                <t-input v-model="ipInput" placeholder="附加 IP" style="width: 220px" @enter="addIP" />
-                <t-checkbox v-model="ipPrimary">主 IP</t-checkbox>
-                <t-button variant="outline" @click="addIP">添加</t-button>
+                <el-input v-model="ipInput" placeholder="附加 IP" style="width: 220px" @enter="addIP"/>
+                <el-checkbox v-model="ipPrimary">主 IP</el-checkbox>
+                <el-button plain @click="addIP">添加</el-button>
               </div>
-              <t-table row-key="id" size="small" :data="ipRows" :columns="ipColumns">
+              <MTable row-key="id" size="small" :data="ipRows" :columns="ipColumns">
                 <template #ip_action="{ row }">
-                  <t-link theme="danger" @click="removeIP(row)">删除</t-link>
+                  <el-link underline="never" theme="danger" @click="removeIP(row)">删除</el-link>
                 </template>
-              </t-table>
+              </MTable>
             </CardInfo>
 
             <CardInfo card-title="用户" id="users">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号（最近登录取自宿主 lastlog；没有登录记录的账号显示「从未登录」）</span>
               </div>
-              <t-empty v-if="!inventory?.users?.length" title="暂无用户数据（agent 需为上报资产的新版本）" />
-              <t-table v-else row-key="id" size="small" :data="inventory.users" :columns="userColumns" max-height="400">
+              <el-empty v-if="!inventory?.users?.length" description="暂无用户数据（agent 需为上报资产的新版本）"/>
+              <MTable v-else row-key="id" size="small" :data="inventory.users" :columns="userColumns" max-height="400">
                 <template #last_login="{ row }">{{ userLastLogin(row) }}</template>
-              </t-table>
+              </MTable>
             </CardInfo>
 
             <CardInfo card-title="网卡" id="nics">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.nics?.length || 0 }} 块网卡</span>
               </div>
-              <t-empty v-if="!inventory?.nics?.length" title="暂无网卡数据（agent 需为上报资产的新版本）" />
-              <t-table v-else row-key="id" size="small" :data="inventory.nics" :columns="nicColumns" max-height="400">
+              <el-empty v-if="!inventory?.nics?.length" description="暂无网卡数据（agent 需为上报资产的新版本）"/>
+              <MTable v-else row-key="id" size="small" :data="inventory.nics" :columns="nicColumns" max-height="400">
                 <template #state="{ row }">
-                  <t-tag :theme="row.state === 'up' ? 'success' : 'default'" light>{{ nicStateLabel(row.state) }}</t-tag>
+                  <el-tag :type="row.state === 'up' ? 'success' : 'default'" light>{{ nicStateLabel(row.state) }}</el-tag>
                 </template>
                 <template #mac="{ row }">{{ row.mac || '-' }}</template>
                 <template #ips="{ row }">{{ row.ips || '-' }}</template>
-              </t-table>
+              </MTable>
             </CardInfo>
 
             <CardInfo card-title="PCI" id="pci">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.pci?.length || 0 }} 个设备（无 lspci 时读 /sys/bus/pci，只显示类别与厂商:设备 ID）</span>
               </div>
-              <t-empty v-if="!inventory?.pci?.length" title="暂无 PCI 数据（lspci 与 /sys/bus/pci 都取不到，或 agent 未上报）" />
-              <t-table v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400">
+              <el-empty v-if="!inventory?.pci?.length" description="暂无 PCI 数据（lspci 与 /sys/bus/pci 都取不到，或 agent 未上报）"/>
+              <MTable v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400">
                 <template #type="{ row }">{{ pciDeviceClassLabel(row.type) }}</template>
-              </t-table>
+              </MTable>
             </CardInfo>
 
             <CardInfo card-title="磁盘" id="disks">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.disks?.length || 0 }} 个挂载点</span>
               </div>
-              <t-empty v-if="!inventory?.disks?.length" title="暂无磁盘数据（agent 需为上报资产的新版本）" />
-              <t-table v-else row-key="id" size="small" :data="inventory.disks" :columns="diskColumns" max-height="400">
+              <el-empty v-if="!inventory?.disks?.length" description="暂无磁盘数据（agent 需为上报资产的新版本）"/>
+              <MTable v-else row-key="id" size="small" :data="inventory.disks" :columns="diskColumns" max-height="400">
                 <template #total_bytes="{ row }">{{ formatBytes(row.total_bytes) }}</template>
                 <template #used_bytes="{ row }">{{ formatBytes(row.used_bytes) }}</template>
                 <template #avail_bytes="{ row }">{{ formatBytes(row.avail_bytes) }}</template>
                 <template #usage="{ row }">{{ diskUsage(row) }}</template>
-              </t-table>
+              </MTable>
             </CardInfo>
 
             <CardInfo card-title="软件包" id="packages">
               <div class="detail-toolbar">
-                <t-input v-model="packageKeyword" placeholder="搜索包名 / 版本 / 架构" clearable style="width: 260px" />
+                <el-input v-model="packageKeyword" placeholder="搜索包名 / 版本 / 架构" clearable style="width: 260px"/>
                 <span class="detail-muted">
                   共 {{ packageTotal }} 个包<template v-if="filteredPackages.length !== packageTotal">，匹配 {{ filteredPackages.length }} 个</template>
                 </span>
               </div>
-              <t-empty v-if="!filteredPackages.length" title="没有匹配的软件包（换个关键字试试）" />
-              <t-table v-else row-key="id" size="small" :data="pagedPackages" :columns="packageColumns" />
-              <t-pagination
+              <el-empty v-if="!filteredPackages.length" description="没有匹配的软件包（换个关键字试试）"/>
+              <MTable v-else row-key="id" size="small" :data="pagedPackages" :columns="packageColumns"/>
+              <el-pagination
                 v-if="filteredPackages.length > packagePageSize"
                 v-model="packagePage"
                 v-model:page-size="packagePageSize"
                 :total="filteredPackages.length"
                 :page-size-options="[50, 100, 200]"
-                style="margin-top: 12px; justify-content: flex-end"
-              />
+                style="margin-top: 12px; justify-content: flex-end"/>
             </CardInfo>
 
             <CardInfo card-title="系统信息" id="sysinfo">
-              <t-collapse :default-value="['mods']">
-                <t-collapse-panel value="mods" :header="`内核模块（${inventory?.patches?.length || 0}）`">
-                  <t-table row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns">
+              <el-collapse :model="['mods']">
+                <el-collapse-item name="mods"  :title="`内核模块（${inventory?.patches?.length || 0}）`">
+                  <MTable row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns">
                     <template #status="{ row }">{{ moduleStatusLabel(row.status) }}</template>
-                  </t-table>
-                </t-collapse-panel>
-                <t-collapse-panel value="args" :header="`内核参数（${inventory?.system_args?.length || 0}）`">
-                  <t-table row-key="id" size="small" :data="inventory?.system_args || []" :columns="argColumns" />
-                </t-collapse-panel>
-                <t-collapse-panel value="sysinfo" header="插件采集数据">
+                  </MTable>
+                </el-collapse-item>
+                <el-collapse-item name="args"  :title="`内核参数（${inventory?.system_args?.length || 0}）`">
+                  <MTable row-key="id" size="small" :data="inventory?.system_args || []" :columns="argColumns"/>
+                </el-collapse-item>
+                <el-collapse-item name="sysinfo"  title="插件采集数据">
                   <div class="detail-toolbar">
-                    <t-select v-model="pluginName" style="width: 190px" @change="onPluginChange">
-                      <t-option v-for="name in pluginNameOptions" :key="name" :value="name" :label="name" />
-                    </t-select>
-                    <t-select v-model="pluginGroup" style="width: 190px" @change="loadPluginData">
-                      <t-option v-for="group in pluginGroupOptions" :key="group" :value="group" :label="group" />
-                    </t-select>
-                    <t-input v-model="pluginKeyword" placeholder="指标名 / 值" clearable style="width: 200px" @enter="loadPluginData" />
-                    <t-checkbox v-model="pluginLatest">仅最新</t-checkbox>
-                    <t-button variant="outline" @click="loadPluginData">查询</t-button>
+                    <el-select v-model="pluginName" style="width: 190px" @change="onPluginChange">
+                      <el-option v-for="name in pluginNameOptions" :key="name" :value="name" :label="name"/>
+                    </el-select>
+                    <el-select v-model="pluginGroup" style="width: 190px" @change="loadPluginData">
+                      <el-option v-for="group in pluginGroupOptions" :key="group" :value="group" :label="group"/>
+                    </el-select>
+                    <el-input v-model="pluginKeyword" placeholder="指标名 / 值" clearable style="width: 200px" @enter="loadPluginData"/>
+                    <el-checkbox v-model="pluginLatest">仅最新</el-checkbox>
+                    <el-button plain @click="loadPluginData">查询</el-button>
                   </div>
-                  <t-empty v-if="pluginGroups.length === 0" title="暂无插件数据（确认 sysinfo-collector / os-monitor 插件已启用）" />
-                  <t-table v-else row-key="id" size="small" :data="pluginRows" :columns="pluginDataColumns" max-height="360" />
-                </t-collapse-panel>
-              </t-collapse>
+                  <el-empty v-if="pluginGroups.length === 0" description="暂无插件数据（确认 sysinfo-collector / os-monitor 插件已启用）"/>
+                  <MTable v-else row-key="id" size="small" :data="pluginRows" :columns="pluginDataColumns" max-height="360"/>
+                </el-collapse-item>
+              </el-collapse>
             </CardInfo>
 
             <CardInfo card-title="插件管理" id="plugins">
               <div class="detail-toolbar">
                 <span class="detail-muted">启用/禁用/运行通过运维任务下发，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。</span>
               </div>
-              <t-table row-key="id" size="small" :data="plugins" :columns="pluginColumns">
+              <MTable row-key="id" size="small" :data="plugins" :columns="pluginColumns">
                 <template #status="{ row }">
-                  <t-tag :theme="pluginStatusTheme(row.status)" light>{{ pluginStatusLabel(row.status) }}</t-tag>
+                  <el-tag :type="pluginStatusTheme(row.status)" light>{{ pluginStatusLabel(row.status) }}</el-tag>
                 </template>
                 <template #enabled="{ row }">{{ row.enabled ? '启用' : '禁用' }}</template>
                 <template #last_run="{ row }">{{ formatTime(row.last_run_at) }}</template>
                 <template #action="{ row }">
-                  <t-space size="8px" separator="|">
-                    <t-link theme="primary" @click="pluginAct(row, 'run')">运行</t-link>
-                    <t-link v-if="row.running" theme="warning" @click="pluginAct(row, 'stop')">停止</t-link>
-                    <t-link v-if="row.enabled" theme="warning" @click="pluginAct(row, 'disable')">禁用</t-link>
-                    <t-link v-else theme="primary" @click="pluginAct(row, 'enable')">启用</t-link>
-                  </t-space>
+                  <el-space :size="8" separator="|">
+                    <el-link underline="never" theme="primary" @click="pluginAct(row, 'run')">运行</el-link>
+                    <el-link underline="never" v-if="row.running" theme="warning" @click="pluginAct(row, 'stop')">停止</el-link>
+                    <el-link underline="never" v-if="row.enabled" theme="warning" @click="pluginAct(row, 'disable')">禁用</el-link>
+                    <el-link underline="never" v-else theme="primary" @click="pluginAct(row, 'enable')">启用</el-link>
+                  </el-space>
                 </template>
-              </t-table>
+              </MTable>
             </CardInfo>
           </div>
           <div class="detail-anchor">
-            <!-- TDesign Anchor 回调参数是 { href, title, e } 而非原生事件（e 是原生 MouseEvent）；
-                 必须调用 e.preventDefault() 阻止 #hash 原生跳转，否则会砸掉 hash 路由踢回列表页 -->
-            <t-anchor container=".detail-scroll" @click="(ctx: { e?: MouseEvent }) => ctx?.e?.preventDefault()">
-              <t-anchor-item href="#basic" title="基础信息" />
-              <t-anchor-item href="#asset" title="资产信息" />
-              <t-anchor-item href="#users" title="用户" />
-              <t-anchor-item href="#nics" title="网卡" />
-              <t-anchor-item href="#pci" title="PCI" />
-              <t-anchor-item href="#disks" title="磁盘" />
-              <t-anchor-item href="#packages" title="软件包" />
-              <t-anchor-item href="#sysinfo" title="系统信息" />
-              <t-anchor-item href="#plugins" title="插件管理" />
-            </t-anchor>
+            <!-- EP anchor 不做 preventDefault（click 给的是原生 MouseEvent），hash 路由下
+     原生 #x 跳转会砸掉 SPA 路由，必须在回调里手动拦截 -->
+<ElAnchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
+              <ElAnchorLink href="#basic" title="基础信息"/>
+              <ElAnchorLink href="#asset" title="资产信息"/>
+              <ElAnchorLink href="#users" title="用户"/>
+              <ElAnchorLink href="#nics" title="网卡"/>
+              <ElAnchorLink href="#pci" title="PCI"/>
+              <ElAnchorLink href="#disks" title="磁盘"/>
+              <ElAnchorLink href="#packages" title="软件包"/>
+              <ElAnchorLink href="#sysinfo" title="系统信息"/>
+              <ElAnchorLink href="#plugins" title="插件管理"/>
+            </ElAnchor>
           </div>
         </div>
-      </t-tab-panel>
+      </el-tab-pane>
 
-      <t-tab-panel value="1" label="整机监控">
+      <el-tab-pane name="1"  label="整机监控">
         <!-- 整机监控：状态概览 + 分组趋势图 + 分组明细表（对齐原版 osportrait）。 -->
         <InstanceMonitorPanel :agent-id="agentId" :project-id="agent.project_id" />
-      </t-tab-panel>
+      </el-tab-pane>
 
-      <t-tab-panel value="5" label="命令助手">
+      <el-tab-pane name="5"  label="命令助手">
         <CardInfo card-title="执行记录">
           <div class="detail-toolbar">
-            <t-input v-model="commandKeyword" placeholder="搜索命令 / 命令行" clearable style="width: 240px" />
-            <t-select v-model="commandStatus" :options="commandStatusOptions" placeholder="全部状态" clearable style="width: 170px" />
+            <el-input v-model="commandKeyword" placeholder="搜索命令 / 命令行" clearable style="width: 240px"/>
+            <el-select v-model="commandStatus" :options="commandStatusOptions" placeholder="全部状态" clearable style="width: 170px"/>
             <span class="detail-muted">共 {{ filteredCommandActions.length }} 条记录</span>
           </div>
-          <t-empty v-if="!filteredCommandActions.length" title="暂无命令执行记录（下发命令后会出现在这里）" />
-          <t-table v-else row-key="id" size="small" :data="filteredCommandActions" :columns="commandColumns">
+          <el-empty v-if="!filteredCommandActions.length" description="暂无命令执行记录（下发命令后会出现在这里）"/>
+          <MTable v-else row-key="id" size="small" :data="filteredCommandActions" :columns="commandColumns">
             <template #status="{ row }">
-              <t-tag :theme="opsStatusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</t-tag>
+              <el-tag :type="opsStatusTheme(row.status)" light>{{ actionStatusLabel(row.status, row.error) }}</el-tag>
             </template>
             <template #exit_code="{ row }">{{ actionExitCodeText(row.exit_code, row.started_at) }}</template>
-          </t-table>
+          </MTable>
         </CardInfo>
         <CardInfo card-title="运维任务">
           <div class="detail-toolbar">
             <span class="detail-muted">共 {{ opsTasks.length }} 条任务</span>
           </div>
-          <t-empty v-if="!opsTasks.length" title="暂无运维任务（在「插件管理」里下发运行/启停会生成任务）" />
-          <t-table v-else row-key="id" size="small" :data="opsTasks" :columns="opsColumns">
+          <el-empty v-if="!opsTasks.length" description="暂无运维任务（在「插件管理」里下发运行/启停会生成任务）"/>
+          <MTable v-else row-key="id" size="small" :data="opsTasks" :columns="opsColumns">
             <template #status="{ row }">
-              <t-tag :theme="opsStatusTheme(row.status)" light>{{ statusLabel(row.status) }}</t-tag>
+              <el-tag :type="opsStatusTheme(row.status)" light>{{ statusLabel(row.status) }}</el-tag>
             </template>
-          </t-table>
+          </MTable>
         </CardInfo>
-      </t-tab-panel>
-    </t-tabs>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 
   <div v-else class="page-container">
-    <t-loading :loading="loading" size="small" />
-    <t-empty v-if="!loading" title="主机不存在或无权限" />
+    <div v-loading="loading" />
+    <el-empty v-if="!loading" description="主机不存在或无权限"/>
   </div>
 </template>
 
@@ -277,7 +276,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
+// ElementPlusResolver 对 el-anchor-link 的按需映射有误（anchor-item），显式引入绕过
+import { ElAnchor, ElAnchorLink } from 'element-plus';
 import {
   commandApi,
   instanceApi,

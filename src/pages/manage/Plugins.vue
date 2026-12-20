@@ -3,24 +3,23 @@
     <ToolBox>
       <template #left>
         <span class="plugins-title">插件管理</span>
-        <t-button variant="outline" :loading="loading" @click="load">
-          <template #icon><t-icon name="refresh" /></template>
+        <el-button plain :loading="loading" @click="load">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button theme="primary" :disabled="!agentId" :loading="refreshing" @click="refreshAgent">
+        </el-button>
+        <el-button type="primary" :disabled="!agentId" :loading="refreshing" @click="refreshAgent">
           刷新选中节点清单
-        </t-button>
-        <t-button variant="outline" :disabled="!agentId" @click="openInstall">
-          <template #icon><t-icon name="add" /></template>
+        </el-button>
+        <el-button plain :disabled="!agentId" @click="openInstall">
+          <template #icon><MIcon name="add"/></template>
           安装插件
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
-    <t-alert
-      theme="info"
-      message="插件状态来自节点 agent 周期上报的清单；启用/禁用/运行操作经运维任务下发到节点执行，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。"
-    />
+    <el-alert
+      type="info"
+      message="插件状态来自节点 agent 周期上报的清单；启用/禁用/运行操作经运维任务下发到节点执行，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。"/>
 
     <div class="plugins-stats">
       <div class="plugins-stat"><div class="plugins-stat__label">插件条目</div><div class="plugins-stat__num">{{ filtered.length }}</div></div>
@@ -30,30 +29,30 @@
     </div>
 
     <SearchBox :show-query="false">
-      <t-form-item label="节点">
-        <t-select v-model="agentId" style="width: 260px" clearable placeholder="全部节点" @change="applyFilter">
-          <t-option v-for="agent in agents" :key="agent.id" :value="agent.id"
-            :label="`${agent.hostname || agent.ip}（${agent.ip}）`" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="状态">
-        <t-select v-model="statusFilter" style="width: 150px" clearable placeholder="全部" @change="applyFilter">
-          <t-option value="running" label="运行中" />
-          <t-option value="idle" label="空闲" />
-          <t-option value="failed" label="失败" />
-          <t-option value="disabled" label="已禁用" />
-          <t-option value="installed" label="仅安装" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" placeholder="插件名 / 节点" clearable style="width: 220px" @enter="applyFilter" @clear="applyFilter" />
-      </t-form-item>
+      <el-form-item label="节点">
+        <el-select v-model="agentId" style="width: 260px" clearable placeholder="全部节点" @change="applyFilter">
+          <el-option v-for="agent in agents" :key="agent.id" :value="agent.id"
+            :label="`${agent.hostname || agent.ip}（${agent.ip}）`"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="statusFilter" style="width: 150px" clearable placeholder="全部" @change="applyFilter">
+          <el-option value="running" label="运行中"/>
+          <el-option value="idle" label="空闲"/>
+          <el-option value="failed" label="失败"/>
+          <el-option value="disabled" label="已禁用"/>
+          <el-option value="installed" label="仅安装"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" placeholder="插件名 / 节点" clearable style="width: 220px" @enter="applyFilter" @clear="applyFilter"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && filtered.length === 0"
-        title="暂无插件数据（节点未上报插件清单，请确认节点 agent 已开启资产上报）" />
-      <t-table v-else row-key="row_key" size="small" :data="filtered" :columns="columns">
+    <div v-loading="loading">
+      <el-empty v-if="!loading && filtered.length === 0"
+        description="暂无插件数据（节点未上报插件清单，请确认节点 agent 已开启资产上报）"/>
+      <MTable v-else row-key="row_key" size="small" :data="filtered" :columns="columns">
         <template #agent="{ row }">
           <div>{{ row.hostname || '-' }}</div>
           <div class="plugin-muted">{{ row.ip }}</div>
@@ -63,12 +62,12 @@
           <div class="plugin-muted">{{ row.description || row.version || '-' }}</div>
         </template>
         <template #status="{ row }">
-          <t-tag :theme="statusTheme(row.status)" variant="light">{{ statusLabel(row.status) }}</t-tag>
+          <el-tag :type="statusTheme(row.status)" effect="light">{{ statusLabel(row.status) }}</el-tag>
         </template>
         <template #enabled="{ row }">
-          <t-tag :theme="row.enabled ? 'success' : 'default'" variant="outline">
+          <el-tag :type="row.enabled ? 'success' : 'default'" effect="plain">
             {{ row.enabled ? '启用' : '禁用' }}
-          </t-tag>
+          </el-tag>
         </template>
         <template #last_run="{ row }">
           <div>{{ formatTime(row.last_run_at) }}</div>
@@ -80,52 +79,52 @@
           <span class="plugin-muted" :title="row.last_message || ''">{{ pluginResultLabel(row.last_message) }}</span>
         </template>
         <template #action="{ row }">
-          <t-space size="small">
-            <t-button variant="text" size="small" @click="act(row, 'run')">运行</t-button>
-            <t-button v-if="row.running" variant="text" size="small" @click="act(row, 'stop')">停止</t-button>
-            <t-button v-if="row.enabled" variant="text" size="small" theme="warning" @click="act(row, 'disable')">
+          <el-space size="small">
+            <el-button text size="small" @click="act(row, 'run')">运行</el-button>
+            <el-button v-if="row.running" text size="small" @click="act(row, 'stop')">停止</el-button>
+            <el-button v-if="row.enabled" text size="small" type="warning" @click="act(row, 'disable')">
               禁用
-            </t-button>
-            <t-button v-else variant="text" size="small" theme="success" @click="act(row, 'enable')">启用</t-button>
-            <t-button variant="text" size="small" theme="danger" @click="uninstall(row)">卸载</t-button>
-          </t-space>
+            </el-button>
+            <el-button v-else text size="small" type="success" @click="act(row, 'enable')">启用</el-button>
+            <el-button text size="small" type="danger" @click="uninstall(row)">卸载</el-button>
+          </el-space>
         </template>
-      </t-table>
-    </t-loading>
+      </MTable>
+    </div>
 
-    <t-dialog v-model:visible="installVisible" header="安装插件" :footer="false" width="680px">
+    <el-dialog v-model="installVisible" title="安装插件"  width="680px">
       <p class="manage-tip">
         artifact 为插件可执行文件；YAML 中的 name 会被覆盖为插件名，exec_path 会指向 agent 下载后的绝对路径。
         安装成功后 agent 会重启以加载插件。
       </p>
-      <t-form :data="installForm" label-align="top" @submit="submitInstall">
+      <el-form :model="installForm" label-position="top" @submit.prevent="submitInstall">
         <div class="manage-form-grid">
-          <t-form-item label="插件名">
-            <t-input v-model="installForm.plugin" placeholder="sysinfo-collector" />
-          </t-form-item>
-          <t-form-item label="物料">
-            <t-select v-model="installForm.artifact_id" filterable placeholder="选择 artifact">
-              <t-option v-for="artifact in artifacts" :key="artifact.id" :value="artifact.id"
-                :label="`${artifact.name}（${artifact.filename}）`" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="文件名（可选）">
-            <t-input v-model="installForm.filename" placeholder="留空使用 artifact 文件名" />
-          </t-form-item>
-          <t-form-item label="安装后启用">
-            <t-switch v-model="installForm.enable" />
-          </t-form-item>
+          <el-form-item label="插件名">
+            <el-input v-model="installForm.plugin" placeholder="sysinfo-collector"/>
+          </el-form-item>
+          <el-form-item label="物料">
+            <el-select v-model="installForm.artifact_id" filterable placeholder="选择 artifact">
+              <el-option v-for="artifact in artifacts" :key="artifact.id" :value="artifact.id"
+                :label="`${artifact.name}（${artifact.filename}）`"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="文件名（可选）">
+            <el-input v-model="installForm.filename" placeholder="留空使用 artifact 文件名"/>
+          </el-form-item>
+          <el-form-item label="安装后启用">
+            <el-switch v-model="installForm.enable"/>
+          </el-form-item>
         </div>
-        <t-form-item label="插件 YAML">
-          <t-textarea v-model="installForm.config" :autosize="{ minRows: 6, maxRows: 14 }"
-            placeholder="name: sysinfo-collector&#10;cron: '0 */5 * * * *'&#10;timeout: 60" />
-        </t-form-item>
+        <el-form-item label="插件 YAML">
+          <el-input v-model="installForm.config" :autosize="{ minRows: 6, maxRows: 14 }"
+            placeholder="name: sysinfo-collector&#10;cron: '0 */5 * * * *'&#10;timeout: 60"/>
+        </el-form-item>
         <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="installVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="installing">安装</t-button>
+          <el-button plain @click="installVisible = false">取消</el-button>
+          <el-button type="primary" native-native-type="submit" :loading="installing">安装</el-button>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -133,8 +132,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   artifactApi,
   instanceApi,

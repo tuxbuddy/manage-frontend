@@ -4,22 +4,22 @@
     <div class="ip-detail-header">
       <span class="ip-detail-header__ip">{{ ip }}</span>
       <span class="ip-detail-header__hint">唯一命中会自动进入主机详情；多命中时请在此选择。</span>
-      <t-button variant="outline" @click="reload">
-        <template #icon><t-icon name="refresh" /></template>
+      <el-button plain @click="reload">
+        <template #icon><MIcon name="refresh"/></template>
         重新查询
-      </t-button>
+      </el-button>
     </div>
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="没有找到该 IP 对应的主机" />
-      <t-table v-else row-key="id" size="small" :data="rows" :columns="columns">
+    <div v-loading="loading">
+      <el-empty v-if="!loading && rows.length === 0" description="没有找到该 IP 对应的主机"/>
+      <MTable v-else row-key="id" size="small" :data="rows" :columns="columns">
         <template #ip="{ row }">
-          <t-link theme="primary" @click="open(row)">{{ row.ip }}</t-link>
+          <el-link underline="never" theme="primary" @click="open(row)">{{ row.ip }}</el-link>
         </template>
         <template #action="{ row }">
-          <t-link theme="primary" @click="open(row)">查看详情</t-link>
+          <el-link underline="never" theme="primary" @click="open(row)">查看详情</el-link>
         </template>
-      </t-table>
-    </t-loading>
+      </MTable>
+    </div>
   </div>
 </template>
 
@@ -28,7 +28,7 @@ import { onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { instanceApi, type Agent } from '@/manage/api';
 
 const route = useRoute();

@@ -9,27 +9,26 @@
     <!-- 吸顶筛选区 -->
     <div class="portrait-filter">
       <div class="portrait-filter__row">
-        <t-select v-model="agentId" style="width: 240px" clearable placeholder="全部节点（项目聚合）" @change="onAgentChange">
-          <t-option v-for="agent in agents" :key="agent.id" :value="agent.id"
-            :label="`${agent.hostname || agent.ip}（${agent.ip}）`" />
-        </t-select>
-        <t-radio-group v-model="range" variant="default-filled" @change="query">
-          <t-radio-button v-for="item in rangeOptions" :key="item.value" :value="item.value">{{ item.label }}</t-radio-button>
-        </t-radio-group>
+        <el-select v-model="agentId" style="width: 240px" clearable placeholder="全部节点（项目聚合）" @change="onAgentChange">
+          <el-option v-for="agent in agents" :key="agent.id" :value="agent.id"
+            :label="`${agent.hostname || agent.ip}（${agent.ip}）`"/>
+        </el-select>
+        <el-radio-group v-model="range"  @change="query">
+          <el-radio-button v-for="item in rangeOptions" :key="item.value" :value="item.value">{{ item.label }}</el-radio-button>
+        </el-radio-group>
         <!-- 指标多选弹层（复刻 metric-select） -->
-        <t-popup v-model:visible="metricPopupVisible" trigger="click" placement="bottom-left" :overlay-style="{ width: '960px' }">
-          <template #content>
-            <div class="metric-select">
+        <el-popover v-model:visible="metricPopupVisible" trigger="click" placement="bottom-start" :width="960" popper-style="padding: 12px">
+          <div class="metric-select">
               <div class="metric-select__head">
-                <t-checkbox :checked="allChecked" :indeterminate="someChecked" @change="toggleAll">全选</t-checkbox>
+                <el-checkbox :checked="allChecked" :indeterminate="someChecked" @change="toggleAll">全选</el-checkbox>
                 <span class="metric-select__count">选中 {{ metrics.length }} 个</span>
-                <t-button v-if="metrics.length" variant="text" theme="primary" @click="metrics = []">取消全选</t-button>
-                <t-input v-model="metricKeyword" clearable placeholder="搜索指标（中英文）" style="width: 220px">
-                  <template #suffix><t-icon name="search" /></template>
-                </t-input>
+                <el-button v-if="metrics.length" text type="primary" @click="metrics = []">取消全选</el-button>
+                <el-input v-model="metricKeyword" clearable placeholder="搜索指标（中英文）" style="width: 220px">
+                  <template #suffix><MIcon name="search"/></template>
+                </el-input>
               </div>
               <div class="metric-select__groups">
-                <t-empty v-if="metricGroups.length === 0" size="small" title="暂无可选指标（当前筛选下没有匹配的指标，或节点尚未上报指标元数据）" />
+                <el-empty v-if="metricGroups.length === 0" size="small" description="暂无可选指标（当前筛选下没有匹配的指标，或节点尚未上报指标元数据）"/>
                 <div v-for="group in metricGroups" :key="group.name" class="metric-select__group">
                   <div class="metric-select__group-name" @click="toggleGroup(group)">
                     {{ group.name }}（{{ group.items.length }}）
@@ -43,31 +42,32 @@
                 </div>
               </div>
               <div class="metric-select__foot">
-                <t-space size="10px">
-                  <t-button variant="outline" @click="selectWholeMachine">整机指标</t-button>
-                  <t-button variant="outline" @click="saveFavorite">保存为收藏</t-button>
-                  <t-button v-if="isSuperAdmin" variant="outline" @click="openMeta">指标元数据</t-button>
-                  <t-button theme="primary" @click="query(true)">查询</t-button>
-                </t-space>
+                <el-space :size="10">
+                  <el-button plain @click="selectWholeMachine">整机指标</el-button>
+                  <el-button plain @click="saveFavorite">保存为收藏</el-button>
+                  <el-button v-if="isSuperAdmin" plain @click="openMeta">指标元数据</el-button>
+                  <el-button type="primary" @click="query(true)">查询</el-button>
+                </el-space>
               </div>
             </div>
+          <template #reference>
+            <el-button plain style="width: 220px">
+              {{ metrics.length ? `已选 ${metrics.length} 项指标` : '选择指标' }}
+              <MIcon name="chevron-down" style="margin-left: 6px" />
+            </el-button>
           </template>
-          <t-button variant="outline" style="width: 220px">
-            {{ metrics.length ? `已选 ${metrics.length} 项指标` : '选择指标' }}
-            <template #suffix><t-icon name="chevron-down" /></template>
-          </t-button>
-        </t-popup>
-        <t-button theme="primary" @click="query(true)">
-          <template #icon><t-icon name="search" /></template>
+        </el-popover>
+        <el-button type="primary" @click="query(true)">
+          <template #icon><MIcon name="search"/></template>
           查询
-        </t-button>
+        </el-button>
         <div class="portrait-filter__right">
           <span>自动刷新</span>
-          <t-switch v-model="autoRefresh" @change="onAutoRefreshChange" />
+          <el-switch v-model="autoRefresh" @change="onAutoRefreshChange"/>
           <span class="portrait-filter__hint">30s</span>
-          <t-tooltip content="恢复上次保存的指标选择（未保存过则回到默认指标）">
-            <t-button variant="outline" size="small" @click="restoreFavorite()">恢复已存指标</t-button>
-          </t-tooltip>
+          <el-tooltip content="恢复上次保存的指标选择（未保存过则回到默认指标）">
+            <el-button plain size="small" @click="restoreFavorite()">恢复已存指标</el-button>
+          </el-tooltip>
         </div>
       </div>
       <div class="portrait-filter__summary">
@@ -93,7 +93,7 @@
             <div class="kpi-card__body">
               <div class="kpi-card__head">
                 <span class="kpi-card__label">{{ item.label }}</span>
-                <t-tag :theme="item.badgeTheme" size="small" light>{{ item.badge }}</t-tag>
+                <el-tag :type="item.badgeTheme" size="small" light>{{ item.badge }}</el-tag>
               </div>
               <div class="kpi-card__num">
               {{ item.latest_display }}<span v-if="item.unit" class="kpi-card__unit">{{ item.unit }}</span>
@@ -108,8 +108,8 @@
           </div>
         </div>
 
-        <t-loading :loading="loading">
-          <t-empty v-if="!loading && series.length === 0" title="该指标在当前周期暂无上报数据（主机离线或未开启指标上报）" />
+        <div v-loading="loading">
+          <el-empty v-if="!loading && series.length === 0" description="该指标在当前周期暂无上报数据（主机离线或未开启指标上报）"/>
           <template v-else>
             <!-- 分组图卡 -->
             <div v-for="group in groupedSeries" :key="group.name" class="chart-group" :id="`group-${group.id}`">
@@ -138,10 +138,10 @@
               <template #title-extra>
                 <span class="portrait-filter__hint">{{ agentId ? '当前节点快照' : '项目聚合（各指标序列末点）' }}</span>
               </template>
-              <t-table row-key="row_key" size="small" :data="latestRows" :columns="latestColumns" />
+              <MTable row-key="row_key" size="small" :data="latestRows" :columns="latestColumns"/>
             </CardInfo>
           </template>
-        </t-loading>
+        </div>
 
         <!-- 系统瓶颈分布（epic #17 §十 层 2）：按主机窗口最高占用分档 + 偏高主机排行。
              与 KPI「最热主机」同一次拉取（loadHotHosts），阈值与 KPI 徽标同源（metricLevel）；
@@ -152,25 +152,22 @@
           <div class="chart-group__title">
             系统瓶颈分布<span>（最近 1 小时 · {{ agentId ? '当前主机' : '全项目主机' }}按最高占用分档）</span>
           </div>
-          <t-loading :loading="bottleneckLoading" size="small">
-            <t-alert
+          <div v-loading="bottleneckLoading">
+            <el-alert
               v-if="bottleneckError"
-              theme="error"
+              type="error"
               class="kernel-alert"
-              message="系统瓶颈分布加载失败，请稍后重试或检查服务状态。"
-            />
+              message="系统瓶颈分布加载失败，请稍后重试或检查服务状态。"/>
             <template v-else>
-              <t-alert
+              <el-alert
                 v-if="bottleneckPartialError.length"
-                theme="warning"
+                type="warning"
                 class="kernel-alert"
-                :message="`部分资源指标加载失败（${bottleneckPartialError.join('、')}），分档仅包含成功加载的资源。`"
-              />
-              <t-alert
+                :message="`部分资源指标加载失败（${bottleneckPartialError.join('、')}），分档仅包含成功加载的资源。`"/>
+              <el-alert
                 v-if="bottleneckRows.length && bottleneckNoDataLabels.length"
                 class="kernel-alert"
-                :message="`${bottleneckNoDataLabels.join('、')} 在窗口内无采样数据——这不代表没有瓶颈。`"
-              />
+                :message="`${bottleneckNoDataLabels.join('、')} 在窗口内无采样数据——这不代表没有瓶颈。`"/>
               <div v-if="bottleneckRows.length" class="bottleneck-list">
                 <div v-for="row in bottleneckRows" :key="row.metric" class="bottleneck-item">
                   <div class="bottleneck-item__head">
@@ -217,13 +214,11 @@
                   </div>
                 </div>
               </div>
-              <t-empty
+              <el-empty
                 v-else-if="!bottleneckLoading"
-                :title="bottleneckEmptyTitle"
-                description="无采样不代表无瓶颈——请确认主机在线且已开启指标上报。"
-              />
+                :description="bottleneckEmptyTitle"/>
             </template>
-          </t-loading>
+          </div>
         </div>
 
         <!-- 内核观测（issue #5）：延迟直方图 + 内核事件时间线 + 按需诊断入口。
@@ -233,29 +228,26 @@
         <div class="chart-group" id="group-kernel-hist">
           <div class="chart-group__title">
             延迟直方图<span>（{{ kernelDistributions.length }}）</span>
-            <t-input
+            <el-input
               v-model="kernelLabelFilter"
               size="small"
               clearable
               class="kernel-label-filter"
               placeholder="按标签过滤，如 env=prod,region=bj"
               @enter="query"
-              @clear="query"
-            >
-              <template #suffix><t-icon name="filter" /></template>
-            </t-input>
+              @clear="query">
+              <template #suffix><MIcon name="filter"/></template>
+            </el-input>
           </div>
-          <t-alert
+          <el-alert
             v-if="kernelError"
-            theme="error"
+            type="error"
             class="kernel-alert"
-            message="延迟直方图加载失败，请稍后重试或检查节点 bpf-sensor 状态。"
-          />
-          <t-alert
+            message="延迟直方图加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
+          <el-alert
             v-else-if="!kernelLoading && kernelDistributions.length === 0"
             class="kernel-alert"
-            message="窗口内暂无直方图数据——节点可能未启用 eBPF 采集或内核不支持对应探针；这不代表延迟为 0。"
-          />
+            message="窗口内暂无直方图数据——节点可能未启用 eBPF 采集或内核不支持对应探针；这不代表延迟为 0。"/>
           <div v-else class="chart-grid">
             <HistogramChart
               v-for="card in kernelCards"
@@ -279,48 +271,42 @@
             内核事件时间线<span>（{{ kernelEvents.length }}）</span>
           </div>
           <div class="kernel-events-toolbar">
-            <t-select
+            <el-select
               v-model="kernelEventSeverity"
               size="small"
               style="width: 110px"
               :options="KERNEL_EVENT_SEVERITY_OPTIONS"
-              @change="loadKernel()"
-            />
-            <t-select
+              @change="loadKernel()"/>
+            <el-select
               v-model="kernelEventKind"
               size="small"
               style="width: 172px"
               :options="KERNEL_EVENT_KIND_OPTIONS"
               filterable
-              @change="loadKernel()"
-            />
-            <t-select
+              @change="loadKernel()"/>
+            <el-select
               v-model="kernelEventQuality"
               size="small"
               style="width: 128px"
               :options="KERNEL_EVENT_QUALITY_OPTIONS"
-              @change="loadKernel()"
-            />
+              @change="loadKernel()"/>
             <span class="kernel-events-toolbar__hint">时间窗跟随页面全局时间范围（{{ rangeLabel }}），随查询 30s 自动刷新</span>
           </div>
-          <t-alert
+          <el-alert
             v-if="kernelEventsError"
-            theme="error"
+            type="error"
             class="kernel-alert"
-            message="内核事件加载失败，请稍后重试或检查节点 bpf-sensor 状态。"
-          />
+            message="内核事件加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
           <template v-else>
-            <t-alert
+            <el-alert
               v-if="kernelDegradedNotice"
-              theme="warning"
+              type="warning"
               class="kernel-alert"
-              :message="kernelDegradedNotice"
-            />
-            <t-alert
+              :message="kernelDegradedNotice"/>
+            <el-alert
               v-else-if="!kernelLoading && kernelEvents.length === 0"
               class="kernel-alert"
-              message="窗口内暂无内核事件上报。无事件不代表无异常——仅表示该时段没有事件进入摄取链路。"
-            />
+              message="窗口内暂无内核事件上报。无事件不代表无异常——仅表示该时段没有事件进入摄取链路。"/>
             <div v-if="kernelEventGroups.length" class="kernel-timeline">
               <div v-for="group in kernelEventGroups" :key="group.day" class="kernel-timeline__day">
                 <div class="kernel-timeline__date">{{ group.label }}</div>
@@ -331,19 +317,19 @@
                   @click="openKernelEvent(row)"
                 >
                   <span class="kernel-timeline__icon" :class="`kernel-sev--${row.severity}`">
-                    <t-icon :name="severityIcon(row.severity)" />
+                    <MIcon :name="severityIcon(row.severity)"/>
                   </span>
                   <div class="kernel-timeline__body">
                     <div class="kernel-timeline__head">
-                      <t-icon :name="kindIcon(row.kind)" class="kernel-timeline__kind-icon" />
+                      <MIcon :name="kindIcon(row.kind)" class="kernel-timeline__kind-icon"/>
                       <span class="kernel-timeline__kind">{{ kernelKindLabel(row.kind) }}</span>
                       <code class="kernel-timeline__raw">{{ row.kind }}</code>
-                      <t-tag :theme="severityTagTheme(row.severity)" variant="light" size="small">
+                      <el-tag :type="severityTagTheme(row.severity)" effect="light" size="small">
                         {{ KERNEL_SEVERITY_LABEL[row.severity] || row.severity }}
-                      </t-tag>
-                      <t-tag v-if="row.quality !== 'valid'" :theme="qualityTagTheme(row.quality)" variant="light" size="small">
+                      </el-tag>
+                      <el-tag v-if="row.quality !== 'valid'" :type="qualityTagTheme(row.quality)" effect="light" size="small">
                         {{ KERNEL_QUALITY_LABEL[row.quality] || row.quality }}
-                      </t-tag>
+                      </el-tag>
                     </div>
                     <div class="kernel-timeline__sub">
                       <span>#{{ row.agent_id }}<template v-if="row.resource_id"> · {{ row.resource_id }}</template></span>
@@ -373,25 +359,23 @@
               回看证据与火焰图制品，成功任务还可一键导出故障案例；也可从下方内核事件直接发起。
             </span>
           </div>
-          <t-space size="8px">
-            <t-tooltip
+          <el-space :size="8">
+            <el-tooltip
               :content="agentId ? '选择模板并确认审批后发起诊断' : '请先在顶部选择目标节点（诊断按节点发起）'"
-              :disabled="!!agentId"
-            >
+              :disabled="!!agentId">
               <span>
-                <t-button
+                <el-button
                   size="small"
-                  variant="outline"
+                  plain
                   :disabled="!agentId"
-                  @click="diagDialogVisible = true"
-                >
-                  <template #icon><t-icon name="precise-monitor" /></template>
+                  @click="diagDialogVisible = true">
+                  <template #icon><MIcon name="precise-monitor"/></template>
                   发起诊断
-                </t-button>
+                </el-button>
               </span>
-            </t-tooltip>
-            <t-button size="small" variant="text" theme="primary" @click="goOperations">前往运维任务</t-button>
-          </t-space>
+            </el-tooltip>
+            <el-button size="small" text type="primary" @click="goOperations">前往运维任务</el-button>
+          </el-space>
         </div>
         <diagnosis-dialog
           :visible="diagDialogVisible"
@@ -416,20 +400,20 @@
     </div>
 
     <!-- 指标元数据（超管） -->
-    <t-dialog v-model:visible="metaVisible" header="指标元数据" :footer="false" width="780px">
+    <el-dialog v-model="metaVisible" title="指标元数据"  width="780px">
       <div class="detail-toolbar">
-        <t-input v-model="metaForm.metrics_name" placeholder="指标名，如 cpu_usage" style="width: 200px" />
-        <t-input v-model="metaForm.metrics_ch_name" placeholder="中文名" style="width: 160px" />
-        <t-input v-model="metaForm.unit" placeholder="单位" style="width: 100px" />
-        <t-input v-model="metaForm.description" placeholder="描述" style="width: 220px" />
-        <t-button theme="primary" :loading="metaSaving" @click="saveMeta">保存</t-button>
+        <el-input v-model="metaForm.metrics_name" placeholder="指标名，如 cpu_usage" style="width: 200px"/>
+        <el-input v-model="metaForm.metrics_ch_name" placeholder="中文名" style="width: 160px"/>
+        <el-input v-model="metaForm.unit" placeholder="单位" style="width: 100px"/>
+        <el-input v-model="metaForm.description" placeholder="描述" style="width: 220px"/>
+        <el-button type="primary" :loading="metaSaving" @click="saveMeta">保存</el-button>
       </div>
-      <t-table row-key="id" size="small" :data="metaRows" :columns="metaColumns">
+      <MTable row-key="id" size="small" :data="metaRows" :columns="metaColumns">
         <template #meta_action="{ row }">
-          <t-link theme="primary" @click="editMeta(row)">编辑</t-link>
+          <el-link underline="never" theme="primary" @click="editMeta(row)">编辑</el-link>
         </template>
-      </t-table>
-    </t-dialog>
+      </MTable>
+    </el-dialog>
 
     <!-- 内核事件详情抽屉（与工作台共用一套实现；issue #11 携带项目作用域用于诊断创建） -->
     <KernelEventDrawer
@@ -444,7 +428,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { notifyError } from '@/manage/notify';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { publishPageSelection } from '@/manage/pageContext';
 import { usePolling } from '@/manage/usePolling';
 import {

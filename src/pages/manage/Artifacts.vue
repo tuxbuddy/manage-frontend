@@ -3,51 +3,48 @@
     <ToolBox tips="物料按 sha256 内容寻址存储，重复上传自动去重。">
       <template #left>
         <span class="artifact-title">物料管理</span>
-        <t-upload
+        <el-upload
           :auto-upload="false"
-          :show-upload-progress="false"
-          :max="1"
-          accept="*"
-          @change="onFileChange"
-        >
-          <t-button theme="primary" :loading="uploading">
-            <template #icon><t-icon name="upload" /></template>
+          :limit="1"
+          :show-file-list="false"
+          :on-change="onFileChangeEl">
+          <el-button type="primary" :loading="uploading">
+            <template #icon><MIcon name="upload"/></template>
             上传文件
-          </t-button>
-        </t-upload>
-        <t-button variant="outline" :loading="loading" @click="load">
-          <template #icon><t-icon name="refresh" /></template>
+          </el-button>
+        </el-upload>
+        <el-button plain :loading="loading" @click="load">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
     <SearchBox :show-query="false">
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" placeholder="名称 / 文件名 / sha256" clearable style="width: 280px" @enter="reload" @clear="reload" />
-      </t-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" placeholder="名称 / 文件名 / sha256" clearable style="width: 280px" @enter="reload" @clear="reload"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="暂无物料" />
-      <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
+    <div v-loading="loading">
+      <el-empty v-if="!loading && rows.length === 0" description="暂无物料"/>
+      <MTable v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
         <template #size_display="{ row }">{{ formatSize(row.size) }}</template>
         <template #action="{ row }">
-          <t-space size="small">
-            <t-button variant="text" size="small" @click="download(row)">下载</t-button>
-            <t-button variant="text" size="small" theme="danger" @click="remove(row)">删除</t-button>
-          </t-space>
+          <el-space size="small">
+            <el-button text size="small" @click="download(row)">下载</el-button>
+            <el-button text size="small" type="danger" @click="remove(row)">删除</el-button>
+          </el-space>
         </template>
-      </t-table>
-    </t-loading>
-    <t-pagination
+      </MTable>
+    </div>
+    <el-pagination
       v-if="total > 0"
       v-model="page"
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="load"
-    />
+      @change="load"/>
   </div>
 </template>
 
@@ -55,8 +52,8 @@
 import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { ElMessage as MessagePlugin } from 'element-plus';
+import { DialogPlugin } from '@/manage/confirm';
 import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import ToolBox from '@/manage/components/ToolBox.vue';
@@ -129,6 +126,11 @@ async function load() {
 function reload() {
   page.value = 1;
   load();
+}
+
+// EP el-upload on-change 回调 (uploadFile, uploadFiles)；取 raw 原生 File 复用原上传逻辑
+function onFileChangeEl(uploadFile: { raw?: File }) {
+  return onFileChange(uploadFile ? [uploadFile] : []);
 }
 
 async function onFileChange(files: any[]) {

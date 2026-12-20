@@ -2,6 +2,7 @@
   <!-- 复刻原版壳层：深色顶栏(logo/全局 IP 搜索/用户弹出) + 侧边菜单(折叠) +
        面包屑 + 内容区；右下角返回顶部。r48 起组件层为 Element Plus。 -->
   <div class="manage-console">
+  <el-config-provider :locale="zhCn">
     <div class="framework-top-nav">
       <div class="console-logo" title="点击回到首页" @click="gotoIndex" />
       <div class="menu-container">
@@ -106,6 +107,7 @@
         </div>
       </el-form>
     </el-dialog>
+  </el-config-provider>
   </div>
 </template>
 
@@ -114,6 +116,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage as MessagePlugin } from 'element-plus';
+import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope } from '@/manage/projectScope';
 import { activeNavPath, visibleNavEntries, type NavEntry, type NavGroup } from '@/manage/nav';

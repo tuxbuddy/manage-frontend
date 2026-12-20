@@ -11,9 +11,9 @@
         <span v-if="unitText" class="hist-chart__unit">单位：{{ unitText }}</span>
       </div>
       <div class="hist-chart__quality">
-        <t-tooltip v-for="chip in quality" :key="chip.quality" :content="chip.hint" :disabled="!chip.hint">
-          <t-tag :theme="chip.theme" variant="light" size="small">{{ chip.label }}</t-tag>
-        </t-tooltip>
+        <el-tooltip v-for="chip in quality" :key="chip.quality" :content="chip.hint" :disabled="!chip.hint">
+          <el-tag :type="chip.theme" effect="light" size="small">{{ chip.label }}</el-tag>
+        </el-tooltip>
       </div>
     </div>
 

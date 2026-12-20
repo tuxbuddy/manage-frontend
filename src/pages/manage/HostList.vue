@@ -26,52 +26,52 @@
 
     <ToolBox tips="将主机 IP 关联到指定环境。本步骤不会自动安装 Agent，仅维护资产归属关系。" @create="openLinkHost">
       <template #left>
-        <t-button variant="outline" @click="openLinkHost">关联主机</t-button>
-        <t-button variant="outline" @click="openImport">导入资产</t-button>
-        <t-button variant="outline" :disabled="selected.length === 0" @click="openMapping">关联到环境（{{ selected.length }}）</t-button>
-        <t-button variant="outline" :disabled="selected.length === 0" @click="batchSetStatus('allowed')">批量准入（{{ selected.length }}）</t-button>
-        <t-button variant="outline" :disabled="selected.length === 0" @click="batchSetStatus('blocked')">批量禁用（{{ selected.length }}）</t-button>
+        <el-button plain @click="openLinkHost">关联主机</el-button>
+        <el-button plain @click="openImport">导入资产</el-button>
+        <el-button plain :disabled="selected.length === 0" @click="openMapping">关联到环境（{{ selected.length }}）</el-button>
+        <el-button plain :disabled="selected.length === 0" @click="batchSetStatus('allowed')">批量准入（{{ selected.length }}）</el-button>
+        <el-button plain :disabled="selected.length === 0" @click="batchSetStatus('blocked')">批量禁用（{{ selected.length }}）</el-button>
       </template>
       <template #right>
-        <t-button variant="outline" @click="columnVisible = true">
-          <template #icon><t-icon name="view-list" /></template>
+        <el-button plain @click="columnVisible = true">
+          <template #icon><MIcon name="view-list"/></template>
           列配置
-        </t-button>
-        <t-button theme="success" variant="outline" @click="onExport">
-          <template #icon><t-icon name="file-export" /></template>
+        </el-button>
+        <el-button type="success" plain @click="onExport">
+          <template #icon><MIcon name="file-export"/></template>
           导出
-        </t-button>
-        <t-button theme="danger" variant="outline" :disabled="selected.length === 0" @click="batchRemove">
+        </el-button>
+        <el-button type="danger" plain :disabled="selected.length === 0" @click="batchRemove">
           批量删除（{{ selected.length }}）
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
     <SearchBox show-reset @query="reload" @reset="clearFilters()">
-      <t-form-item label="环境">
-        <t-select v-model="clusterFilter" clearable filterable :options="clusterOptions" style="width: 180px" @change="reload" />
-      </t-form-item>
-      <t-form-item label="固资">
-        <t-input v-model="assetFilter" clearable placeholder="固资编号" @enter="reload" @clear="reload" />
-      </t-form-item>
-      <t-form-item label="Agent 状态">
-        <t-select v-model="statusFilter" clearable :options="statusOptions" style="width: 150px" @change="reload" />
-      </t-form-item>
-      <t-form-item label="设备类型">
-        <t-select v-model="typeFilter" clearable :options="typeOptions" style="width: 150px" @change="reload" />
-      </t-form-item>
-      <t-form-item label="IP / 关键字">
-        <t-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @enter="reload" @clear="reload" />
-      </t-form-item>
-      <t-form-item label="发行版">
-        <t-select v-model="osFilter" clearable filterable :options="osOptions" placeholder="请选择发行版" style="width: 180px" @change="reload" />
-      </t-form-item>
-      <t-form-item label="内核版本">
-        <t-select v-model="kernelFilter" clearable filterable :options="kernelOptions" placeholder="请选择内核版本" style="width: 180px" @change="reload" />
-      </t-form-item>
+      <el-form-item label="环境">
+        <el-select v-model="clusterFilter" clearable filterable :options="clusterOptions" style="width: 180px" @change="reload"/>
+      </el-form-item>
+      <el-form-item label="固资">
+        <el-input v-model="assetFilter" clearable placeholder="固资编号" @enter="reload" @clear="reload"/>
+      </el-form-item>
+      <el-form-item label="Agent 状态">
+        <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 150px" @change="reload"/>
+      </el-form-item>
+      <el-form-item label="设备类型">
+        <el-select v-model="typeFilter" clearable :options="typeOptions" style="width: 150px" @change="reload"/>
+      </el-form-item>
+      <el-form-item label="IP / 关键字">
+        <el-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @enter="reload" @clear="reload"/>
+      </el-form-item>
+      <el-form-item label="发行版">
+        <el-select v-model="osFilter" clearable filterable :options="osOptions" placeholder="请选择发行版" style="width: 180px" @change="reload"/>
+      </el-form-item>
+      <el-form-item label="内核版本">
+        <el-select v-model="kernelFilter" clearable filterable :options="kernelOptions" placeholder="请选择内核版本" style="width: 180px" @change="reload"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-table
+    <MTable
       row-key="id"
       hover
       stripe
@@ -81,71 +81,68 @@
       :loading="loading"
       :selected-row-keys="selected"
       :ellipsis="true"
-      @select-change="(keys: number[]) => (selected = keys)"
-    >
+      @select-change="(keys: number[]) => (selected = keys)">
       <template #ip="{ row }">
-        <t-link theme="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</t-link>
+        <el-link underline="never" theme="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</el-link>
       </template>
       <template #status="{ row }">
         <StatusText :status="agentStatusOf(row)" />
       </template>
       <template #agent_installed="{ row }">
-        <t-tag :theme="agentInstalledTag(row.agent_installed).theme" light variant="light-outline">
+        <el-tag :type="agentInstalledTag(row.agent_installed).theme" light effect="plain">
           {{ agentInstalledTag(row.agent_installed).label }}
-        </t-tag>
+        </el-tag>
       </template>
       <template #server_sub_type="{ row }">{{ deviceTypeLabel(row.server_sub_type) }}</template>
       <template #maintainer="{ row }">{{ row.maintainer || '-' }}</template>
       <template #last_seen="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
       <template #action="{ row }">
-        <t-space size="8px" separator="|">
-          <t-link theme="primary" @click="openDetail(row)">查看详情</t-link>
-          <t-link theme="primary" @click="openTerminal(row)">远程终端</t-link>
-          <t-link theme="danger" @click="removeOne(row)">删除主机</t-link>
-        </t-space>
+        <el-space :size="8" separator="|">
+          <el-link underline="never" theme="primary" @click="openDetail(row)">查看详情</el-link>
+          <el-link underline="never" theme="primary" @click="openTerminal(row)">远程终端</el-link>
+          <el-link underline="never" theme="danger" @click="removeOne(row)">删除主机</el-link>
+        </el-space>
       </template>
-    </t-table>
-    <t-pagination
+    </MTable>
+    <el-pagination
       v-model="page"
       v-model:page-size="pageSize"
       :total="total"
       :page-size-options="[20, 50, 100]"
       show-jumper
       style="margin-top: 12px; justify-content: flex-end"
-      @change="loadInstances"
-    />
+      @change="loadInstances"/>
 
     <!-- 列配置：复刻原版 tool-box 的列控制器（勾选显示列，本地记忆） -->
-    <t-dialog v-model:visible="columnVisible" header="列配置" :footer="false" width="560px" :close-on-overlay-click="false">
-      <t-checkbox-group v-model="visibleColumns" :options="columnOptions" @change="saveColumns" />
+    <el-dialog v-model="columnVisible" title="列配置"  width="560px" :close-on-click-modal="false">
+      <el-checkbox-group v-model="visibleColumns" :options="columnOptions" @change="saveColumns"/>
       <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
-        <t-button variant="outline" @click="resetColumns">恢复默认</t-button>
-        <t-button theme="primary" @click="columnVisible = false">完成</t-button>
+        <el-button plain @click="resetColumns">恢复默认</el-button>
+        <el-button type="primary" @click="columnVisible = false">完成</el-button>
       </div>
-    </t-dialog>
+    </el-dialog>
 
     <!-- 关联主机到环境（复刻原版 addForm：目标环境 + 候选多选表） -->
-    <t-dialog
-      v-model:visible="linkVisible"
-      header="关联主机到环境"
-      :footer="false"
+    <el-dialog
+      v-model="linkVisible"
+      title="关联主机到环境"
+      
       width="860px"
-      :close-on-overlay-click="false"
-      destroy-on-close
-    >
-      <t-alert theme="info">本操作仅把 主机 IP 关联到指定 环境，不会自动安装 Agent。</t-alert>
-      <t-form label-align="top" @submit="submitLink">
-        <t-form-item label="目标环境" help="环境不能为空">
-          <t-select v-model="linkCluster" filterable placeholder="选择环境">
-            <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
-          </t-select>
-        </t-form-item>
-        <t-form-item label="候选主机">
+      :close-on-click-modal="false"
+      destroy-on-close>
+      <el-alert type="info">本操作仅把 主机 IP 关联到指定 环境，不会自动安装 Agent。</el-alert>
+      <el-form label-position="top" @submit.prevent="submitLink">
+        <el-form-item label="目标环境" help="环境不能为空">
+          <el-select v-model="linkCluster" filterable placeholder="选择环境">
+            <el-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="候选主机">
           <div class="link-filter">
-            <t-input v-model="linkKeyword" clearable placeholder="搜索 IP / 固资 / 发行版" />
+            <el-input v-model="linkKeyword" clearable placeholder="搜索 IP / 固资 / 发行版"/>
             <span class="link-filter__count">已选 {{ linkSelected.length }}/共 {{ linkCandidates.length }}</span>
           </div>
-          <t-table
+          <MTable
             row-key="id"
             :data="linkCandidates"
             :columns="linkColumns"
@@ -153,81 +150,80 @@
             :selected-row-keys="linkSelected"
             :ellipsis="true"
             :empty="'默认环境暂无已上报主机'"
-            @select-change="(keys: number[]) => (linkSelected = keys)"
-          >
+            @select-change="(keys: number[]) => (linkSelected = keys)">
             <template #status="{ row }">
               <StatusText :status="agentStatusOf(row)" />
             </template>
             <template #clusters="{ row }">
-              <t-tag v-for="cid in row.cluster_ids" :key="cid" size="small" variant="outline">
+              <el-tag v-for="cid in row.cluster_ids" :key="cid" size="small" effect="plain">
                 {{ clusterNameById(cid) }}
-              </t-tag>
+              </el-tag>
             </template>
-          </t-table>
-        </t-form-item>
+          </MTable>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="linkVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="linkSaving">确认</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="linkVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="linkSaving">确认</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 导入资产 -->
-    <t-dialog v-model:visible="importVisible" header="导入资产" :footer="false" width="680px" :close-on-overlay-click="false">
+    <el-dialog v-model="importVisible" title="导入资产"  width="680px" :close-on-click-modal="false">
       <p class="import-tip">单条填写，或粘贴 JSON 数组批量导入；未安装 agent 的资产会在 agent 注册后按 MAC 自动认领。</p>
-      <t-form :data="importForm" label-align="top" @submit="submitImport">
+      <el-form :model="importForm" label-position="top" @submit.prevent="submitImport">
         <div class="import-grid">
-          <t-form-item label="主机名"><t-input v-model="importForm.hostname" /></t-form-item>
-          <t-form-item label="IP"><t-input v-model="importForm.ip" /></t-form-item>
-          <t-form-item label="MAC"><t-input v-model="importForm.mac" /></t-form-item>
-          <t-form-item label="环境">
-            <t-select v-model="importForm.cluster_id" clearable>
-              <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="固资"><t-input v-model="importForm.asset_id" /></t-form-item>
-          <t-form-item label="SN"><t-input v-model="importForm.sn" /></t-form-item>
-          <t-form-item label="设备类型">
-            <t-select v-model="importForm.server_sub_type">
-              <t-option value="physical" label="物理机" />
-              <t-option value="virtual" label="虚拟机" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="负责人"><t-input v-model="importForm.maintainer" /></t-form-item>
+          <el-form-item label="主机名"><el-input v-model="importForm.hostname"/></el-form-item>
+          <el-form-item label="IP"><el-input v-model="importForm.ip"/></el-form-item>
+          <el-form-item label="MAC"><el-input v-model="importForm.mac"/></el-form-item>
+          <el-form-item label="环境">
+            <el-select v-model="importForm.cluster_id" clearable>
+              <el-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="固资"><el-input v-model="importForm.asset_id"/></el-form-item>
+          <el-form-item label="SN"><el-input v-model="importForm.sn"/></el-form-item>
+          <el-form-item label="设备类型">
+            <el-select v-model="importForm.server_sub_type">
+              <el-option value="physical" label="物理机"/>
+              <el-option value="virtual" label="虚拟机"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="负责人"><el-input v-model="importForm.maintainer"/></el-form-item>
         </div>
-        <t-form-item label="批量 JSON">
-          <t-textarea v-model="importJSON" :autosize="{ minRows: 3, maxRows: 8 }" placeholder='[{"hostname":"node-1","ip":"10.0.0.1","mac":"aa:bb:cc:dd:ee:01"}]' />
-        </t-form-item>
+        <el-form-item label="批量 JSON">
+          <el-input type="textarea" v-model="importJSON" :autosize="{ minRows: 3, maxRows: 8 }" placeholder='[{"hostname":"node-1","ip":"10.0.0.1","mac":"aa:bb:cc:dd:ee:01"}]' />
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="importVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="importing">导入</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="importVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="importing">导入</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 集群映射导入 -->
-    <t-dialog v-model:visible="mappingVisible" header="关联主机到环境（批量映射）" :footer="false" width="680px" :close-on-overlay-click="false">
-      <t-form label-align="top">
-        <t-form-item label="目标环境">
-          <t-select v-model="mappingCluster" clearable placeholder="选择环境">
-            <t-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name" />
-          </t-select>
-        </t-form-item>
-        <t-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
-          <t-textarea v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2" />
-        </t-form-item>
+    <el-dialog v-model="mappingVisible" title="关联主机到环境（批量映射）"  width="680px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="目标环境">
+          <el-select v-model="mappingCluster" clearable placeholder="选择环境">
+            <el-option v-for="c in clusters" :key="c.id" :value="c.id" :label="c.name"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
+          <el-input v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="mappingVisible = false">取消</t-button>
-            <t-button theme="primary" :loading="mappingSaving" @click="submitMapping">导入</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="mappingVisible = false">取消</el-button>
+            <el-button type="primary" :loading="mappingSaving" @click="submitMapping">导入</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -235,8 +231,8 @@
 import { computed, onMounted, reactive, ref, watchEffect } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   downloadFile,
   instanceApi,

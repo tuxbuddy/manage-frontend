@@ -2,64 +2,61 @@
   <!-- 内核事件详情抽屉（issue #5/#6 共用；issue #11 下钻）：完整契约字段 + labels +
        证据对象（payload_json 结构化视图 + 制品下载）+ 按需诊断入口。
        observed_at 与 ingested_at 分开展示——补发场景下两者可能相差很远。 -->
-  <t-drawer
+  <el-drawer
     :visible="visible"
-    :header="event ? `内核事件 · ${kernelKindLabel(event.kind)}` : '内核事件详情'"
+    :title="event ? `内核事件 · ${kernelKindLabel(event.kind)}` : '内核事件详情'"
     size="620px"
-    :footer="false"
-    @visible-change="onVisibleChange"
-  >
+    
+    @visible-change="onVisibleChange">
     <template v-if="event">
-      <t-descriptions :column="2" border size="small">
-        <t-descriptions-item label="事件类型">
-          <t-space size="4px">
-            <t-tag :theme="severityTagTheme(event.severity)" variant="light" size="small">
+      <el-descriptions :column="2" border size="small">
+        <el-descriptions-item label="事件类型">
+          <el-space :size="4">
+            <el-tag :type="severityTagTheme(event.severity)" effect="light" size="small">
               {{ KERNEL_SEVERITY_LABEL[event.severity] || event.severity }}
-            </t-tag>
+            </el-tag>
             <code class="event-drawer__code">{{ event.kind }}</code>
-          </t-space>
-        </t-descriptions-item>
-        <t-descriptions-item label="质量">
-          <t-tooltip :content="KERNEL_QUALITY_HINT[event.quality] || ''" :disabled="!KERNEL_QUALITY_HINT[event.quality]">
-            <t-tag :theme="qualityTagTheme(event.quality)" variant="light" size="small">
+          </el-space>
+        </el-descriptions-item>
+        <el-descriptions-item label="质量">
+          <el-tooltip :content="KERNEL_QUALITY_HINT[event.quality] || ''" :disabled="!KERNEL_QUALITY_HINT[event.quality]">
+            <el-tag :type="qualityTagTheme(event.quality)" effect="light" size="small">
               {{ KERNEL_QUALITY_LABEL[event.quality] || event.quality }}
-            </t-tag>
-          </t-tooltip>
-        </t-descriptions-item>
-        <t-descriptions-item label="节点">#{{ event.agent_id }}</t-descriptions-item>
-        <t-descriptions-item label="资源">{{ event.resource_id || '-' }}</t-descriptions-item>
-        <t-descriptions-item label="数值">{{ valueText }}</t-descriptions-item>
-        <t-descriptions-item label="上报组件">{{ event.plugin ? `${event.plugin}${event.version ? ` ${event.version}` : ''}` : '-' }}</t-descriptions-item>
-        <t-descriptions-item label="发生时间（observed_at）">{{ formatTime(event.observed_at) }}</t-descriptions-item>
-        <t-descriptions-item label="入库时间（ingested_at）">{{ formatTime(event.ingested_at) }}</t-descriptions-item>
-        <t-descriptions-item label="来源">{{ event.source || '-' }}</t-descriptions-item>
-        <t-descriptions-item label="制品引用">
+            </el-tag>
+          </el-tooltip>
+        </el-descriptions-item>
+        <el-descriptions-item label="节点">#{{ event.agent_id }}</el-descriptions-item>
+        <el-descriptions-item label="资源">{{ event.resource_id || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="数值">{{ valueText }}</el-descriptions-item>
+        <el-descriptions-item label="上报组件">{{ event.plugin ? `${event.plugin}${event.version ? ` ${event.version}` : ''}` : '-' }}</el-descriptions-item>
+        <el-descriptions-item label="发生时间（observed_at）">{{ formatTime(event.observed_at) }}</el-descriptions-item>
+        <el-descriptions-item label="入库时间（ingested_at）">{{ formatTime(event.ingested_at) }}</el-descriptions-item>
+        <el-descriptions-item label="来源">{{ event.source || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="制品引用">
           <!-- 证据下钻（issue #11）：纯数字 artifact_ref 对应物料库 id，走带鉴权下载；
                其余是节点侧引用标识（bpfevent 契约允许自由字符串），如实降级为文本+提示。 -->
-          <t-link
+          <el-link
             v-if="artifactResolution?.kind === 'download'"
-            theme="primary"
-            @click="downloadArtifact"
-          >
+            type="primary"
+            underline="never"
+            @click="downloadArtifact">
             下载制品 #{{ artifactResolution.artifactId }}
-          </t-link>
-          <t-tooltip
+          </el-link>
+          <el-tooltip
             v-else-if="artifactResolution"
-            content="节点侧引用标识（非物料库编号），暂无直接下载通道"
-          >
+            content="节点侧引用标识（非物料库编号），暂无直接下载通道">
             <code class="event-drawer__code">{{ artifactResolution.ref }}</code>
-          </t-tooltip>
+          </el-tooltip>
           <span v-else>-</span>
-        </t-descriptions-item>
-        <t-descriptions-item label="事件 ID（幂等去重键）" :span="2">
-          <t-tooltip
-            content="后端未提供独立 evidence_id 字段，以幂等事件 ID 作为本事件的证据引用（诚实降级）"
-          >
+        </el-descriptions-item>
+        <el-descriptions-item label="事件 ID（幂等去重键）" :span="2">
+          <el-tooltip
+            content="后端未提供独立 evidence_id 字段，以幂等事件 ID 作为本事件的证据引用（诚实降级）">
             <code class="event-drawer__code">{{ event.event_id }}</code>
-          </t-tooltip>
-        </t-descriptions-item>
-        <t-descriptions-item v-if="event.reason" label="质量原因" :span="2">{{ event.reason }}</t-descriptions-item>
-      </t-descriptions>
+          </el-tooltip>
+        </el-descriptions-item>
+        <el-descriptions-item v-if="event.reason" label="质量原因" :span="2">{{ event.reason }}</el-descriptions-item>
+      </el-descriptions>
 
       <div class="event-drawer__section">标签（labels）</div>
       <div v-if="labelEntries.length" class="event-drawer__labels">
@@ -77,9 +74,9 @@
           <code class="event-drawer__evidence-key">{{ row.key }}</code>
           <span class="event-drawer__evidence-value">{{ row.value }}</span>
         </div>
-        <t-link theme="primary" class="event-drawer__raw-toggle" @click="rawVisible = !rawVisible">
+        <el-link underline="never" theme="primary" class="event-drawer__raw-toggle" @click="rawVisible = !rawVisible">
           {{ rawVisible ? '隐藏原始 JSON' : '查看原始 JSON' }}
-        </t-link>
+        </el-link>
         <pre v-if="rawVisible" class="event-drawer__payload">{{ payloadText }}</pre>
       </div>
       <pre v-else class="event-drawer__payload">{{ payloadText }}</pre>
@@ -91,14 +88,14 @@
         <span class="event-drawer__diag-hint">
           基于该节点选择白名单模板发起限时诊断（默认 60s，需显式审批），完成后在此回看证据与制品。
         </span>
-        <t-tooltip :content="projectId ? '选择模板并确认审批后发起诊断' : '缺少项目作用域，无法发起诊断'" :disabled="!!projectId">
+        <el-tooltip :content="projectId ? '选择模板并确认审批后发起诊断' : '缺少项目作用域，无法发起诊断'" :disabled="!!projectId">
           <span>
-            <t-button size="small" variant="outline" theme="primary" :disabled="!projectId" @click="diagVisible = true">
-              <template #icon><t-icon name="precise-monitor" /></template>
+            <el-button size="small" plain type="primary" :disabled="!projectId" @click="diagVisible = true">
+              <template #icon><MIcon name="precise-monitor"/></template>
               发起诊断
-            </t-button>
+            </el-button>
           </span>
-        </t-tooltip>
+        </el-tooltip>
       </div>
 
       <diagnosis-dialog
@@ -108,7 +105,7 @@
         @update:visible="diagVisible = $event"
       />
     </template>
-  </t-drawer>
+  </el-drawer>
 </template>
 
 <script setup lang="ts">

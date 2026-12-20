@@ -4,18 +4,18 @@
   <div class="page-container">
     <ToolBox :create-text="`创建${TERMS.CLUSTER}`" @create="openCreate">
       <template #left>
-        <t-button variant="outline" @click="reload">
-          <template #icon><t-icon name="refresh" /></template>
+        <el-button plain @click="reload">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
+        </el-button>
       </template>
       <template #right />
     </ToolBox>
 
     <SearchBox show-reset @query="reload" @reset="clearFilters">
-      <t-form-item :label="`${TERMS.CLUSTER}名称`">
-        <t-input v-model="keyword" clearable placeholder="按名称过滤" @enter="reload" />
-      </t-form-item>
+      <el-form-item :label="`${TERMS.CLUSTER}名称`">
+        <el-input v-model="keyword" clearable placeholder="按名称过滤" @enter="reload"/>
+      </el-form-item>
     </SearchBox>
 
     <div class="cluster-stats">
@@ -33,94 +33,94 @@
       </div>
     </div>
 
-    <t-table row-key="id" hover stripe :data="filteredRows" :columns="columns" :loading="loading" :empty="`暂无${TERMS.CLUSTER}`">
+    <MTable row-key="id" hover stripe :data="filteredRows" :columns="columns" :loading="loading" :empty="`暂无${TERMS.CLUSTER}`">
       <template #name="{ row }">
-        <t-link theme="primary" @click="openInstances(row)">{{ row.name }}</t-link>
+        <el-link underline="never" theme="primary" @click="openInstances(row)">{{ row.name }}</el-link>
       </template>
       <template #created_at="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
       <template #action="{ row }">
-        <t-space size="8px" separator="|">
-          <t-link theme="primary" @click="openInstances(row)">{{ TERMS.INSTANCE }}</t-link>
-          <t-link theme="primary" @click="openRename(row)">修改名称</t-link>
-          <t-link theme="primary" @click="openMapping(row)">映射导入</t-link>
-          <t-link theme="danger" @click="openDelete(row)">删除</t-link>
-        </t-space>
+        <el-space :size="8" separator="|">
+          <el-link underline="never" theme="primary" @click="openInstances(row)">{{ TERMS.INSTANCE }}</el-link>
+          <el-link underline="never" theme="primary" @click="openRename(row)">修改名称</el-link>
+          <el-link underline="never" theme="primary" @click="openMapping(row)">映射导入</el-link>
+          <el-link underline="never" theme="danger" @click="openDelete(row)">删除</el-link>
+        </el-space>
       </template>
-    </t-table>
+    </MTable>
 
     <template v-if="visibleKernels.length">
       <CardInfo card-title="内核分布">
-        <t-table row-key="key" size="small" :data="visibleKernels" :columns="kernelColumns" />
+        <MTable row-key="key" size="small" :data="visibleKernels" :columns="kernelColumns"/>
       </CardInfo>
     </template>
 
     <!-- 创建环境 -->
-    <t-dialog v-model:visible="createVisible" :header="`创建${TERMS.CLUSTER}`" :footer="false" width="520px" :close-on-overlay-click="false">
-      <t-form label-align="top" @submit="submitCreate">
-        <t-form-item :label="`${TERMS.CLUSTER}名称`" help="必填">
-          <t-input v-model="createName" placeholder="请输入名称" />
-        </t-form-item>
-        <t-form-item label="描述">
-          <t-textarea v-model="createDesc" :autosize="{ minRows: 2 }" />
-        </t-form-item>
+    <el-dialog v-model="createVisible" :title="`创建${TERMS.CLUSTER}`"  width="520px" :close-on-click-modal="false">
+      <el-form label-position="top" @submit.prevent="submitCreate">
+        <el-form-item :label="`${TERMS.CLUSTER}名称`" help="必填">
+          <el-input v-model="createName" placeholder="请输入名称"/>
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="createDesc" :autosize="{ minRows: 2 }"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="createVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="createSaving">确认</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="createVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="createSaving">确认</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 修改名称 -->
-    <t-dialog v-model:visible="renameVisible" :header="`修改${TERMS.CLUSTER}名称`" :footer="false" width="420px" :close-on-overlay-click="false">
-      <t-form label-align="top" @submit="submitRename">
-        <t-form-item :label="`${TERMS.CLUSTER}名称`" help="环境名称不能为空">
-          <t-input v-model="renameName" placeholder="请输入名称" />
-        </t-form-item>
+    <el-dialog v-model="renameVisible" :title="`修改${TERMS.CLUSTER}名称`"  width="420px" :close-on-click-modal="false">
+      <el-form label-position="top" @submit.prevent="submitRename">
+        <el-form-item :label="`${TERMS.CLUSTER}名称`" help="环境名称不能为空">
+          <el-input v-model="renameName" placeholder="请输入名称"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="renameVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="renameSaving">保存</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="renameVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="renameSaving">保存</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 删除：输入环境名确认（复刻原版强确认） -->
-    <t-dialog v-model:visible="deleteVisible" :header="`删除${TERMS.CLUSTER}`" :footer="false" width="480px" :close-on-overlay-click="false">
-      <t-alert theme="warning">
+    <el-dialog v-model="deleteVisible" :title="`删除${TERMS.CLUSTER}`"  width="480px" :close-on-click-modal="false">
+      <el-alert type="warning">
         这将永久删除您的环境，包括环境下面的机器，所有关联环境或环境下面的机器的功能将受到影响，确定要继续吗？
-      </t-alert>
-      <t-form label-align="top" @submit="submitDelete">
-        <t-form-item label="请确认你要删除的环境名">
-          <t-input v-model="deleteName" :placeholder="deleteRow?.name" />
-        </t-form-item>
+      </el-alert>
+      <el-form label-position="top" @submit.prevent="submitDelete">
+        <el-form-item label="请确认你要删除的环境名">
+          <el-input v-model="deleteName" :placeholder="deleteRow?.name"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="deleteVisible = false">取消</t-button>
-            <t-button theme="danger" type="submit" :disabled="deleteName !== (deleteRow?.name || '')" :loading="deleteSaving">
+          <el-space :size="10">
+            <el-button plain @click="deleteVisible = false">取消</el-button>
+            <el-button type="danger" native-native-type="submit" :disabled="deleteName !== (deleteRow?.name || '')" :loading="deleteSaving">
               删除
-            </t-button>
-          </t-space>
+            </el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
     <!-- 映射导入 -->
-    <t-dialog v-model:visible="mappingVisible" :header="`关联主机 · ${mappingCluster?.name || ''}`" :footer="false" width="680px" :close-on-overlay-click="false">
-      <t-form label-align="top">
-        <t-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
-          <t-textarea v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2" />
-        </t-form-item>
+    <el-dialog v-model="mappingVisible" :title="`关联主机 · ${mappingCluster?.name || ''}`"  width="680px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
+          <el-input v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="mappingVisible = false">取消</t-button>
-            <t-button theme="primary" :loading="mappingSaving" @click="submitMapping">导入</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="mappingVisible = false">取消</el-button>
+            <el-button type="primary" :loading="mappingSaving" @click="submitMapping">导入</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -129,7 +129,7 @@ import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   instanceApi,
   instanceStatsApi,

@@ -11,15 +11,15 @@
       </template>
       <template #right>
         <span class="workbench-refresh-hint">每 15 秒自动刷新</span>
-        <t-button variant="outline" :loading="loading" @click="reload()">
-          <template #icon><t-icon name="refresh" /></template>
+        <el-button plain :loading="loading" @click="reload()">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
+        </el-button>
       </template>
     </ToolBox>
 
     <!-- agent 版本漂移提示（issue #13 判据 4）：低版本不领取命令任务，是「失败待处理」的隐性来源 -->
-    <t-alert v-if="agentSummary.lagging > 0" theme="warning" class="workbench-agent-alert">
+    <el-alert v-if="agentSummary.lagging > 0" type="warning" class="workbench-agent-alert">
       <template #message>
         {{ agentSummary.lagging }} 台节点 agent 版本落后（推荐 {{ agentSummary.recommended || '机群最高' }}）
         <template v-if="agentSummary.lowCommand">
@@ -28,9 +28,9 @@
         ——失败待处理里的等待超时记录可能源于此。
       </template>
       <template #operation>
-        <t-link theme="primary" @click="goPage('/manage/agents')">查看版本漂移</t-link>
+        <el-link underline="never" theme="primary" @click="goPage('/manage/agents')">查看版本漂移</el-link>
       </template>
-    </t-alert>
+    </el-alert>
 
     <!-- 统计卡：点击即按状态过滤统一任务表 -->
     <div class="workbench-stats">
@@ -41,91 +41,91 @@
     </div>
 
     <SearchBox show-reset @query="applyFilters" @reset="resetFilters">
-      <t-form-item label="状态">
-        <t-select v-model="status" style="width: 150px" :options="STATUS_OPTIONS" />
-      </t-form-item>
-      <t-form-item label="来源">
-        <t-select v-model="source" style="width: 150px">
-          <t-option value="all" label="全部来源" />
-          <t-option value="ops" label="运维任务" />
-          <t-option value="repository" label="仓库任务" />
-          <t-option value="command" label="命令执行" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="时间">
-        <t-select v-model="timeWindow" style="width: 150px">
-          <t-option value="all" label="全部时间" />
-          <t-option value="24h" label="近 24 小时" />
-          <t-option value="3d" label="近 3 天" />
-          <t-option value="7d" label="近 7 天" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="任务 / 资源 / 创建人" @enter="applyFilters" />
-      </t-form-item>
+      <el-form-item label="状态">
+        <el-select v-model="status" style="width: 150px" :options="STATUS_OPTIONS"/>
+      </el-form-item>
+      <el-form-item label="来源">
+        <el-select v-model="source" style="width: 150px">
+          <el-option value="all" label="全部来源"/>
+          <el-option value="ops" label="运维任务"/>
+          <el-option value="repository" label="仓库任务"/>
+          <el-option value="command" label="命令执行"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="时间">
+        <el-select v-model="timeWindow" style="width: 150px">
+          <el-option value="all" label="全部时间"/>
+          <el-option value="24h" label="近 24 小时"/>
+          <el-option value="3d" label="近 3 天"/>
+          <el-option value="7d" label="近 7 天"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" clearable placeholder="任务 / 资源 / 创建人" @enter="applyFilters"/>
+      </el-form-item>
     </SearchBox>
 
     <!-- 失败待处理筛选态（issue #12 判据 3）：点统计卡进来后解释这些失败从哪来、怎么消 -->
-    <t-alert v-if="status === 'failed'" theme="warning" class="workbench-failed-alert">
+    <el-alert v-if="status === 'failed'" type="warning" class="workbench-failed-alert">
       <template #message>
         「失败待处理」{{ filteredRows.length }} 条构成：{{ failedBreakdownText }}。
         指向已删除节点 / 低版本 agent 的历史失败不会自愈——勾选后可「批量重试 / 忽略」，
         也可按域归档清理失败类终态记录（已完成与在途记录不受影响）。
       </template>
       <template #operation>
-        <t-space size="16px">
-          <t-link theme="danger" @click="cleanupDomain('command')">清理命令执行记录</t-link>
-          <t-link theme="danger" @click="cleanupDomain('ops')">清理运维任务</t-link>
-          <t-link theme="primary" @click="goPage('/manage/commands')">前往命令页</t-link>
-        </t-space>
+        <el-space :size="16">
+          <el-link underline="never" theme="danger" @click="cleanupDomain('command')">清理命令执行记录</el-link>
+          <el-link underline="never" theme="danger" @click="cleanupDomain('ops')">清理运维任务</el-link>
+          <el-link underline="never" theme="primary" @click="goPage('/manage/commands')">前往命令页</el-link>
+        </el-space>
       </template>
-    </t-alert>
+    </el-alert>
 
     <!-- 批量收口工具条（issue #12 判据 1）：多选跨页保留，逐条调各域接口 + 聚合报告 -->
     <div class="workbench-bulk">
-      <t-space wrap size="8px">
-        <t-button
+      <el-space wrap :size="8">
+        <el-button
           size="small"
-          theme="primary"
+          type="primary"
           :disabled="selectedRows.length === 0 || retryableCount === 0"
           :loading="bulkRunning === 'retry'"
-          @click="bulkRetry"
-        >
+          @click="bulkRetry">
           批量重试{{ selectedRows.length ? `（${retryableCount}/${selectedRows.length}）` : '' }}
-        </t-button>
-        <t-button
+        </el-button>
+        <el-button
           size="small"
-          variant="outline"
-          theme="danger"
+          plain
+          type="danger"
           :disabled="selectedRows.length === 0 || cancellableCount === 0"
           :loading="bulkRunning === 'cancel'"
-          @click="bulkCancel"
-        >
+          @click="bulkCancel">
           批量取消{{ selectedRows.length ? `（${cancellableCount}/${selectedRows.length}）` : '' }}
-        </t-button>
-        <t-button size="small" variant="outline" :disabled="selectedRows.length === 0" @click="bulkIgnore">
+        </el-button>
+        <el-button size="small" plain :disabled="selectedRows.length === 0" @click="bulkIgnore">
           忽略（本地隐藏）
-        </t-button>
-        <t-link v-if="selectedRows.length" @click="selectedKeys = []">清空选择</t-link>
-        <t-link v-if="ignoredCount" theme="warning" @click="restoreIgnored">
+        </el-button>
+        <el-link underline="never" v-if="selectedRows.length" @click="selectedKeys = []">清空选择</el-link>
+        <el-link underline="never" v-if="ignoredCount" theme="warning" @click="restoreIgnored">
           已忽略 {{ ignoredCount }} 条，恢复
-        </t-link>
-        <t-dropdown trigger="click" @click="onCleanupMenu">
-          <t-button size="small" variant="outline" theme="danger">
+        </el-link>
+        <el-dropdown trigger="click" @command="onCleanupMenu">
+          <el-button size="small" plain type="danger">
             清理历史
-            <template #icon><t-icon name="chevron-down" /></template>
-          </t-button>
+            <MIcon name="chevron-down" style="margin-left: 4px" />
+          </el-button>
           <template #dropdown>
-            <t-dropdown-item value="command">清理命令执行记录（失败类终态）</t-dropdown-item>
-            <t-dropdown-item value="ops">清理运维任务（失败类终态）</t-dropdown-item>
-            <t-dropdown-item disabled value="repository">仓库任务暂无清理接口（用「忽略」）</t-dropdown-item>
+            <el-dropdown-menu>
+              <el-dropdown-item command="command">清理命令执行记录（失败类终态）</el-dropdown-item>
+              <el-dropdown-item command="ops">清理运维任务（失败类终态）</el-dropdown-item>
+              <el-dropdown-item disabled command="repository">仓库任务暂无清理接口（用「忽略」）</el-dropdown-item>
+            </el-dropdown-menu>
           </template>
-        </t-dropdown>
-      </t-space>
+        </el-dropdown>
+      </el-space>
       <span v-if="selectedRows.length" class="workbench-bulk__hint">已选 {{ selectedRows.length }} 条（跨页保留）</span>
     </div>
 
-    <t-table
+    <MTable
       row-key="key"
       hover
       stripe
@@ -135,36 +135,35 @@
       :row-class-name="rowClass"
       :selected-row-keys="selectedKeys"
       @select-change="onSelectChange"
-      @row-click="onRowClick"
-    >
+      @row-click="onRowClick">
       <template #source="{ row }">
-        <t-tag variant="light" :theme="sourceTheme(row.source)">{{ sourceLabel(row.source) }}</t-tag>
+        <el-tag effect="light" :type="sourceTheme(row.source)">{{ sourceLabel(row.source) }}</el-tag>
       </template>
       <template #status="{ row }">
-        <t-tag :theme="statusTheme(row.status)" light>{{ row.statusText }}</t-tag>
+        <el-tag :type="statusTheme(row.status)" light>{{ row.statusText }}</el-tag>
       </template>
       <template #reason="{ row }">
         <!-- 节点已删除的行（issue #12 判据 4）：红标 + 行底色区分，完整原因放 title -->
-        <t-tag v-if="row.nodeDeleted" theme="danger" variant="light" :title="row.reason">节点已删除</t-tag>
+        <el-tag v-if="row.nodeDeleted" type="danger" effect="light" :title="row.reason">节点已删除</el-tag>
         <span v-else-if="row.reason" :title="row.reason" class="workbench-reason">{{ row.reason }}</span>
         <span v-else>-</span>
       </template>
       <template #created="{ row }">{{ formatTime(row.createdAt) }}</template>
       <template #duration="{ row }">{{ durationText(row) }}</template>
       <template #op="{ row }">
-        <t-space size="8px" separator="|">
-          <t-link v-if="row.canRetry" theme="primary" @click.stop="retry(row)">
+        <el-space :size="8" separator="|">
+          <el-link underline="never" v-if="row.canRetry" theme="primary" @click.stop="retry(row)">
             {{ row.source === 'command' ? '重跑' : '重试' }}
-          </t-link>
-          <t-link v-if="row.canCancel" theme="danger" @click.stop="cancel(row)">取消</t-link>
-          <t-link theme="primary" @click.stop="goSource(row)">前往处理</t-link>
-        </t-space>
+          </el-link>
+          <el-link underline="never" v-if="row.canCancel" theme="danger" @click.stop="cancel(row)">取消</el-link>
+          <el-link underline="never" theme="primary" @click.stop="goSource(row)">前往处理</el-link>
+        </el-space>
       </template>
       <template #empty>
         <div class="workbench-empty">
           <template v-if="hasActiveFilter">
             当前筛选条件下没有任务。
-            <t-link theme="primary" @click="resetFilters">清除筛选</t-link>
+            <el-link underline="never" theme="primary" @click="resetFilters">清除筛选</el-link>
             <div v-if="status === 'failed'" class="workbench-empty__sub">
               「失败待处理」已清零。若历史失败还在别的视图里，可到「命令页 → 清理历史」按域归档，
               或回本页把来源切到「命令执行 / 运维任务」再批量处理。
@@ -173,15 +172,14 @@
           <template v-else>暂无任务记录。</template>
         </div>
       </template>
-    </t-table>
-    <t-pagination
+    </MTable>
+    <el-pagination
       v-if="filteredRows.length > pageSize"
       v-model="page"
       v-model:page-size="pageSize"
       :total="filteredRows.length"
       :page-size-options="[20, 50, 100]"
-      style="margin-top: 12px; justify-content: flex-end"
-    />
+      style="margin-top: 12px; justify-content: flex-end"/>
     <p class="manage-tip workbench-load-tip">
       统一任务表聚合当前部门的运维任务（最近 50 条）、仓库任务（统一任务接口，最近 200 条）与命令执行记录（最近 50 条），
       按「待处理 → 正在执行 → 已完成」组织；完整列表仍在各域页面。
@@ -193,58 +191,54 @@
       <section v-if="!auditDenied" class="workbench-panel">
         <div class="workbench-panel__header">
           <span class="workbench-panel__title">最近操作记录</span>
-          <t-link theme="primary" @click="goPage('/manage/audit')">查看全部</t-link>
+          <el-link underline="never" theme="primary" @click="goPage('/manage/audit')">查看全部</el-link>
         </div>
-        <t-table row-key="id" size="small" :data="auditRows" :columns="auditColumns" hover>
+        <MTable row-key="id" size="small" :data="auditRows" :columns="auditColumns" hover>
           <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
           <template #audit_status="{ row }">
-            <t-tag :theme="row.status >= 400 ? 'danger' : 'success'" variant="light">{{ row.status }}</t-tag>
+            <el-tag :type="row.status >= 400 ? 'danger' : 'success'" effect="light">{{ row.status }}</el-tag>
           </template>
-        </t-table>
+        </MTable>
       </section>
 
       <section class="workbench-panel">
         <div class="workbench-panel__header">
           <span class="workbench-panel__title">内核事件</span>
-          <t-space size="8px">
-            <t-select
+          <el-space :size="8">
+            <el-select
               v-model="eventSeverity"
               size="small"
               style="width: 104px"
               :options="EVENT_SEVERITY_OPTIONS"
-              @change="loadKernelEvents()"
-            />
-            <t-select
+              @change="loadKernelEvents()"/>
+            <el-select
               v-model="eventKind"
               size="small"
               style="width: 168px"
               :options="EVENT_KIND_OPTIONS"
               filterable
-              @change="loadKernelEvents()"
-            />
-            <t-select
+              @change="loadKernelEvents()"/>
+            <el-select
               v-model="eventWindow"
               size="small"
               style="width: 118px"
               :options="EVENT_WINDOW_OPTIONS"
-              @change="loadKernelEvents()"
-            />
-            <t-tooltip content="立即刷新内核事件">
-              <t-button size="small" variant="outline" :loading="kernelLoading" @click="loadKernelEvents()">
-                <template #icon><t-icon name="refresh" /></template>
-              </t-button>
-            </t-tooltip>
-          </t-space>
+              @change="loadKernelEvents()"/>
+            <el-tooltip content="立即刷新内核事件">
+              <el-button size="small" plain :loading="kernelLoading" @click="loadKernelEvents()">
+                <template #icon><MIcon name="refresh"/></template>
+              </el-button>
+            </el-tooltip>
+          </el-space>
         </div>
-        <t-alert
+        <el-alert
           v-if="kernelQualityNotice"
-          theme="warning"
+          type="warning"
           class="workbench-event-alert"
-          :message="kernelQualityNotice"
-        />
+          :message="kernelQualityNotice"/>
         <!-- 内核事件（issue #6）：bpfApi.kernelEvents 实时数据，observed_at（发生）与
              ingested_at（入库）分列展示；stale / unsupported 质量必须如实标注。 -->
-        <t-table
+        <MTable
           row-key="id"
           size="small"
           :data="kernelEvents"
@@ -252,24 +246,23 @@
           hover
           :loading="kernelLoading"
           :row-class-name="eventRowClass"
-          @row-click="onEventClick"
-        >
+          @row-click="onEventClick">
           <template #kind="{ row }">
             <span :title="row.kind">{{ kernelKindLabel(row.kind) }}</span>
           </template>
           <template #severity="{ row }">
-            <t-tag :theme="severityTagTheme(row.severity)" variant="light">
+            <el-tag :type="severityTagTheme(row.severity)" effect="light">
               {{ KERNEL_SEVERITY_LABEL[row.severity] || row.severity }}
-            </t-tag>
+            </el-tag>
           </template>
           <template #observed_at="{ row }">{{ formatTime(row.observed_at) }}</template>
           <template #ingested_at="{ row }">{{ formatTime(row.ingested_at) }}</template>
           <template #quality="{ row }">
-            <t-tooltip :content="KERNEL_QUALITY_HINT[row.quality] || ''" :disabled="!KERNEL_QUALITY_HINT[row.quality]">
-              <t-tag :theme="qualityTagTheme(row.quality)" variant="light">
+            <el-tooltip :content="KERNEL_QUALITY_HINT[row.quality] || ''" :disabled="!KERNEL_QUALITY_HINT[row.quality]">
+              <el-tag :type="qualityTagTheme(row.quality)" effect="light">
                 {{ KERNEL_QUALITY_LABEL[row.quality] || row.quality }}
-              </t-tag>
-            </t-tooltip>
+              </el-tag>
+            </el-tooltip>
           </template>
           <template #empty>
             <div class="workbench-event-empty">
@@ -279,7 +272,7 @@
               </template>
             </div>
           </template>
-        </t-table>
+        </MTable>
       </section>
     </div>
 
@@ -291,8 +284,8 @@
 import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   auditApi,
   bpfApi,
@@ -858,8 +851,9 @@ async function cleanupDomain(domain: 'command' | 'ops') {
   });
 }
 
-function onCleanupMenu(event: { value?: string | number }) {
-  if (event.value === 'command' || event.value === 'ops') cleanupDomain(event.value);
+function onCleanupMenu(value?: string | number) {
+  const action = String(value ?? '');
+  if (action === 'command' || action === 'ops') cleanupDomain(action);
 }
 
 function goPage(path: string) {

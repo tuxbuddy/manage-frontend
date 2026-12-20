@@ -2,137 +2,135 @@
   <div class="page-container">
   <div class="projects-header">
     <span class="projects-header__title">全部部门</span>
-    <t-button theme="primary" @click="openCreate">
-      <template #icon><t-icon name="add" /></template>
+    <el-button type="primary" @click="openCreate">
+      <template #icon><MIcon name="add"/></template>
       创建部门
-    </t-button>
+    </el-button>
   </div>
 
     <div class="manage-toolbar">
-      <t-input v-model="keyword" placeholder="按名称搜索" clearable style="width: 240px" @enter="reload" />
-      <t-button variant="outline" @click="reload">查询</t-button>
+      <el-input v-model="keyword" placeholder="按名称搜索" clearable style="width: 240px" @enter="reload"/>
+      <el-button plain @click="reload">查询</el-button>
     </div>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && rows.length === 0" title="暂无部门" />
-      <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+    <div v-loading="loading">
+      <el-empty v-if="!loading && rows.length === 0" description="暂无部门"/>
+      <MTable v-else row-key="id" hover stripe :data="rows" :columns="columns">
         <template #name="{ row }">
-          <t-link theme="primary" @click="openDetail(row)">{{ row.name }}</t-link>
+          <el-link underline="never" theme="primary" @click="openDetail(row)">{{ row.name }}</el-link>
         </template>
         <template #my_role="{ row }">
-          <t-tag :theme="row.my_role === 'member' ? 'default' : 'primary'">{{ roleLabel(row.my_role) }}</t-tag>
+          <el-tag :type="row.my_role === 'member' ? 'default' : 'primary'">{{ roleLabel(row.my_role) }}</el-tag>
         </template>
         <template #action="{ row }">
-          <t-space size="small">
-            <t-button variant="text" size="small" @click="openMembers(row)">成员</t-button>
-            <t-button v-if="canManage(row)" variant="text" size="small" @click="openEdit(row)">编辑</t-button>
-            <t-button v-if="canManage(row)" variant="text" size="small" theme="danger" @click="removeProject(row)">删除</t-button>
-          </t-space>
+          <el-space size="small">
+            <el-button text size="small" @click="openMembers(row)">成员</el-button>
+            <el-button v-if="canManage(row)" text size="small" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="canManage(row)" text size="small" type="danger" @click="removeProject(row)">删除</el-button>
+          </el-space>
         </template>
-      </t-table>
-    </t-loading>
+      </MTable>
+    </div>
 
     <div v-if="total > 0" class="manage-pager">
-      <t-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load" />
+      <el-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load"/>
     </div>
   </div>
 
   <!-- 创建部门 -->
-  <t-dialog v-model:visible="createVisible" header="创建部门" :footer="false" width="460px">
-    <t-form ref="createFormRef" :data="createForm" :rules="projectRules" label-align="top" @submit="submitCreate">
-      <t-form-item label="名称" name="name">
-        <t-input v-model="createForm.name" placeholder="例如：生产环境" />
-      </t-form-item>
-      <t-form-item label="标识" name="en_name">
-        <t-input v-model="createForm.en_name" placeholder="例如：prod（可选）" />
-      </t-form-item>
-      <t-form-item label="描述" name="description">
-        <t-textarea v-model="createForm.description" :autosize="{ minRows: 2, maxRows: 4 }" />
-      </t-form-item>
+  <el-dialog v-model="createVisible" title="创建部门"  width="460px">
+    <el-form ref="createFormRef" :model="createForm" :rules="projectRules" label-position="top" @submit.prevent="submitCreate">
+      <el-form-item label="名称" name="name">
+        <el-input v-model="createForm.name" placeholder="例如：生产环境"/>
+      </el-form-item>
+      <el-form-item label="标识" name="en_name">
+        <el-input v-model="createForm.en_name" placeholder="例如：prod（可选）"/>
+      </el-form-item>
+      <el-form-item label="描述" name="description">
+        <el-input v-model="createForm.description" :autosize="{ minRows: 2, maxRows: 4 }"/>
+      </el-form-item>
       <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="createVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="creating">创建</t-button>
+        <el-button plain @click="createVisible = false">取消</el-button>
+        <el-button type="primary" native-native-type="submit" :loading="creating">创建</el-button>
       </div>
-    </t-form>
-  </t-dialog>
+    </el-form>
+  </el-dialog>
 
   <!-- 修改部门 -->
-  <t-dialog v-model:visible="editVisible" header="修改部门" :footer="false" width="460px">
-    <t-form ref="editFormRef" :data="editForm" :rules="projectRules" label-align="top" @submit="submitEdit">
-      <t-form-item label="名称" name="name">
-        <t-input v-model="editForm.name" />
-      </t-form-item>
-      <t-form-item label="描述" name="description">
-        <t-textarea v-model="editForm.description" :autosize="{ minRows: 2, maxRows: 4 }" />
-      </t-form-item>
+  <el-dialog v-model="editVisible" title="修改部门"  width="460px">
+    <el-form ref="editFormRef" :model="editForm" :rules="projectRules" label-position="top" @submit.prevent="submitEdit">
+      <el-form-item label="名称" name="name">
+        <el-input v-model="editForm.name"/>
+      </el-form-item>
+      <el-form-item label="描述" name="description">
+        <el-input v-model="editForm.description" :autosize="{ minRows: 2, maxRows: 4 }"/>
+      </el-form-item>
       <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="editVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="editing">保存</t-button>
+        <el-button plain @click="editVisible = false">取消</el-button>
+        <el-button type="primary" native-native-type="submit" :loading="editing">保存</el-button>
       </div>
-    </t-form>
-  </t-dialog>
+    </el-form>
+  </el-dialog>
 
   <!-- 项目成员 -->
-  <t-dialog v-model:visible="membersVisible" :header="`成员 · ${current?.name || ''}`" :footer="false" width="860px">
-    <t-loading :loading="membersLoading">
-      <t-table row-key="user_id" :data="memberRows" :columns="memberColumns" size="small">
+  <el-dialog v-model="membersVisible" :title="`成员 · ${current?.name || ''}`"  width="860px">
+    <div v-loading="membersLoading">
+      <MTable row-key="user_id" :data="memberRows" :columns="memberColumns" size="small">
         <template #role="{ row }">
-          <t-tag :theme="row.role === 'admin' ? 'primary' : 'default'">{{ row.role }}</t-tag>
+          <el-tag :type="row.role === 'admin' ? 'primary' : 'default'">{{ row.role }}</el-tag>
         </template>
         <template #action="{ row }">
           <!-- 项目所有者与当前登录人不能移除，避免把自己或所有者锁在部门外。 -->
-          <t-button
-            variant="text"
+          <el-button
+            text
             size="small"
-            theme="danger"
+            type="danger"
             :disabled="row.user_id === current?.owner_id || row.user_id === currentUser?.id"
-            @click="removeMember(row)"
-          >
+            @click="removeMember(row)">
             移除
-          </t-button>
+          </el-button>
         </template>
-      </t-table>
-    </t-loading>
+      </MTable>
+    </div>
     <div v-if="current && canManage(current)" class="manage-member-add">
-      <t-divider>添加成员</t-divider>
-      <t-form :data="memberForm" label-align="top" @submit="submitMember">
-        <t-form-item label="用户">
+      <el-divider>添加成员</el-divider>
+      <el-form :model="memberForm" label-position="top" @submit.prevent="submitMember">
+        <el-form-item label="用户">
           <!-- 超管可列出用户时用下拉选择；列不到用户（非超管）时退回手填用户 ID。 -->
-          <t-select
+          <el-select
             v-if="userOptions.length"
             v-model="memberForm.user_id"
             placeholder="选择要加入的用户"
             filterable
-            style="width: 260px"
-          >
-            <t-option v-for="item in userOptions" :key="item.value" :value="item.value" :label="item.label" />
-          </t-select>
+            style="width: 260px">
+            <el-option v-for="item in userOptions" :key="item.value" :value="item.value" :label="item.label"/>
+          </el-select>
           <span v-else-if="usersLoaded" class="manage-tip">没有可加入的用户：所有用户都已在该部门内</span>
-          <t-input-number v-else v-model="memberForm.user_id" :min="1" />
-        </t-form-item>
-        <t-form-item label="角色">
-          <t-select v-model="memberForm.role">
-            <t-option value="member" label="member（只读）" />
-            <t-option value="admin" label="admin（可管理）" />
-          </t-select>
-        </t-form-item>
-        <t-form-item>
-          <t-button theme="primary" type="submit" :loading="memberAdding">添加</t-button>
-        </t-form-item>
-      </t-form>
+          <el-input-number v-else v-model="memberForm.user_id" :min="1"/>
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="memberForm.role">
+            <el-option value="member" label="member（只读）"/>
+            <el-option value="admin" label="admin（可管理）"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" native-native-type="submit" :loading="memberAdding">添加</el-button>
+        </el-form-item>
+      </el-form>
       <p class="manage-tip">
         {{ usersLoaded ? '列表只显示还没加入该部门的用户。' : '用户 ID 可在「用户」页面查看（仅超级管理员可见该页面）。' }}
       </p>
     </div>
-  </t-dialog>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, manageSession, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { fetchAllPages } from '@/manage/fetchAll';

@@ -4,7 +4,7 @@
        分区直达路由（monitoring/bottleneck 等）按「分组 > 页面 > 分区」三级渲染；
        noBreadcrumb 页面（AI）不渲染。 -->
   <el-breadcrumb v-if="crumbs.length" separator-icon="ArrowRight" class="console-breadcrumb">
-    <el-breadcrumb-item v-for="item in crumbs" :key="item.to" :to="item.to">
+    <el-breadcrumb-item v-for="(item, i) in crumbs" :key="`${item.to}-${i}`" :to="item.to">
       {{ item.title }}
     </el-breadcrumb-item>
   </el-breadcrumb>

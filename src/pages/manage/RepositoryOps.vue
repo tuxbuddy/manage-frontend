@@ -1,356 +1,355 @@
 <template>
-  <t-card :bordered="false" title="仓库运维">
+  <el-card shadow="never" title="仓库运维">
     <!-- IA 引导（r47 评测）：本页是仓库域聚合视图（旧合并页），常规动线已拆分到
          仓库管理 / 任务总览 / 仓库节点 / 上游源 四个专用页；不删功能，只给指路。 -->
-    <t-alert
-      theme="info"
+    <el-alert
+      type="info"
       class="ops-guide"
-      message="本页为仓库域聚合视图：常用操作建议使用左侧「仓库管理 / 任务总览 / 仓库节点 / 上游源」专用页面，本页保留全部进阶能力。"
-    />
+      message="本页为仓库域聚合视图：常用操作建议使用左侧「仓库管理 / 任务总览 / 仓库节点 / 上游源」专用页面，本页保留全部进阶能力。"/>
     <template #actions>
-      <t-select v-model="projectId" style="width: 200px" placeholder="项目" @change="loadRepositories">
-        <t-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
-      </t-select>
-      <t-select v-model="repositoryId" style="width: 220px" placeholder="仓库" @change="loadAll">
-        <t-option v-for="repo in repositories" :key="repo.id" :value="repo.id" :label="`${repo.name}（${repo.package_format}）`" />
-      </t-select>
-      <t-button variant="outline" :loading="loading" @click="loadAll">刷新</t-button>
-      <t-button variant="outline" :disabled="!repositoryId" @click="syncAsync">后台同步</t-button>
-      <t-button variant="outline" :disabled="!repositoryId" @click="publishAsync">后台发布</t-button>
-      <t-button variant="outline" :disabled="!repositoryId" @click="openAI">AI 分析</t-button>
-      <t-button v-if="repositoryId" variant="text" size="small" @click="downloadDistributions">分发导出</t-button>
-      <t-button theme="danger" variant="outline" :disabled="!repositoryId" @click="removeRepository">删除仓库</t-button>
+      <el-select v-model="projectId" style="width: 200px" placeholder="项目" @change="loadRepositories">
+        <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name"/>
+      </el-select>
+      <el-select v-model="repositoryId" style="width: 220px" placeholder="仓库" @change="loadAll">
+        <el-option v-for="repo in repositories" :key="repo.id" :value="repo.id" :label="`${repo.name}（${repo.package_format}）`"/>
+      </el-select>
+      <el-button plain :loading="loading" @click="loadAll">刷新</el-button>
+      <el-button plain :disabled="!repositoryId" @click="syncAsync">后台同步</el-button>
+      <el-button plain :disabled="!repositoryId" @click="publishAsync">后台发布</el-button>
+      <el-button plain :disabled="!repositoryId" @click="openAI">AI 分析</el-button>
+      <el-button v-if="repositoryId" text size="small" @click="downloadDistributions">分发导出</el-button>
+      <el-button type="danger" plain :disabled="!repositoryId" @click="removeRepository">删除仓库</el-button>
     </template>
 
-    <t-empty v-if="!repositoryId" title="请选择项目和仓库" />
+    <el-empty v-if="!repositoryId" description="请选择项目和仓库"/>
     <template v-else>
-      <t-row :gutter="16">
-        <t-col :span="6">
-          <t-card :bordered="false" title="定时同步" size="small">
-            <t-form :data="scheduleForm" label-align="top" @submit="saveSchedule">
-              <t-form-item label="间隔（秒，最小 60）">
-                <t-input-number v-model="scheduleForm.interval_sec" :min="60" :step="60" style="width: 100%" />
-              </t-form-item>
-              <t-form-item label="启用">
-                <t-switch v-model="scheduleForm.enabled" />
-              </t-form-item>
+      <el-row :gutter="16">
+        <el-col :span="6">
+          <el-card shadow="never" title="定时同步" >
+            <el-form :model="scheduleForm" label-position="top" @submit.prevent="saveSchedule">
+              <el-form-item label="间隔（秒，最小 60）">
+                <el-input-number v-model="scheduleForm.interval_sec" :min="60" :step="60" style="width: 100%"/>
+              </el-form-item>
+              <el-form-item label="启用">
+                <el-switch v-model="scheduleForm.enabled"/>
+              </el-form-item>
               <div class="manage-dialog-actions">
-                <t-button theme="primary" type="submit" :loading="scheduleSaving">保存</t-button>
-                <t-button variant="outline" @click="pauseSchedule">暂停</t-button>
-                <t-button variant="outline" @click="resumeSchedule">恢复</t-button>
+                <el-button type="primary" native-native-type="submit" :loading="scheduleSaving">保存</el-button>
+                <el-button plain @click="pauseSchedule">暂停</el-button>
+                <el-button plain @click="resumeSchedule">恢复</el-button>
               </div>
-            </t-form>
+            </el-form>
             <p v-if="schedule" class="manage-tip">
               下次执行：{{ formatTime(schedule.next_run_at as number) }}；上次：{{ schedule.last_run_at ? formatTime(schedule.last_run_at as number) : '-' }}
             </p>
-          </t-card>
-        </t-col>
-        <t-col :span="6">
-          <t-card :bordered="false" title="包安装" size="small">
-            <t-form :data="installForm" label-align="top" @submit="installPackages">
-              <t-form-item label="目标节点">
-                <t-select v-model="installForm.agent_ids" multiple filterable clearable>
-                  <t-option v-for="agent in agents" :key="agent.id" :value="agent.id"
-                    :label="`${agent.hostname || agent.ip}（${agent.ip}）`" />
-                </t-select>
-              </t-form-item>
-              <t-form-item label="包名（逗号/换行分隔）">
-                <t-textarea v-model="installForm.packagesText" :autosize="{ minRows: 2, maxRows: 4 }" />
-              </t-form-item>
-              <t-form-item label="动作">
-                <t-select v-model="installForm.action">
-                  <t-option value="install" label="安装" />
-                  <t-option value="remove" label="卸载" />
-                </t-select>
-              </t-form-item>
-              <t-button theme="primary" type="submit" :loading="installing">下发安装任务</t-button>
-            </t-form>
-          </t-card>
-        </t-col>
-      </t-row>
+          </el-card>
+        </el-col>
+        <el-col :span="6">
+          <el-card shadow="never" title="包安装" >
+            <el-form :model="installForm" label-position="top" @submit.prevent="installPackages">
+              <el-form-item label="目标节点">
+                <el-select v-model="installForm.agent_ids" multiple filterable clearable>
+                  <el-option v-for="agent in agents" :key="agent.id" :value="agent.id"
+                    :label="`${agent.hostname || agent.ip}（${agent.ip}）`"/>
+                </el-select>
+              </el-form-item>
+              <el-form-item label="包名（逗号/换行分隔）">
+                <el-input v-model="installForm.packagesText" :autosize="{ minRows: 2, maxRows: 4 }"/>
+              </el-form-item>
+              <el-form-item label="动作">
+                <el-select v-model="installForm.action">
+                  <el-option value="install" label="安装"/>
+                  <el-option value="remove" label="卸载"/>
+                </el-select>
+              </el-form-item>
+              <el-button type="primary" native-native-type="submit" :loading="installing">下发安装任务</el-button>
+            </el-form>
+          </el-card>
+        </el-col>
+      </el-row>
 
-      <t-card :bordered="false" title="存储节点" size="small" class="manage-section">
+      <el-card shadow="never" title="存储节点"  class="manage-section">
         <div class="manage-toolbar">
-          <t-button variant="outline" @click="openNode">新建节点</t-button>
+          <el-button plain @click="openNode">新建节点</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="storageNodes" :columns="nodeColumns">
+        <MTable row-key="id" size="small" :data="storageNodes" :columns="nodeColumns">
           <template #node_action="{ row }">
-            <t-space size="small">
-              <t-button variant="text" size="small" @click="probeNode(row)">探测</t-button>
-              <t-button variant="text" size="small" @click="preflightNode(row)">预检</t-button>
-              <t-button variant="text" size="small" @click="migrateNode(row)">迁移</t-button>
-              <t-button v-if="row.kind === 'remote'" variant="text" size="small" @click="syncRemoteNode(row)">远程同步</t-button>
-              <t-button v-if="row.kind === 'remote'" variant="text" size="small" @click="publishRemoteNode(row)">远程发布</t-button>
-              <t-button variant="text" size="small" @click="createEnrollment(row)">注册令牌</t-button>
-              <t-button variant="text" size="small" @click="distributeNode(row)">分发最新版本</t-button>
-              <t-button variant="text" size="small" theme="danger" @click="removeNode(row)">删除</t-button>
-            </t-space>
+            <el-space size="small">
+              <el-button text size="small" @click="probeNode(row)">探测</el-button>
+              <el-button text size="small" @click="preflightNode(row)">预检</el-button>
+              <el-button text size="small" @click="migrateNode(row)">迁移</el-button>
+              <el-button v-if="row.kind === 'remote'" text size="small" @click="syncRemoteNode(row)">远程同步</el-button>
+              <el-button v-if="row.kind === 'remote'" text size="small" @click="publishRemoteNode(row)">远程发布</el-button>
+              <el-button text size="small" @click="createEnrollment(row)">注册令牌</el-button>
+              <el-button text size="small" @click="distributeNode(row)">分发最新版本</el-button>
+              <el-button text size="small" type="danger" @click="removeNode(row)">删除</el-button>
+            </el-space>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="远程节点任务" size="small" class="manage-section">
-        <t-empty v-if="nodeTasks.length === 0" title="暂无远程节点任务" />
-        <t-table v-else row-key="id" size="small" :data="nodeTasks" :columns="nodeTaskColumns">
+      <el-card shadow="never" title="远程节点任务"  class="manage-section">
+        <el-empty v-if="nodeTasks.length === 0" description="暂无远程节点任务"/>
+        <MTable v-else row-key="id" size="small" :data="nodeTasks" :columns="nodeTaskColumns">
           <template #node_task_progress="{ row }">
-            <t-progress :percentage="Number(row.progress || 0)" size="small" />
+            <el-progress :percentage="Number(row.progress || 0)" size="small"/>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="GPG 公钥" size="small" class="manage-section">
+      <el-card shadow="never" title="GPG 公钥"  class="manage-section">
         <div class="manage-toolbar">
-          <t-input v-model="gpgName" placeholder="密钥名称（可选）" style="width: 160px" />
-          <t-button variant="outline" @click="openGPG">登记公钥</t-button>
+          <el-input v-model="gpgName" placeholder="密钥名称（可选）" style="width: 160px"/>
+          <el-button plain @click="openGPG">登记公钥</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="gpgKeys" :columns="gpgColumns">
+        <MTable row-key="id" size="small" :data="gpgKeys" :columns="gpgColumns">
           <template #gpg_action="{ row }">
-            <t-button variant="text" size="small" theme="danger" @click="removeGPG(row.id)">删除</t-button>
+            <el-button text size="small" type="danger" @click="removeGPG(row.id)">删除</el-button>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="签名密钥" size="small" class="manage-section">
-        <t-empty v-if="signingKeys.length === 0" title="暂无签名记录（发布时未配置签名密钥）" />
-        <t-table v-else row-key="key_id" size="small" :data="signingKeys" :columns="signingKeyColumns">
+      <el-card shadow="never" title="签名密钥"  class="manage-section">
+        <el-empty v-if="signingKeys.length === 0" description="暂无签名记录（发布时未配置签名密钥）"/>
+        <MTable v-else row-key="key_id" size="small" :data="signingKeys" :columns="signingKeyColumns">
           <template #current="{ row }">
-            <t-tag v-if="row.current" theme="success" variant="light">当前</t-tag>
+            <el-tag v-if="row.current" type="success" effect="light">当前</el-tag>
             <span v-else>-</span>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="包上传" size="small" class="manage-section">
+      <el-card shadow="never" title="包上传"  class="manage-section">
         <div class="manage-toolbar">
           <input ref="packageFileInput" type="file" hidden @change="onPackageFile" />
-          <t-button variant="outline" @click="packageFileInput?.click()">选择包文件</t-button>
+          <el-button plain @click="packageFileInput?.click()">选择包文件</el-button>
           <span class="manage-tip">{{ packageFile?.name || '未选择文件' }}</span>
-          <t-input v-model="uploadForm.name" placeholder="包名（可选）" style="width: 160px" />
-          <t-input v-model="uploadForm.version" placeholder="版本（可选）" style="width: 130px" />
-          <t-input v-model="uploadForm.release" placeholder="Release（可选）" style="width: 130px" />
-          <t-input v-model="uploadForm.arch" placeholder="架构（可选）" style="width: 120px" />
-          <t-button theme="primary" :disabled="!packageFile" :loading="uploadingPkg" @click="uploadPackage">
+          <el-input v-model="uploadForm.name" placeholder="包名（可选）" style="width: 160px"/>
+          <el-input v-model="uploadForm.version" placeholder="版本（可选）" style="width: 130px"/>
+          <el-input v-model="uploadForm.release" placeholder="Release（可选）" style="width: 130px"/>
+          <el-input v-model="uploadForm.arch" placeholder="架构（可选）" style="width: 120px"/>
+          <el-button type="primary" :disabled="!packageFile" :loading="uploadingPkg" @click="uploadPackage">
             上传
-          </t-button>
+          </el-button>
         </div>
-        <t-progress v-if="uploadingPkg" :percentage="uploadPercent" />
-      </t-card>
+        <el-progress v-if="uploadingPkg" :percentage="uploadPercent"/>
+      </el-card>
 
-      <t-card :bordered="false" title="上游模板" size="small" class="manage-section">
+      <el-card shadow="never" title="上游模板"  class="manage-section">
         <div class="manage-toolbar">
-          <t-button variant="outline" @click="openProfile">新建模板</t-button>
+          <el-button plain @click="openProfile">新建模板</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="profiles" :columns="profileColumns">
+        <MTable row-key="id" size="small" :data="profiles" :columns="profileColumns">
           <template #profile_action="{ row }">
-            <t-space size="small">
-              <t-button variant="text" size="small" @click="editProfile(row)">编辑</t-button>
-              <t-button variant="text" size="small" theme="danger" @click="removeProfile(row)">删除</t-button>
-            </t-space>
+            <el-space size="small">
+              <el-button text size="small" @click="editProfile(row)">编辑</el-button>
+              <el-button text size="small" type="danger" @click="removeProfile(row)">删除</el-button>
+            </el-space>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="节点物料" size="small" class="manage-section">
+      <el-card shadow="never" title="节点物料"  class="manage-section">
         <div class="manage-toolbar">
-          <t-button variant="outline" @click="openNodeArtifact">上传物料</t-button>
+          <el-button plain @click="openNodeArtifact">上传物料</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="nodeArtifacts" :columns="nodeArtifactColumns">
+        <MTable row-key="id" size="small" :data="nodeArtifacts" :columns="nodeArtifactColumns">
           <template #artifact_action="{ row }">
-            <t-space size="small">
-              <t-button variant="text" size="small" @click="downloadNodeArtifact(row)">下载</t-button>
-              <t-button variant="text" size="small" theme="danger" @click="removeNodeArtifact(row)">删除</t-button>
-            </t-space>
+            <el-space size="small">
+              <el-button text size="small" @click="downloadNodeArtifact(row)">下载</el-button>
+              <el-button text size="small" type="danger" @click="removeNodeArtifact(row)">删除</el-button>
+            </el-space>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="AI 分析" size="small" class="manage-section">
-        <t-table row-key="id" size="small" :data="aiAnalyses" :columns="aiColumns">
+      <el-card shadow="never" title="AI 分析"  class="manage-section">
+        <MTable row-key="id" size="small" :data="aiAnalyses" :columns="aiColumns">
           <template #ai_answer="{ row }">
-            <t-link theme="primary" @click="showAI(row)">查看分析</t-link>
+            <el-link underline="never" theme="primary" @click="showAI(row)">查看分析</el-link>
           </template>
           <template #ai_feedback="{ row }">
-            <t-space size="small">
-              <t-input v-model="row.feedbackDraft" placeholder="反馈" size="small" style="width: 180px" />
-              <t-button variant="text" size="small" @click="submitAIFeedback(row)">提交</t-button>
-            </t-space>
+            <el-space size="small">
+              <el-input v-model="row.feedbackDraft" placeholder="反馈" size="small" style="width: 180px"/>
+              <el-button text size="small" @click="submitAIFeedback(row)">提交</el-button>
+            </el-space>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="注册 allowlist" size="small" class="manage-section">
+      <el-card shadow="never" title="注册 allowlist"  class="manage-section">
         <div class="manage-toolbar">
-          <t-input v-model="allowForm.pattern" placeholder="IP / 主机名 / 通配符" style="width: 220px" />
-          <t-input v-model="allowForm.note" placeholder="备注" style="width: 200px" />
-          <t-button variant="outline" @click="createAllowlist">添加</t-button>
+          <el-input v-model="allowForm.pattern" placeholder="IP / 主机名 / 通配符" style="width: 220px"/>
+          <el-input v-model="allowForm.note" placeholder="备注" style="width: 200px"/>
+          <el-button plain @click="createAllowlist">添加</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="allowlists" :columns="allowColumns">
+        <MTable row-key="id" size="small" :data="allowlists" :columns="allowColumns">
           <template #allow_action="{ row }">
-            <t-button variant="text" size="small" theme="danger" @click="removeAllowlist(row)">删除</t-button>
+            <el-button text size="small" type="danger" @click="removeAllowlist(row)">删除</el-button>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="安装源" size="small" class="manage-section">
+      <el-card shadow="never" title="安装源"  class="manage-section">
         <div class="manage-toolbar">
-          <t-input v-model="installSourceForm.name" placeholder="名称" style="width: 180px" />
-          <t-input v-model="installSourceForm.url" placeholder="URL" style="width: 320px" />
-          <t-button variant="outline" @click="createInstallSource">添加</t-button>
+          <el-input v-model="installSourceForm.name" placeholder="名称" style="width: 180px"/>
+          <el-input v-model="installSourceForm.url" placeholder="URL" style="width: 320px"/>
+          <el-button plain @click="createInstallSource">添加</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="installSources" :columns="installSourceColumns">
+        <MTable row-key="id" size="small" :data="installSources" :columns="installSourceColumns">
           <template #source_action="{ row }">
-            <t-button variant="text" size="small" theme="danger" @click="removeInstallSource(row)">删除</t-button>
+            <el-button text size="small" type="danger" @click="removeInstallSource(row)">删除</el-button>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="任务" size="small" class="manage-section">
-        <t-table row-key="id" size="small" :data="tasks" :columns="taskColumns">
+      <el-card shadow="never" title="任务"  class="manage-section">
+        <MTable row-key="id" size="small" :data="tasks" :columns="taskColumns">
           <template #task_action="{ row }">
-            <t-space size="small">
-              <t-button variant="text" size="small" @click="openTask(row)">日志</t-button>
-              <t-button variant="text" size="small" @click="downloadDiagnosis(row.id)">诊断</t-button>
-              <t-button variant="text" size="small" @click="downloadTaskLogs(row.id)">下载日志</t-button>
-              <t-button v-if="['running','pending'].includes(row.status)" variant="text" size="small" theme="danger" @click="cancelTask(row)">取消</t-button>
-              <t-button v-if="['failed','partial','canceled'].includes(row.status)" variant="text" size="small" @click="retryTask(row)">重试</t-button>
-            </t-space>
+            <el-space size="small">
+              <el-button text size="small" @click="openTask(row)">日志</el-button>
+              <el-button text size="small" @click="downloadDiagnosis(row.id)">诊断</el-button>
+              <el-button text size="small" @click="downloadTaskLogs(row.id)">下载日志</el-button>
+              <el-button v-if="['running','pending'].includes(row.status)" text size="small" type="danger" @click="cancelTask(row)">取消</el-button>
+              <el-button v-if="['failed','partial','canceled'].includes(row.status)" text size="small" @click="retryTask(row)">重试</el-button>
+            </el-space>
           </template>
-        </t-table>
-      </t-card>
+        </MTable>
+      </el-card>
 
-      <t-card :bordered="false" title="包索引" size="small" class="manage-section">
+      <el-card shadow="never" title="包索引"  class="manage-section">
         <div class="manage-toolbar">
-          <t-input v-model="packageKeyword" placeholder="包名 / 摘要" clearable style="width: 240px" @enter="loadPackages" />
-          <t-button variant="outline" @click="loadPackages">查询</t-button>
-          <t-button variant="outline" size="small" @click="downloadInventory">导出 CSV</t-button>
-          <t-button variant="outline" @click="openInventoryImport">库存导入</t-button>
+          <el-input v-model="packageKeyword" placeholder="包名 / 摘要" clearable style="width: 240px" @enter="loadPackages"/>
+          <el-button plain @click="loadPackages">查询</el-button>
+          <el-button plain size="small" @click="downloadInventory">导出 CSV</el-button>
+          <el-button plain @click="openInventoryImport">库存导入</el-button>
         </div>
-        <t-table row-key="id" size="small" :data="packages" :columns="packageColumns">
+        <MTable row-key="id" size="small" :data="packages" :columns="packageColumns">
           <template #pkg_action="{ row }">
-            <t-space size="small">
-              <t-button v-if="!row.quarantined" variant="text" size="small" theme="warning" @click="quarantine(row)">隔离</t-button>
-              <t-button v-else variant="text" size="small" @click="release(row)">解除隔离</t-button>
-              <t-button variant="text" size="small" theme="danger" @click="removePackage(row)">删除</t-button>
-            </t-space>
+            <el-space size="small">
+              <el-button v-if="!row.quarantined" text size="small" type="warning" @click="quarantine(row)">隔离</el-button>
+              <el-button v-else text size="small" @click="release(row)">解除隔离</el-button>
+              <el-button text size="small" type="danger" @click="removePackage(row)">删除</el-button>
+            </el-space>
           </template>
-        </t-table>
+        </MTable>
         <div v-if="packageTotal > 0" class="manage-pager">
-          <t-pagination v-model="packagePage" v-model:pageSize="packagePageSize" :total="packageTotal" @change="loadPackages" />
+          <el-pagination v-model="packagePage" v-model:pageSize="packagePageSize" :total="packageTotal" @change="loadPackages"/>
         </div>
-      </t-card>
+      </el-card>
     </template>
 
-    <t-dialog v-model:visible="gpgVisible" header="登记 GPG 公钥" :footer="false" width="680px">
-      <t-form :data="gpgForm" label-align="top" @submit="submitGPG">
-        <t-form-item label="名称"><t-input v-model="gpgForm.name" /></t-form-item>
-        <t-form-item label="ASCII-armored 公钥">
-          <t-textarea v-model="gpgForm.public_key" :autosize="{ minRows: 8, maxRows: 16 }" />
-        </t-form-item>
+    <el-dialog v-model="gpgVisible" title="登记 GPG 公钥"  width="680px">
+      <el-form :model="gpgForm" label-position="top" @submit.prevent="submitGPG">
+        <el-form-item label="名称"><el-input v-model="gpgForm.name"/></el-form-item>
+        <el-form-item label="ASCII-armored 公钥">
+          <el-input v-model="gpgForm.public_key" :autosize="{ minRows: 8, maxRows: 16 }"/>
+        </el-form-item>
         <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="gpgVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="gpgSaving">登记</t-button>
+          <el-button plain @click="gpgVisible = false">取消</el-button>
+          <el-button type="primary" native-native-type="submit" :loading="gpgSaving">登记</el-button>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
-    <t-dialog v-model:visible="nodeVisible" header="新建存储节点" :footer="false" width="520px">
-      <t-form :data="nodeForm" label-align="top" @submit="submitNode">
-        <t-form-item label="名称"><t-input v-model="nodeForm.name" /></t-form-item>
-        <t-form-item label="类型">
-          <t-select v-model="nodeForm.kind">
-            <t-option value="local" label="local（本机目录）" />
-            <t-option value="remote" label="remote（repository-node）" />
-          </t-select>
-        </t-form-item>
-        <t-form-item label="根目录（local）"><t-input v-model="nodeForm.root_path" /></t-form-item>
-        <t-form-item label="Base URL（remote）"><t-input v-model="nodeForm.base_url" placeholder="http://10.0.0.5:19090" /></t-form-item>
+    <el-dialog v-model="nodeVisible" title="新建存储节点"  width="520px">
+      <el-form :model="nodeForm" label-position="top" @submit.prevent="submitNode">
+        <el-form-item label="名称"><el-input v-model="nodeForm.name"/></el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="nodeForm.kind">
+            <el-option value="local" label="local（本机目录）"/>
+            <el-option value="remote" label="remote（repository-node）"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="根目录（local）"><el-input v-model="nodeForm.root_path"/></el-form-item>
+        <el-form-item label="Base URL（remote）"><el-input v-model="nodeForm.base_url" placeholder="http://10.0.0.5:19090"/></el-form-item>
         <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="nodeVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="nodeSaving">创建</t-button>
+          <el-button plain @click="nodeVisible = false">取消</el-button>
+          <el-button type="primary" native-native-type="submit" :loading="nodeSaving">创建</el-button>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
-    <t-drawer v-model:visible="taskVisible" :header="`任务日志 · #${taskDetail?.task?.id || ''}`" size="720px" :footer="false">
+    <el-drawer v-model="taskVisible" :title="`任务日志 · #${taskDetail?.task?.id || ''}`" size="720px" >
       <p v-if="taskDetail" class="manage-tip">{{ taskDetail.task.status }} · {{ taskDetail.task.summary }}</p>
-      <t-timeline v-if="taskDetail">
-        <t-timeline-item v-for="log in taskDetail.logs" :key="log.id" :label="formatTime(log.created_at)">
+      <el-timeline v-if="taskDetail">
+        <el-timeline-item v-for="log in taskDetail.logs" :key="log.id" :label="formatTime(log.created_at)">
           {{ log.message }}
-        </t-timeline-item>
-      </t-timeline>
-    </t-drawer>
+        </el-timeline-item>
+      </el-timeline>
+    </el-drawer>
 
-    <t-dialog v-model:visible="profileVisible" :header="profileForm.id ? '编辑上游模板' : '新建上游模板'"
-      :footer="false" width="620px">
-      <t-form :data="profileForm" label-align="top" @submit="submitProfile">
+    <el-dialog v-model="profileVisible" :title="profileForm.id ? '编辑上游模板' : '新建上游模板'"
+       width="620px">
+      <el-form :model="profileForm" label-position="top" @submit.prevent="submitProfile">
         <div class="manage-form-grid">
-          <t-form-item label="名称"><t-input v-model="profileForm.name" /></t-form-item>
-          <t-form-item label="系统产品"><t-input v-model="profileForm.system_product" placeholder="OpenCloudOS / Rocky / Ubuntu / Debian…" /></t-form-item>
-          <t-form-item label="产品版本"><t-input v-model="profileForm.product_version" placeholder="9.6 / noble / bookworm…" /></t-form-item>
-          <t-form-item label="渠道"><t-input v-model="profileForm.channel" placeholder="rpm: BaseOS/AppStream；deb 留空" /></t-form-item>
-          <t-form-item label="架构"><t-input v-model="profileForm.arch" placeholder="x86_64" /></t-form-item>
-          <t-form-item label="包格式">
-            <t-select v-model="profileForm.package_format">
-              <t-option value="rpm" label="rpm" />
-              <t-option value="deb" label="deb" />
-            </t-select>
-          </t-form-item>
+          <el-form-item label="名称"><el-input v-model="profileForm.name"/></el-form-item>
+          <el-form-item label="系统产品"><el-input v-model="profileForm.system_product" placeholder="OpenCloudOS / Rocky / Ubuntu / Debian…"/></el-form-item>
+          <el-form-item label="产品版本"><el-input v-model="profileForm.product_version" placeholder="9.6 / noble / bookworm…"/></el-form-item>
+          <el-form-item label="渠道"><el-input v-model="profileForm.channel" placeholder="rpm: BaseOS/AppStream；deb 留空"/></el-form-item>
+          <el-form-item label="架构"><el-input v-model="profileForm.arch" placeholder="x86_64"/></el-form-item>
+          <el-form-item label="包格式">
+            <el-select v-model="profileForm.package_format">
+              <el-option value="rpm" label="rpm"/>
+              <el-option value="deb" label="deb"/>
+            </el-select>
+          </el-form-item>
         </div>
-        <t-form-item label="URL 模板">
-          <t-input v-model="profileForm.url_template" placeholder="https://mirror/{{product}}/{{version}}/{{channel}}" />
-        </t-form-item>
-        <t-form-item label="包含/排除包（逗号分隔）">
-          <t-input v-model="profileForm.include_packages" placeholder="include" />
-          <t-input v-model="profileForm.exclude_packages" placeholder="exclude" style="margin-top: 8px" />
-        </t-form-item>
+        <el-form-item label="URL 模板">
+          <el-input v-model="profileForm.url_template" placeholder="https://mirror/{{product}}/{{version}}/{{channel}}"/>
+        </el-form-item>
+        <el-form-item label="包含/排除包（逗号分隔）">
+          <el-input v-model="profileForm.include_packages" placeholder="include"/>
+          <el-input v-model="profileForm.exclude_packages" placeholder="exclude" style="margin-top: 8px"/>
+        </el-form-item>
         <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="profileVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="profileSaving">保存</t-button>
+          <el-button plain @click="profileVisible = false">取消</el-button>
+          <el-button type="primary" native-native-type="submit" :loading="profileSaving">保存</el-button>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
-    <t-dialog v-model:visible="artifactVisible" header="上传节点物料" :footer="false" width="520px">
-      <t-form :data="artifactForm" label-align="top" @submit="submitNodeArtifact">
+    <el-dialog v-model="artifactVisible" title="上传节点物料"  width="520px">
+      <el-form :model="artifactForm" label-position="top" @submit.prevent="submitNodeArtifact">
         <div class="manage-form-grid">
-          <t-form-item label="名称"><t-input v-model="artifactForm.name" /></t-form-item>
-          <t-form-item label="版本"><t-input v-model="artifactForm.version" /></t-form-item>
-          <t-form-item label="架构"><t-input v-model="artifactForm.arch" placeholder="x86_64" /></t-form-item>
-          <t-form-item label="节点 ID"><t-input-number v-model="artifactForm.node_id" :min="0" /></t-form-item>
+          <el-form-item label="名称"><el-input v-model="artifactForm.name"/></el-form-item>
+          <el-form-item label="版本"><el-input v-model="artifactForm.version"/></el-form-item>
+          <el-form-item label="架构"><el-input v-model="artifactForm.arch" placeholder="x86_64"/></el-form-item>
+          <el-form-item label="节点 ID"><el-input-number v-model="artifactForm.node_id" :min="0"/></el-form-item>
         </div>
-        <t-form-item label="文件">
+        <el-form-item label="文件">
           <input type="file" @change="onArtifactFile" />
-        </t-form-item>
+        </el-form-item>
         <div class="manage-dialog-actions">
-          <t-button variant="outline" @click="artifactVisible = false">取消</t-button>
-          <t-button theme="primary" type="submit" :loading="artifactSaving">上传</t-button>
+          <el-button plain @click="artifactVisible = false">取消</el-button>
+          <el-button type="primary" native-native-type="submit" :loading="artifactSaving">上传</el-button>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
 
-    <t-dialog v-model:visible="inventoryVisible" header="库存导入" :footer="false" width="720px">
+    <el-dialog v-model="inventoryVisible" title="库存导入"  width="720px">
       <p class="manage-tip">粘贴 JSON 数组：[{"name":"nginx","version":"1.24","release":"1.el9","arch":"x86_64"}]</p>
-      <t-textarea v-model="inventoryJSON" :autosize="{ minRows: 6, maxRows: 16 }" />
+      <el-input v-model="inventoryJSON" :autosize="{ minRows: 6, maxRows: 16 }"/>
       <div class="manage-dialog-actions" style="margin-top: 12px">
-        <t-button variant="outline" @click="previewInventory">预览</t-button>
-        <t-button theme="primary" :disabled="!inventoryPreview" @click="confirmInventory">确认导入</t-button>
+        <el-button plain @click="previewInventory">预览</el-button>
+        <el-button type="primary" :disabled="!inventoryPreview" @click="confirmInventory">确认导入</el-button>
       </div>
-      <t-alert v-if="inventoryPreview" theme="info"
-        :message="`匹配 ${inventoryPreview.matched}/${inventoryPreview.total}，缺失 ${inventoryPreview.missing.length} 条`" />
-    </t-dialog>
+      <el-alert v-if="inventoryPreview" type="info"
+        :message="`匹配 ${inventoryPreview.matched}/${inventoryPreview.total}，缺失 ${inventoryPreview.missing.length} 条`"/>
+    </el-dialog>
 
-    <t-dialog v-model:visible="aiVisible" :header="`AI 分析 · #${aiCurrent?.id || ''}`" :footer="false" width="760px">
+    <el-dialog v-model="aiVisible" :title="`AI 分析 · #${aiCurrent?.id || ''}`"  width="760px">
       <pre class="manage-ai-answer">{{ aiCurrent?.answer }}</pre>
-    </t-dialog>
-  </t-card>
+    </el-dialog>
+  </el-card>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute } from 'vue-router';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   manageApi,
   downloadFile,

@@ -5,19 +5,18 @@
        ③ 底部按指标分组的中文明细表（中文名 / 单位 / 换算值 / 原始值，可查看原始采样） -->
   <div class="monitor-panel">
     <div class="monitor-panel__toolbar">
-      <t-radio-group v-model="range" variant="default-filled" @change="load">
-        <t-radio-button v-for="item in rangeOptions" :key="item.value" :value="item.value">
+      <el-radio-group v-model="range"  @change="load">
+        <el-radio-button v-for="item in rangeOptions" :key="item.value" :value="item.value">
           {{ item.label }}
-        </t-radio-button>
-      </t-radio-group>
-      <t-popup v-model:visible="metricPopupVisible" trigger="click" placement="bottom-left">
-        <template #content>
-          <div class="metric-picker">
-            <t-checkbox :checked="allChecked" :indeterminate="someChecked" @change="toggleAll">
+        </el-radio-button>
+      </el-radio-group>
+      <el-popover v-model:visible="metricPopupVisible" trigger="click" placement="bottom-start" :width="420" popper-style="padding: 12px">
+        <div class="metric-picker">
+            <el-checkbox :checked="allChecked" :indeterminate="someChecked" @change="toggleAll">
               全选
-            </t-checkbox>
+            </el-checkbox>
             <span class="metric-picker__count">已选 {{ selectedMetrics.length }} 项</span>
-            <t-input v-model="metricKeyword" clearable placeholder="搜索指标" style="width: 180px" />
+            <el-input v-model="metricKeyword" clearable placeholder="搜索指标" style="width: 180px"/>
             <div class="metric-picker__list">
               <label v-for="item in metricOptions" :key="item.value" class="metric-picker__item">
                 <input
@@ -29,23 +28,23 @@
               </label>
             </div>
             <div class="metric-picker__foot">
-              <t-button size="small" variant="outline" @click="selectCore">整机指标</t-button>
-              <t-button size="small" theme="primary" @click="confirmMetrics">确定</t-button>
+              <el-button size="small" plain @click="selectCore">整机指标</el-button>
+              <el-button size="small" type="primary" @click="confirmMetrics">确定</el-button>
             </div>
           </div>
+        <template #reference>
+          <el-button plain style="width: 210px">
+            {{ selectedMetrics.length ? `已选 ${selectedMetrics.length} 项指标` : '选择指标' }}
+            <MIcon name="chevron-down" style="margin-left: 6px" />
+          </el-button>
         </template>
-        <t-button variant="outline" style="width: 210px">
-          {{ selectedMetrics.length ? `已选 ${selectedMetrics.length} 项指标` : '选择指标' }}
-          <template #suffix><t-icon name="chevron-down" /></template>
-        </t-button>
-      </t-popup>
-      <t-select
+      </el-popover>
+      <el-select
         v-model="sourceKey"
         style="width: 220px"
         :options="sourceOptions"
-        @change="load"
-      />
-      <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
+        @change="load"/>
+      <el-button plain :loading="loading" @click="load">刷新</el-button>
       <span v-if="coverage" class="monitor-panel__coverage">
         实际覆盖 {{ formatTime(coverage.from, 'm') }} ~ {{ formatTime(coverage.to, 'm') }}
       </span>
@@ -54,9 +53,9 @@
       </span>
     </div>
 
-    <t-loading :loading="loading" size="small">
+    <div v-loading="loading">
       <template v-if="!loading && !overviewCards.length">
-        <t-empty title="该主机在当前周期暂无监控数据（主机离线或未开启指标上报）" />
+        <el-empty description="该主机在当前周期暂无监控数据（主机离线或未开启指标上报）" />
       </template>
 
       <template v-else>
@@ -65,7 +64,7 @@
           <div v-for="card in overviewCards" :key="card.key" class="monitor-overview__card">
             <div class="monitor-overview__head">
               <span class="monitor-overview__label">{{ card.label }}</span>
-              <t-tag :theme="card.theme" size="small" light>{{ card.badge }}</t-tag>
+              <el-tag :type="card.theme" size="small" light>{{ card.badge }}</el-tag>
             </div>
             <div class="monitor-overview__value">
               {{ card.value }}<span class="monitor-overview__unit">{{ card.unit }}</span>
@@ -101,33 +100,32 @@
         <!-- ③ 分组明细表 -->
         <div v-for="group in tableGroups" :key="`table-${group.name}`" class="monitor-table-group">
           <CardInfo :card-title="group.name">
-            <t-table row-key="row_key" size="small" :data="group.rows" :columns="tableColumns">
+            <MTable row-key="row_key" size="small" :data="group.rows" :columns="tableColumns">
               <template #value_display="{ row }">
                 <span class="monitor-table__value">{{ row.value_display }}</span>
               </template>
               <template #raw_display="{ row }">
                 <span class="monitor-table__raw">{{ row.raw_display }}</span>
-                <t-link theme="primary" size="small" @click="openRaw(row)">原始采样</t-link>
+                <el-link underline="never" theme="primary" size="small" @click="openRaw(row)">原始采样</el-link>
               </template>
               <template #ts_display="{ row }">{{ row.ts_display }}</template>
-            </t-table>
+            </MTable>
           </CardInfo>
         </div>
       </template>
-    </t-loading>
+    </div>
 
     <!-- 原始采样点查看 -->
-    <t-dialog
-      v-model:visible="rawVisible"
-      :header="`${rawMetricLabel} · 原始采样点${rawRows.length ? `（最近 ${rawRows.length} 条）` : ''}`"
-      :footer="false"
-      width="720px"
-    >
-      <t-table row-key="id" size="small" :data="rawRows" :columns="rawColumns">
+    <el-dialog
+      v-model="rawVisible"
+      :title="`${rawMetricLabel} · 原始采样点${rawRows.length ? `（最近 ${rawRows.length} 条）` : ''}`"
+      
+      width="720px">
+      <MTable row-key="id" size="small" :data="rawRows" :columns="rawColumns">
         <template #ts_display="{ row }">{{ row.ts_display }}</template>
         <template #source_display="{ row }">{{ row.source_display }}</template>
-      </t-table>
-    </t-dialog>
+      </MTable>
+    </el-dialog>
   </div>
 </template>
 

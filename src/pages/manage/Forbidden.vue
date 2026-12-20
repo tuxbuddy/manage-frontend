@@ -1,15 +1,15 @@
 <template>
-  <t-card :bordered="false">
+  <el-card shadow="never">
     <div class="forbidden">
       <div class="forbidden-code">403</div>
       <h2>没有权限访问该页面</h2>
       <p class="manage-tip">当前账号无权访问，或项目/资源不在你的可见范围内。</p>
-      <t-space>
-        <t-button theme="primary" @click="back">返回控制台</t-button>
-        <t-button variant="outline" @click="logout">退出登录</t-button>
-      </t-space>
+      <el-space>
+        <el-button type="primary" @click="back">返回控制台</el-button>
+        <el-button plain @click="logout">退出登录</el-button>
+      </el-space>
     </div>
-  </t-card>
+  </el-card>
 </template>
 
 <script setup lang="ts">

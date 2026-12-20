@@ -7,10 +7,10 @@
   <div class="page-container">
     <ToolBox tips="封禁后节点心跳与任务下发都会被拒绝。">
       <template #left>
-        <t-button variant="outline" @click="load({ withRelease: true })">
-          <template #icon><t-icon name="refresh" /></template>
+        <el-button plain @click="load({ withRelease: true })">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
+        </el-button>
       </template>
       <template #right>
         <span class="agents-auto-tip">每 15 秒自动刷新</span>
@@ -46,20 +46,19 @@
     <div class="agents-versions">
       <div class="agents-versions__head">
         <span class="agents-versions__title">Agent 版本分布</span>
-        <t-button size="small" variant="outline" @click="upgradeVisible = true">升级 agent</t-button>
+        <el-button size="small" plain @click="upgradeVisible = true">升级 agent</el-button>
       </div>
       <div class="agents-versions__chips">
-        <t-tag
+        <el-tag
           v-for="stat in versionSummary.stats"
           :key="stat.version"
-          :theme="stat.latest ? 'success' : stat.commandChannelOk ? 'default' : 'danger'"
-          variant="light"
+          :type="stat.latest ? 'success' : stat.commandChannelOk ? 'default' : 'danger'"
+          effect="light"
           class="agents-version-chip"
           :class="{ 'agents-version-chip--active': versionFilter === stat.version }"
-          @click="toggleVersionFilter(stat.version)"
-        >
+          @click="toggleVersionFilter(stat.version)">
           {{ stat.version }} × {{ stat.count }}
-        </t-tag>
+        </el-tag>
         <span v-if="!versionSummary.stats.length" class="agents-versions__empty">
           {{ loading ? '版本统计加载中…' : '暂无版本数据' }}
         </span>
@@ -71,54 +70,54 @@
           ，{{ versionSummary.lowCommand }} 台低于命令通道下限 {{ COMMAND_CHANNEL_MIN_VERSION }}
           （不领取命令任务，下发只会等到超时）
         </template>
-        <t-link v-if="versionSummary.lagging" theme="primary" @click="versionFilter = 'lagging'">只看落后</t-link>
-        <t-link v-if="versionSummary.lowCommand" theme="danger" @click="versionFilter = 'low'">只看低版本</t-link>
+        <el-link underline="never" v-if="versionSummary.lagging" theme="primary" @click="versionFilter = 'lagging'">只看落后</el-link>
+        <el-link underline="never" v-if="versionSummary.lowCommand" theme="danger" @click="versionFilter = 'low'">只看低版本</el-link>
       </div>
     </div>
 
-    <t-alert v-if="versionSummary.lagging > 0" theme="warning" class="agents-drift-alert">
+    <el-alert v-if="versionSummary.lagging > 0" type="warning" class="agents-drift-alert">
       <template #message>
         {{ versionSummary.lagging }} 台节点 agent 版本落后（推荐 {{ versionSummary.recommended || '机群最高' }}）。
         低版本不领取命令任务，命令下发会一直等到超时——建议按升级入口滚动升级。
       </template>
       <template #operation>
-        <t-space size="16px">
-          <t-link theme="primary" @click="upgradeVisible = true">查看升级命令</t-link>
-          <t-link theme="primary" @click="filterLagging">筛选落后节点</t-link>
-        </t-space>
+        <el-space :size="16">
+          <el-link underline="never" theme="primary" @click="upgradeVisible = true">查看升级命令</el-link>
+          <el-link underline="never" theme="primary" @click="filterLagging">筛选落后节点</el-link>
+        </el-space>
       </template>
-    </t-alert>
+    </el-alert>
 
     <SearchBox :show-query="false">
-      <t-form-item label="准入状态">
-        <t-select v-model="status" style="width: 170px" @change="reload">
-          <t-option value="" label="全部状态" />
-          <t-option value="allowed" label="allowed（已准入）" />
-          <t-option value="blocked" label="blocked（已封禁）" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="Agent 版本">
-        <t-select v-model="versionFilter" style="width: 240px" filterable @change="page = 1">
-          <t-option v-for="option in versionOptions" :key="option.value" :value="option.value" :label="option.label" />
-        </t-select>
-      </t-form-item>
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" placeholder="主机名 / IP / MAC" clearable style="width: 240px" @enter="reload" @clear="reload" />
-      </t-form-item>
+      <el-form-item label="准入状态">
+        <el-select v-model="status" style="width: 170px" @change="reload">
+          <el-option value="" label="全部状态"/>
+          <el-option value="allowed" label="allowed（已准入）"/>
+          <el-option value="blocked" label="blocked（已封禁）"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="Agent 版本">
+        <el-select v-model="versionFilter" style="width: 240px" filterable @change="page = 1">
+          <el-option v-for="option in versionOptions" :key="option.value" :value="option.value" :label="option.label"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" placeholder="主机名 / IP / MAC" clearable style="width: 240px" @enter="reload" @clear="reload"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-table row-key="id" hover stripe :data="rows" :columns="columns" :loading="loading" :empty="'暂无节点'">
+    <MTable row-key="id" hover stripe :data="rows" :columns="columns" :loading="loading" :empty="'暂无节点'">
       <template #status="{ row }">
-        <t-tag :theme="row.status === 'allowed' ? 'success' : 'danger'" light>
+        <el-tag :type="row.status === 'allowed' ? 'success' : 'danger'" light>
           {{ row.status === 'allowed' ? '已准入' : '已封禁' }}
-        </t-tag>
+        </el-tag>
       </template>
       <template #agent_version="{ row }">
         <!-- 版本可视标识（issue #13 判据 1）：低于命令通道下限红标，落后推荐版本黄标 -->
         <span class="agents-version-cell" :title="versionRowTitle(row)">
           {{ row.agent_version || '未知' }}
-          <t-tag v-if="isLowCommand(row)" theme="danger" variant="light" size="small">命令通道不可用</t-tag>
-          <t-tag v-else-if="isLagging(row)" theme="warning" variant="light" size="small">落后</t-tag>
+          <el-tag v-if="isLowCommand(row)" type="danger" effect="light" size="small">命令通道不可用</el-tag>
+          <el-tag v-else-if="isLagging(row)" type="warning" effect="light" size="small">落后</el-tag>
         </span>
       </template>
       <template #online="{ row }">
@@ -126,27 +125,26 @@
       </template>
       <template #last_seen_display="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
       <template #action="{ row }">
-        <t-space size="8px" separator="|">
-          <t-link v-if="row.status === 'allowed'" theme="danger" @click="changeStatus(row, 'blocked')">封禁</t-link>
-          <t-link v-else theme="primary" @click="changeStatus(row, 'allowed')">解禁</t-link>
-        </t-space>
+        <el-space :size="8" separator="|">
+          <el-link underline="never" v-if="row.status === 'allowed'" theme="danger" @click="changeStatus(row, 'blocked')">封禁</el-link>
+          <el-link underline="never" v-else theme="primary" @click="changeStatus(row, 'allowed')">解禁</el-link>
+        </el-space>
       </template>
-    </t-table>
-    <t-pagination
+    </MTable>
+    <el-pagination
       v-if="total > pageSize"
       v-model="page"
       v-model:page-size="pageSize"
       :total="total"
       :page-size-options="[20, 50, 100]"
-      style="margin-top: 12px; justify-content: flex-end"
-    />
+      style="margin-top: 12px; justify-content: flex-end"/>
     <p class="manage-tip agents-load-tip">
       列表为整机群客户端筛选（最多加载 1000 台{{ fleetCapped ? '，当前已触顶，仅统计前 1000 台' : '' }}）：
       版本分布与版本筛选基于全量视图，关键字在 IP / 主机名 / MAC 上本地匹配。
     </p>
 
     <!-- 升级入口（issue #13 判据 3）：控制台不直接执行脚本，给可复制的一键命令 -->
-    <t-dialog :visible="upgradeVisible" header="升级 Agent" :footer="false" width="720px" :close-on-overlay-click="false" @close="upgradeVisible = false">
+    <el-dialog :visible="upgradeVisible" title="升级 Agent"  width="720px" :close-on-click-modal="false" @close="upgradeVisible = false">
       <div class="agents-upgrade">
         <p class="agents-upgrade__tip">
           升级脚本在 manage 仓库 <code>scripts/</code> 目录（本控制台只读不执行）：
@@ -156,11 +154,11 @@
         </p>
         <pre class="agents-upgrade__pre">{{ UPGRADE_COMMAND_TEXT }}</pre>
         <div class="agents-upgrade__actions">
-          <t-button theme="primary" @click="copyUpgradeCommand">复制命令</t-button>
-          <t-button variant="outline" @click="upgradeVisible = false">关闭</t-button>
+          <el-button type="primary" @click="copyUpgradeCommand">复制命令</el-button>
+          <el-button plain @click="upgradeVisible = false">关闭</el-button>
         </div>
       </div>
-    </t-dialog>
+    </el-dialog>
   </div>
 </template>
 
@@ -169,7 +167,7 @@ import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
 import { usePolling } from '@/manage/usePolling';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, type Agent } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { agentStatusOf } from '@/manage/terms';

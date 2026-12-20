@@ -2,35 +2,35 @@
   <div class="page-container">
     <div class="project-detail-header">
       <span class="project-detail-header__title">部门详情 · {{ project?.name || '' }}</span>
-      <t-button variant="outline" @click="back">
-        <template #icon><t-icon name="chevron-left" /></template>
+      <el-button plain @click="back">
+        <template #icon><MIcon name="chevron-left"/></template>
         返回部门列表
-      </t-button>
+      </el-button>
     </div>
 
-    <t-loading :loading="loading">
-      <t-empty v-if="!loading && !project" title="项目不存在或无权限" />
+    <div v-loading="loading">
+      <el-empty v-if="!loading && !project" description="项目不存在或无权限"/>
       <template v-else>
-        <t-tabs v-model="tab">
-          <t-tab-panel value="info" label="部门信息">
-            <t-form label-align="top" @submit="saveProject">
+        <el-tabs v-model="tab">
+          <el-tab-pane name="info"  label="部门信息">
+            <el-form label-position="top" @submit.prevent="saveProject">
               <div class="manage-form-grid">
-                <t-form-item label="项目 ID"><t-input :model-value="String(project?.id || '')" disabled /></t-form-item>
-                <t-form-item label="项目名称"><t-input v-model="form.name" /></t-form-item>
-                <t-form-item label="英文简称"><t-input v-model="form.en_name" /></t-form-item>
-                <t-form-item label="所属组织"><t-input v-model="form.organization" /></t-form-item>
-                <t-form-item label="创建人"><t-input :model-value="String(project?.owner_id || '')" disabled /></t-form-item>
-                <t-form-item label="创建时间">
-                  <t-input :model-value="formatTime(project?.created_at)" disabled />
-                </t-form-item>
+                <el-form-item label="项目 ID"><el-input :model-value="String(project?.id || '')" disabled/></el-form-item>
+                <el-form-item label="项目名称"><el-input v-model="form.name"/></el-form-item>
+                <el-form-item label="英文简称"><el-input v-model="form.en_name"/></el-form-item>
+                <el-form-item label="所属组织"><el-input v-model="form.organization"/></el-form-item>
+                <el-form-item label="创建人"><el-input :model-value="String(project?.owner_id || '')" disabled/></el-form-item>
+                <el-form-item label="创建时间">
+                  <el-input :model-value="formatTime(project?.created_at)" disabled/>
+                </el-form-item>
               </div>
-              <t-form-item label="描述">
-                <t-textarea v-model="form.description" :autosize="{ minRows: 3, maxRows: 6 }" />
-              </t-form-item>
-              <t-button theme="primary" type="submit" :loading="saving">保存项目信息</t-button>
-            </t-form>
+              <el-form-item label="描述">
+                <el-input v-model="form.description" :autosize="{ minRows: 3, maxRows: 6 }"/>
+              </el-form-item>
+              <el-button type="primary" native-native-type="submit" :loading="saving">保存项目信息</el-button>
+            </el-form>
 
-            <t-divider>项目统计</t-divider>
+            <el-divider>项目统计</el-divider>
             <div class="manage-stat-row">
               <div class="manage-stat"><span>实例</span><b>{{ overview?.machine_count || 0 }}</b></div>
               <div class="manage-stat"><span>在线</span><b>{{ overview?.online_count || 0 }}</b></div>
@@ -39,53 +39,52 @@
               <div class="manage-stat"><span>集群</span><b>{{ overview?.cluster_count || 0 }}</b></div>
               <div class="manage-stat"><span>仓库</span><b>{{ overview?.repository_count || 0 }}</b></div>
             </div>
-          </t-tab-panel>
+          </el-tab-pane>
 
-          <t-tab-panel value="members" :label="`成员（${members.length}）`">
+          <el-tab-pane name="members"  :label="`成员（${members.length}）`">
             <div class="manage-toolbar">
-              <t-select v-if="users.length" v-model="memberForm.user_id" filterable placeholder="选择用户" style="width: 240px">
-                <t-option v-for="user in users" :key="user.id" :value="user.id"
-                  :label="`${user.display_name || user.username}（${user.username}）`" />
-              </t-select>
-              <t-input-number v-else v-model="memberForm.user_id" placeholder="用户 ID" style="width: 180px" />
-              <t-select v-model="memberForm.role" style="width: 140px">
-                <t-option value="admin" label="管理员" />
-                <t-option value="member" label="成员" />
-              </t-select>
-              <t-button theme="primary" :disabled="!memberForm.user_id" :loading="memberSaving"
-                @click="addMember">添加成员</t-button>
+              <el-select v-if="users.length" v-model="memberForm.user_id" filterable placeholder="选择用户" style="width: 240px">
+                <el-option v-for="user in users" :key="user.id" :value="user.id"
+                  :label="`${user.display_name || user.username}（${user.username}）`"/>
+              </el-select>
+              <el-input-number v-else v-model="memberForm.user_id" placeholder="用户 ID" style="width: 180px"/>
+              <el-select v-model="memberForm.role" style="width: 140px">
+                <el-option value="admin" label="管理员"/>
+                <el-option value="member" label="成员"/>
+              </el-select>
+              <el-button type="primary" :disabled="!memberForm.user_id" :loading="memberSaving"
+                @click="addMember">添加成员</el-button>
             </div>
-            <t-table row-key="user_id" size="small" :data="members" :columns="memberColumns">
+            <MTable row-key="user_id" size="small" :data="members" :columns="memberColumns">
               <template #role_label="{ row }">{{ row.role === 'admin' ? '管理员' : '成员' }}</template>
               <template #member_action="{ row }">
                 <!-- 项目所有者与当前登录人不能移除。 -->
-                <t-button
-                  variant="text"
+                <el-button
+                  text
                   size="small"
-                  theme="danger"
+                  type="danger"
                   :disabled="row.user_id === project?.owner_id || row.user_id === currentUser?.id"
-                  @click="removeMember(row)"
-                >
+                  @click="removeMember(row)">
                   移除
-                </t-button>
+                </el-button>
               </template>
-            </t-table>
-          </t-tab-panel>
+            </MTable>
+          </el-tab-pane>
 
-          <t-tab-panel value="clusters" label="集群">
-            <t-table row-key="id" size="small" :data="clusters" :columns="clusterColumns">
+          <el-tab-pane name="clusters"  label="集群">
+            <MTable row-key="id" size="small" :data="clusters" :columns="clusterColumns">
               <template #cluster_action="{ row }">
-                <t-button variant="text" size="small" @click="openInstances(row)">查看实例</t-button>
+                <el-button text size="small" @click="openInstances(row)">查看实例</el-button>
               </template>
-            </t-table>
-          </t-tab-panel>
+            </MTable>
+          </el-tab-pane>
 
-          <t-tab-panel value="repositories" label="仓库">
-            <t-table row-key="id" size="small" :data="repositories" :columns="repositoryColumns" />
-          </t-tab-panel>
-        </t-tabs>
+          <el-tab-pane name="repositories"  label="仓库">
+            <MTable row-key="id" size="small" :data="repositories" :columns="repositoryColumns"/>
+          </el-tab-pane>
+        </el-tabs>
       </template>
-    </t-loading>
+    </div>
   </div>
 </template>
 
@@ -94,8 +93,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   instanceApi, manageApi, manageSession, repositoryApi,
   type Cluster, type ManageUser, type Project, type ProjectMember, type ProjectOverview, type Repository,

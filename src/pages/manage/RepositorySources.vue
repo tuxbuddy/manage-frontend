@@ -3,116 +3,112 @@
   <div class="page-container">
     <div class="repo-page-header">
       <div class="repo-page-header__left">
-        <t-button variant="text" shape="square" @click="router.back()">
-          <template #icon><t-icon name="chevron-left" /></template>
-        </t-button>
+        <el-button text  @click="router.back()">
+          <template #icon><MIcon name="chevron-left"/></template>
+        </el-button>
         <span class="repo-page-header__title">上游源</span>
         <span class="repo-page-header__count">
           {{ rows.length }} 个来源<template v-if="enabledCount">，其中 {{ enabledCount }} 个启用</template>
         </span>
       </div>
-      <t-space size="10px">
-        <t-button variant="outline" @click="reload">
-          <template #icon><t-icon name="refresh" /></template>
+      <el-space :size="10">
+        <el-button plain @click="reload">
+          <template #icon><MIcon name="refresh"/></template>
           刷新
-        </t-button>
-        <t-button theme="primary" @click="openCreate">
-          <template #icon><t-icon name="add" /></template>
+        </el-button>
+        <el-button type="primary" @click="openCreate">
+          <template #icon><MIcon name="add"/></template>
           添加上游源
-        </t-button>
-      </t-space>
+        </el-button>
+      </el-space>
     </div>
 
     <SearchBox show-reset @query="reload" @reset="clearFilters">
-      <t-form-item label="关键字">
-        <t-input v-model="keyword" clearable placeholder="名称、通道或描述" @enter="reload" />
-      </t-form-item>
+      <el-form-item label="关键字">
+        <el-input v-model="keyword" clearable placeholder="名称、通道或描述" @enter="reload"/>
+      </el-form-item>
     </SearchBox>
 
-    <t-table
+    <MTable
       row-key="id"
       :data="rows"
       :columns="columns"
       :loading="loading"
       stripe
       hover
-      :ellipsis="true"
-    >
+      :ellipsis="true">
       <template #enabled="{ row }">
-        <t-tag v-if="row.enabled" theme="success" light>启用</t-tag>
-        <t-tag v-else theme="default" light>停用</t-tag>
+        <el-tag v-if="row.enabled" type="success" light>启用</el-tag>
+        <el-tag v-else type="info" light>停用</el-tag>
       </template>
       <template #name="{ row }">
         <span>{{ row.name }}</span>
-        <t-tag v-if="row.builtin" size="small" theme="primary" variant="light" style="margin-left: 6px">内置</t-tag>
+        <el-tag v-if="row.builtin" size="small" type="primary" effect="light" style="margin-left: 6px">内置</el-tag>
       </template>
       <template #action="{ row }">
         <span v-if="row.builtin" class="builtin-note">随产品提供</span>
-        <t-space v-else size="8px" separator="|">
-          <t-link theme="primary" @click="openEdit(row)">编辑</t-link>
-          <t-link theme="danger" @click="onDelete(row)">删除</t-link>
-        </t-space>
+        <el-space v-else :size="8" separator="|">
+          <el-link underline="never" theme="primary" @click="openEdit(row)">编辑</el-link>
+          <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+        </el-space>
       </template>
-    </t-table>
+    </MTable>
 
-    <t-dialog
-      v-model:visible="formVisible"
-      :header="editing ? '编辑上游源' : '添加上游源'"
-      :footer="false"
+    <el-dialog
+      v-model="formVisible"
+      :title="editing ? '编辑上游源' : '添加上游源'"
+      
       width="640px"
-      :close-on-overlay-click="false"
-      destroy-on-close
-    >
-      <t-form :data="form" label-align="top" @submit="submitForm">
-        <t-form-item label="名称" help="必填">
-          <t-input v-model="form.name" placeholder="例如 Rocky Linux 9 内网源" />
-        </t-form-item>
+      :close-on-click-modal="false"
+      destroy-on-close>
+      <el-form :model="form" label-position="top" @submit.prevent="submitForm">
+        <el-form-item label="名称" help="必填">
+          <el-input v-model="form.name" placeholder="例如 Rocky Linux 9 内网源"/>
+        </el-form-item>
         <div class="form-grid">
-          <t-form-item label="系统/产品">
-            <t-input v-model="form.system_product" placeholder="OpenCloudOS / Rocky / Ubuntu / Debian…" />
-          </t-form-item>
-          <t-form-item label="产品版本">
-            <t-input v-model="form.product_version" placeholder="9.6 / noble / bookworm…" />
-          </t-form-item>
-          <t-form-item label="通道" help="rpm 填 BaseOS/AppStream 等；deb（apt）留空，组件由上游 Release 决定">
-            <t-input v-model="form.channel" placeholder="BaseOS / AppStream；deb 留空" />
-          </t-form-item>
-          <t-form-item label="包格式">
-            <t-select v-model="form.package_format" :options="[{ label: 'rpm', value: 'rpm' }, { label: 'deb', value: 'deb' }]" />
-          </t-form-item>
-          <t-form-item label="架构">
-            <t-select v-model="form.arch" :options="ARCH_OPTIONS" />
-          </t-form-item>
-          <t-form-item label="启用">
-            <t-switch v-model="form.enabled" />
-          </t-form-item>
+          <el-form-item label="系统/产品">
+            <el-input v-model="form.system_product" placeholder="OpenCloudOS / Rocky / Ubuntu / Debian…"/>
+          </el-form-item>
+          <el-form-item label="产品版本">
+            <el-input v-model="form.product_version" placeholder="9.6 / noble / bookworm…"/>
+          </el-form-item>
+          <el-form-item label="通道" help="rpm 填 BaseOS/AppStream 等；deb（apt）留空，组件由上游 Release 决定">
+            <el-input v-model="form.channel" placeholder="BaseOS / AppStream；deb 留空"/>
+          </el-form-item>
+          <el-form-item label="包格式">
+            <el-select v-model="form.package_format" :options="[{ label: 'rpm', value: 'rpm' }, { label: 'deb', value: 'deb' }]"/>
+          </el-form-item>
+          <el-form-item label="架构">
+            <el-select v-model="form.arch" :options="ARCH_OPTIONS"/>
+          </el-form-item>
+          <el-form-item label="启用">
+            <el-switch v-model="form.enabled"/>
+          </el-form-item>
         </div>
-        <t-form-item
+        <el-form-item
           label="地址模板"
-          help="必填；{version} / {architecture} 会被替换为实际值。deb 填 apt dists 目录（以 /dists/ 结尾、不带 {architecture}），版本用套件代号"
-        >
-          <t-input
+          help="必填；{version} / {architecture} 会被替换为实际值。deb 填 apt dists 目录（以 /dists/ 结尾、不带 {architecture}），版本用套件代号">
+          <el-input
             v-model="form.url_template"
-            placeholder="https://mirrors.example.com/{version}/BaseOS/{architecture}/os/ 或 https://mirrors.tuna.tsinghua.edu.cn/ubuntu/dists/{version}/"
-          />
-        </t-form-item>
-        <t-form-item label="默认包含规则" help="每行一条，支持通配（如 kernel*）；留空表示全部包含">
-          <t-textarea v-model="form.include_packages" :autosize="{ minRows: 2 }" placeholder="kernel*&#10;glibc*" />
-        </t-form-item>
-        <t-form-item label="默认排除规则" help="每行一条，优先级高于包含规则">
-          <t-textarea v-model="form.exclude_packages" :autosize="{ minRows: 2 }" placeholder="debuginfo*&#10;*.src" />
-        </t-form-item>
-        <t-form-item label="描述">
-          <t-textarea v-model="form.description" :autosize="{ minRows: 2 }" />
-        </t-form-item>
+            placeholder="https://mirrors.example.com/{version}/BaseOS/{architecture}/os/ 或 https://mirrors.tuna.tsinghua.edu.cn/ubuntu/dists/{version}/"/>
+        </el-form-item>
+        <el-form-item label="默认包含规则" help="每行一条，支持通配（如 kernel*）；留空表示全部包含">
+          <el-input v-model="form.include_packages" :autosize="{ minRows: 2 }" placeholder="kernel*&#10;glibc*"/>
+        </el-form-item>
+        <el-form-item label="默认排除规则" help="每行一条，优先级高于包含规则">
+          <el-input v-model="form.exclude_packages" :autosize="{ minRows: 2 }" placeholder="debuginfo*&#10;*.src"/>
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="form.description" :autosize="{ minRows: 2 }"/>
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="formVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="saving">确认</t-button>
-          </t-space>
+          <el-space :size="10">
+            <el-button plain @click="formVisible = false">取消</el-button>
+            <el-button type="primary" native-native-type="submit" :loading="saving">确认</el-button>
+          </el-space>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -120,8 +116,8 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
+import { ElMessage as MessagePlugin } from 'element-plus';
+import { DialogPlugin } from '@/manage/confirm';
 import { repositoryProfileApi, type UpstreamProfile } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import { ARCH_OPTIONS } from '@/manage/terms';

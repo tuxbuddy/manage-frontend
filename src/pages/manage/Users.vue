@@ -2,121 +2,120 @@
   <div class="page-container">
     <div class="users-header">
       <span class="users-header__title">用户管理</span>
-      <t-button v-if="isSuperAdmin" theme="primary" @click="openCreate">
-        <template #icon><t-icon name="add" /></template>
+      <el-button v-if="isSuperAdmin" type="primary" @click="openCreate">
+        <template #icon><MIcon name="add"/></template>
         新建用户
-      </t-button>
+      </el-button>
     </div>
 
-    <t-alert v-if="!isSuperAdmin" theme="warning" title="仅超级管理员可以查看和创建用户" />
+    <el-alert v-if="!isSuperAdmin" type="warning" title="仅超级管理员可以查看和创建用户"/>
 
     <template v-else>
       <SearchBox :show-query="false">
-        <t-form-item label="关键字">
-          <t-input v-model="keyword" placeholder="用户名 / 显示名" clearable style="width: 240px" @enter="reload" @clear="reload" />
-        </t-form-item>
+        <el-form-item label="关键字">
+          <el-input v-model="keyword" placeholder="用户名 / 显示名" clearable style="width: 240px" @enter="reload" @clear="reload"/>
+        </el-form-item>
       </SearchBox>
 
-      <t-loading :loading="loading">
-        <t-empty v-if="!loading && rows.length === 0" title="暂无用户" />
-        <t-table v-else row-key="id" hover stripe :data="rows" :columns="columns">
+      <div v-loading="loading">
+        <el-empty v-if="!loading && rows.length === 0" description="暂无用户"/>
+        <MTable v-else row-key="id" hover stripe :data="rows" :columns="columns">
           <template #is_super_admin="{ row }">
-            <t-tag :theme="row.is_super_admin ? 'primary' : 'default'" variant="light">
+            <el-tag :type="row.is_super_admin ? 'primary' : 'default'" effect="light">
               {{ row.is_super_admin ? '超管' : '普通用户' }}
-            </t-tag>
+            </el-tag>
           </template>
           <template #status="{ row }">
-            <t-tag :theme="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</t-tag>
+            <el-tag :type="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
           </template>
           <template #action="{ row }">
-            <t-space size="8px" separator="|">
-              <t-link theme="primary" @click="openEdit(row)">编辑</t-link>
-              <t-link theme="primary" @click="openReset(row)">重置密码</t-link>
-              <t-link theme="primary" @click="openPermissions(row)">权限</t-link>
-              <t-link theme="danger" @click="removeUser(row)">删除</t-link>
-            </t-space>
+            <el-space :size="8" separator="|">
+              <el-link underline="never" theme="primary" @click="openEdit(row)">编辑</el-link>
+              <el-link underline="never" theme="primary" @click="openReset(row)">重置密码</el-link>
+              <el-link underline="never" theme="primary" @click="openPermissions(row)">权限</el-link>
+              <el-link underline="never" theme="danger" @click="removeUser(row)">删除</el-link>
+            </el-space>
           </template>
-        </t-table>
-      </t-loading>
+        </MTable>
+      </div>
 
-      <t-pagination
+      <el-pagination
         v-if="total > 0"
         v-model="page"
         v-model:page-size="pageSize"
         :total="total"
         style="margin-top: 12px; justify-content: flex-end"
-        @change="load"
-      />
+        @change="load"/>
     </template>
   </div>
 
-  <t-dialog v-model:visible="createVisible" header="新建用户" :footer="false" width="460px">
-    <t-form ref="formRef" :data="form" :rules="rules" label-align="top" @submit="submit">
-      <t-form-item label="用户名" name="username">
-        <t-input v-model="form.username" placeholder="登录用户名" />
-      </t-form-item>
-      <t-form-item label="密码" name="password">
-        <t-input v-model="form.password" type="password" placeholder="至少 6 位" />
-      </t-form-item>
-      <t-form-item label="显示名" name="display_name">
-        <t-input v-model="form.display_name" placeholder="可选" />
-      </t-form-item>
-      <t-form-item label="超级管理员" name="is_super_admin">
-        <t-switch v-model="form.is_super_admin" />
-      </t-form-item>
+  <el-dialog v-model="createVisible" title="新建用户"  width="460px">
+    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
+      <el-form-item label="用户名" name="username">
+        <el-input v-model="form.username" placeholder="登录用户名"/>
+      </el-form-item>
+      <el-form-item label="密码" name="password">
+        <el-input v-model="form.password" type="password" placeholder="至少 6 位"/>
+      </el-form-item>
+      <el-form-item label="显示名" name="display_name">
+        <el-input v-model="form.display_name" placeholder="可选"/>
+      </el-form-item>
+      <el-form-item label="超级管理员" name="is_super_admin">
+        <el-switch v-model="form.is_super_admin"/>
+      </el-form-item>
       <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="createVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="creating">创建</t-button>
+        <el-button plain @click="createVisible = false">取消</el-button>
+        <el-button type="primary" native-native-type="submit" :loading="creating">创建</el-button>
       </div>
-    </t-form>
-  </t-dialog>
+    </el-form>
+  </el-dialog>
 
-  <t-dialog v-model:visible="editVisible" header="编辑用户" :footer="false" width="460px">
-    <t-form :data="editForm" label-align="top" @submit="submitEdit">
-      <t-form-item label="用户名"><t-input v-model="editForm.username" /></t-form-item>
-      <t-form-item label="显示名"><t-input v-model="editForm.display_name" /></t-form-item>
-      <t-form-item label="超级管理员"><t-switch v-model="editForm.is_super_admin" /></t-form-item>
-      <t-form-item label="启用"><t-switch v-model="editForm.enabled" /></t-form-item>
+  <el-dialog v-model="editVisible" title="编辑用户"  width="460px">
+    <el-form :model="editForm" label-position="top" @submit.prevent="submitEdit">
+      <el-form-item label="用户名"><el-input v-model="editForm.username"/></el-form-item>
+      <el-form-item label="显示名"><el-input v-model="editForm.display_name"/></el-form-item>
+      <el-form-item label="超级管理员"><el-switch v-model="editForm.is_super_admin"/></el-form-item>
+      <el-form-item label="启用"><el-switch v-model="editForm.enabled"/></el-form-item>
       <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="editVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="saving">保存</t-button>
+        <el-button plain @click="editVisible = false">取消</el-button>
+        <el-button type="primary" native-native-type="submit" :loading="saving">保存</el-button>
       </div>
-    </t-form>
-  </t-dialog>
+    </el-form>
+  </el-dialog>
 
-  <t-dialog v-model:visible="resetVisible" header="重置密码" :footer="false" width="420px">
-    <t-form :data="resetForm" label-align="top" @submit="submitReset">
-      <t-form-item label="新密码"><t-input v-model="resetForm.password" type="password" placeholder="至少 6 位" /></t-form-item>
+  <el-dialog v-model="resetVisible" title="重置密码"  width="420px">
+    <el-form :model="resetForm" label-position="top" @submit.prevent="submitReset">
+      <el-form-item label="新密码"><el-input v-model="resetForm.password" type="password" placeholder="至少 6 位"/></el-form-item>
       <div class="manage-dialog-actions">
-        <t-button variant="outline" @click="resetVisible = false">取消</t-button>
-        <t-button theme="primary" type="submit" :loading="resetting">重置</t-button>
+        <el-button plain @click="resetVisible = false">取消</el-button>
+        <el-button type="primary" native-native-type="submit" :loading="resetting">重置</el-button>
       </div>
-    </t-form>
-  </t-dialog>
+    </el-form>
+  </el-dialog>
 
-  <t-dialog v-model:visible="permissionVisible" header="用户权限覆盖" :footer="false" width="620px">
+  <el-dialog v-model="permissionVisible" title="用户权限覆盖"  width="620px">
     <p class="manage-tip">
       为「{{ permissionUser?.username }}」配置路径级放行；留空表示沿用角色默认权限。通配符示例：/manage/*。
     </p>
     <div class="manage-toolbar">
-      <t-input v-model="permissionForm.path" placeholder="/manage/audit 或 /manage/*" style="width: 260px" />
-      <t-input v-model="permissionForm.actions" placeholder="动作，可选：GET,POST" style="width: 220px" />
-      <t-button theme="primary" @click="addPermission">添加/更新</t-button>
+      <el-input v-model="permissionForm.path" placeholder="/manage/audit 或 /manage/*" style="width: 260px"/>
+      <el-input v-model="permissionForm.actions" placeholder="动作，可选：GET,POST" style="width: 220px"/>
+      <el-button type="primary" @click="addPermission">添加/更新</el-button>
     </div>
-    <t-table row-key="path" size="small" :data="permissionList" :columns="permissionColumns">
+    <MTable row-key="path" size="small" :data="permissionList" :columns="permissionColumns">
       <template #action="{ row }">
-        <t-button variant="text" size="small" theme="danger" @click="removePermission(row)">删除</t-button>
+        <el-button text size="small" type="danger" @click="removePermission(row)">删除</el-button>
       </template>
-    </t-table>
-  </t-dialog>
+    </MTable>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { DialogPlugin } from '@/manage/confirm';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, manageSession, userPermissionApi, type ManageUser, type UserPermission } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import SearchBox from '@/manage/components/SearchBox.vue';

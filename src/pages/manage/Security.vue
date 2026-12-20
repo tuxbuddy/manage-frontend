@@ -15,45 +15,44 @@
     </div>
 
     <div class="security-toolbar">
-      <t-select v-model="filters.severity" clearable placeholder="严重度" style="width: 140px" @change="reloadFindings">
-        <t-option v-for="sev in SEVERITIES" :key="sev.value" :value="sev.value" :label="sev.label" />
-      </t-select>
-      <t-select v-model="filters.status" clearable placeholder="状态" style="width: 130px" @change="reloadFindings">
-        <t-option value="open" label="未修复" />
-        <t-option value="resolved" label="已解决" />
-      </t-select>
-      <t-select v-model="filters.agent_id" clearable filterable placeholder="节点" style="width: 200px" @change="reloadFindings">
-        <t-option v-for="agent in agentOptions" :key="agent.value" :value="agent.value" :label="agent.label" />
-      </t-select>
+      <el-select v-model="filters.severity" clearable placeholder="严重度" style="width: 140px" @change="reloadFindings">
+        <el-option v-for="sev in SEVERITIES" :key="sev.value" :value="sev.value" :label="sev.label"/>
+      </el-select>
+      <el-select v-model="filters.status" clearable placeholder="状态" style="width: 130px" @change="reloadFindings">
+        <el-option value="open" label="未修复"/>
+        <el-option value="resolved" label="已解决"/>
+      </el-select>
+      <el-select v-model="filters.agent_id" clearable filterable placeholder="节点" style="width: 200px" @change="reloadFindings">
+        <el-option v-for="agent in agentOptions" :key="agent.value" :value="agent.value" :label="agent.label"/>
+      </el-select>
       <search-box v-model="filters.keyword" placeholder="CVE 编号 / 漏洞 ID / 包名" @submit="reloadFindings" @reset="clearFilters" />
-      <t-tooltip :content="summary?.scan_enabled ? '触发一次项目扫描（异步执行）' : '扫描未启用：需管理员在服务端配置中开启漏洞扫描（vuln.scan_enabled）'">
-        <t-button theme="primary" :disabled="!summary?.scan_enabled || scanSubmitting" :loading="scanSubmitting" @click="onTriggerScan">
-          <template #icon><t-icon name="search" /></template>
+      <el-tooltip :content="summary?.scan_enabled ? '触发一次项目扫描（异步执行）' : '扫描未启用：需管理员在服务端配置中开启漏洞扫描（vuln.scan_enabled）'">
+        <el-button type="primary" :disabled="!summary?.scan_enabled || scanSubmitting" :loading="scanSubmitting" @click="onTriggerScan">
+          <template #icon><MIcon name="search"/></template>
           立即扫描
-        </t-button>
-      </t-tooltip>
-      <t-button variant="outline" @click="reloadAll">
-        <template #icon><t-icon name="refresh" /></template>
+        </el-button>
+      </el-tooltip>
+      <el-button plain @click="reloadAll">
+        <template #icon><MIcon name="refresh"/></template>
         刷新
-      </t-button>
+      </el-button>
     </div>
 
-    <t-alert
+    <el-alert
       v-if="lastBanner"
       :theme="lastBanner.theme"
-      class="scan-banner"
-    >{{ lastBanner.text }}</t-alert>
+      class="scan-banner">{{ lastBanner.text }}</el-alert>
 
-    <t-loading :loading="findingsLoading">
-      <t-empty v-if="!findingsLoading && findings.length === 0" title="暂无漏洞记录（扫描开启并执行后在此展示）" />
-      <t-table v-else row-key="id" hover stripe :data="findings" :columns="findingColumns" :pagination="{ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, onChange: onPageChange }">
+    <div v-loading="findingsLoading">
+      <el-empty v-if="!findingsLoading && findings.length === 0" description="暂无漏洞记录（扫描开启并执行后在此展示）"/>
+      <MTable v-else row-key="id" hover stripe :data="findings" :columns="findingColumns" :pagination="{ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, onChange: onPageChange }">
         <template #severity="{ row }">
-          <t-tag :theme="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</t-tag>
+          <el-tag :type="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</el-tag>
         </template>
         <template #vuln="{ row }">
           <div class="vuln-id">
             <span class="mono">{{ row.cve_id || row.vulnerability_id }}</span>
-            <t-tag v-if="row.cve_id && row.cve_id !== row.vulnerability_id" size="small" variant="outline">{{ row.vulnerability_id }}</t-tag>
+            <el-tag v-if="row.cve_id && row.cve_id !== row.vulnerability_id" size="small" effect="plain">{{ row.vulnerability_id }}</el-tag>
           </div>
         </template>
         <template #summary="{ row }">
@@ -65,29 +64,29 @@
           <div v-if="row.fixed_version" class="pkg-fixed">修复版本：<span class="mono">{{ row.fixed_version }}</span></div>
         </template>
         <template #status="{ row }">
-          <t-tag :theme="row.status === 'open' ? 'danger' : 'success'" light>
+          <el-tag :type="row.status === 'open' ? 'danger' : 'success'" light>
             {{ row.status === 'open' ? '未修复' : '已解决' }}
-          </t-tag>
+          </el-tag>
         </template>
         <template #last_seen_at="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
         <template #agent="{ row }">{{ agentLabel(row.agent_id) }}</template>
         <template #op="{ row }">
-          <t-link
+          <el-link
             v-if="row.status === 'open'"
-            theme="primary"
-            @click="openFixPlan(row.agent_id)"
-          >修复计划</t-link>
+            type="primary"
+            underline="never"
+            @click="openFixPlan(row.agent_id)">修复计划</el-link>
         </template>
-      </t-table>
-    </t-loading>
+      </MTable>
+    </div>
 
-    <t-card class="scan-history-card" title="扫描记录">
-      <t-loading :loading="scansLoading">
-        <t-empty v-if="!scansLoading && scans.length === 0" title="暂无扫描记录" />
-        <t-table v-else row-key="id" hover stripe :data="scans" :columns="scanColumns" :pagination="null">
+    <el-card class="scan-history-card" title="扫描记录">
+      <div v-loading="scansLoading">
+        <el-empty v-if="!scansLoading && scans.length === 0" description="暂无扫描记录"/>
+        <MTable v-else row-key="id" hover stripe :data="scans" :columns="scanColumns" :pagination="null">
           <template #trigger="{ row }">{{ row.trigger === 'manual' ? '手动' : '定时' }}</template>
           <template #status="{ row }">
-            <t-tag :theme="scanStatusTheme(row.status)" light>{{ scanStatusLabel(row.status) }}</t-tag>
+            <el-tag :type="scanStatusTheme(row.status)" light>{{ scanStatusLabel(row.status) }}</el-tag>
           </template>
           <template #counts="{ row }">
             <span>节点 {{ row.agents_scanned }}/{{ row.agents_total }} · 新增 {{ row.findings_new }} · 续在 {{ row.findings_updated }} · 解决 {{ row.findings_resolved }}</span>
@@ -96,40 +95,38 @@
           <template #message="{ row }">
             <span class="scan-message">{{ row.message || '—' }}</span>
           </template>
-        </t-table>
-      </t-loading>
-    </t-card>
+        </MTable>
+      </div>
+    </el-card>
 
     <!-- 修复计划抽屉（TuxBuddy#32 分期 2）：预览只读，下发需确认且受
          vuln.remediation_enabled 总开关门控。 -->
-    <t-drawer v-model:visible="fixPlanVisible" header="节点修复计划" size="560px" :footer="false">
-      <t-loading :loading="fixPlanLoading">
-        <t-empty v-if="!fixPlanLoading && !fixPlan" title="暂无修复计划（该节点无未修复发现）" />
+    <el-drawer v-model="fixPlanVisible" title="节点修复计划" size="560px" >
+      <div v-loading="fixPlanLoading">
+        <el-empty v-if="!fixPlanLoading && !fixPlan" description="暂无修复计划（该节点无未修复发现）"/>
         <template v-else-if="fixPlan">
-          <t-alert
+          <el-alert
             :theme="fixPlan.remediation_enabled ? 'info' : 'warning'"
-            class="fixplan-banner"
-          >
+            class="fixplan-banner">
             <template v-if="fixPlan.remediation_enabled">
               修复通过运维任务（package_install）下发安装最新可用包；固定版本依赖软件仓已同步到含修复的上游。
             </template>
             <template v-else>
               修复下发未启用：需在服务端设置 vuln.remediation_enabled=true 后才能下发。
             </template>
-          </t-alert>
+          </el-alert>
           <div class="fixplan-command">
             <div class="fixplan-command-label">等价命令预览</div>
             <code>{{ fixPlan.command || '—' }}</code>
           </div>
-          <t-table
+          <MTable
             row-key="package_name"
             hover stripe
             :data="fixPlan.items"
             :columns="fixPlanColumns"
             :pagination="null"
             :selected-row-keys="fixPlanSelected"
-            @select-change="(keys: Array<string>) => (fixPlanSelected = keys)"
-          >
+            @select-change="(keys: Array<string>) => (fixPlanSelected = keys)">
             <template #pkg="{ row }">
               <span class="mono">{{ row.package_name }}</span>
               <div class="pkg-version">{{ row.installed_version }}</div>
@@ -139,37 +136,35 @@
               <span v-if="row.fixed_versions.length === 0" class="pkg-version">未知（安装仓库最新）</span>
             </template>
             <template #cves="{ row }">
-              <t-space size="4px" break-line>
-                <t-tag v-for="cve in row.cve_ids" :key="cve" size="small" variant="outline">{{ cve }}</t-tag>
-                <t-tag v-if="row.cve_ids.length === 0" size="small" variant="outline">{{ '未知' }}</t-tag>
-              </t-space>
+              <el-space :size="4" break-line>
+                <el-tag v-for="cve in row.cve_ids" :key="cve" size="small" effect="plain">{{ cve }}</el-tag>
+                <el-tag v-if="row.cve_ids.length === 0" size="small" effect="plain">{{ '未知' }}</el-tag>
+              </el-space>
             </template>
-          </t-table>
+          </MTable>
           <div class="console-dialog-actions">
-            <t-space size="10px">
-              <t-button variant="outline" @click="fixPlanVisible = false">取消</t-button>
-              <t-popconfirm
+            <el-space :size="10">
+              <el-button plain @click="fixPlanVisible = false">取消</el-button>
+              <el-popconfirm
                 :content="`确认对 ${fixPlanAgentLabel} 下发 ${fixPlanSelected.length} 个包的修复任务？`"
                 theme="warning"
-                @confirm="submitRemediate"
-              >
-                <t-button
-                  theme="primary"
+                @confirm="submitRemediate">
+                <el-button
+                  type="primary"
                   :disabled="!fixPlan.remediation_enabled || fixPlanSelected.length === 0"
-                  :loading="remediateSubmitting"
-                >确认下发修复</t-button>
-              </t-popconfirm>
-            </t-space>
+                  :loading="remediateSubmitting">确认下发修复</el-button>
+              </el-popconfirm>
+            </el-space>
           </div>
         </template>
-      </t-loading>
-    </t-drawer>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
 import { formatTime } from '@/manage/format';
 import { useProjectScope } from '@/manage/projectScope';

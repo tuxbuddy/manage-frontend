@@ -5,128 +5,117 @@
       <span class="org-header__title">组织架构</span>
     </div>
 
-    <t-row :gutter="16">
-      <t-col :span="7">
+    <el-row :gutter="16">
+      <el-col :span="7">
         <CardInfo card-title="业务层级">
           <div class="org-toolbar">
-            <t-input
+            <el-input
               v-model="businessForm.name"
               placeholder="名称"
               style="width: 130px"
-              @enter="addBusiness"
-            />
-            <t-input
+              @enter="addBusiness"/>
+            <el-input
               v-model="businessForm.responser"
               placeholder="负责人"
               style="width: 110px"
-              @enter="addBusiness"
-            />
+              @enter="addBusiness"/>
             <!-- 上级：不选即一级；层级由后端按父节点推导，避免层深与父子关系对不上。 -->
-            <t-select
+            <el-select
               v-model="businessParentId"
               placeholder="上级"
               clearable
-              style="width: 120px"
-            >
-              <t-option :value="0" label="无（一级）" />
-              <t-option
+              style="width: 120px">
+              <el-option :value="0" label="无（一级）"/>
+              <el-option
                 v-for="item in businessParentOptions"
                 :key="item.id"
                 :value="item.id"
-                :label="item.label"
-              />
-            </t-select>
-            <t-button variant="outline" :disabled="!projectId" @click="addBusiness">
-              <template #icon><t-icon name="add" /></template>
+                :label="item.label"/>
+            </el-select>
+            <el-button plain :disabled="!projectId" @click="addBusiness">
+              <template #icon><MIcon name="add"/></template>
               新增
-            </t-button>
+            </el-button>
           </div>
-          <t-table
+          <MTable
             row-key="id"
             size="small"
             :data="business"
             :columns="businessColumns"
-            :empty="'还没有业务层级：用上方输入框新增（名称 / 负责人 / 上级），层级会按上级自动推导'"
-          >
+            :empty="'还没有业务层级：用上方输入框新增（名称 / 负责人 / 上级），层级会按上级自动推导'">
             <template #level="{ row }">
-              <t-tag theme="primary" light variant="light-outline">业务{{ row.level }}</t-tag>
+              <el-tag type="primary" light effect="plain">业务{{ row.level }}</el-tag>
             </template>
             <template #name="{ row }">
               <span class="org-name" :style="indentStyle(row)">{{ row.name }}</span>
             </template>
             <template #business_action="{ row }">
-              <t-popconfirm
+              <el-popconfirm
                 theme="danger"
                 content="删除后不可恢复，确认删除该业务层级？"
-                @confirm="removeBusiness(row)"
-              >
-                <t-link theme="danger">删除</t-link>
-              </t-popconfirm>
+                @confirm="removeBusiness(row)">
+                <el-link underline="never" theme="danger">删除</el-link>
+              </el-popconfirm>
             </template>
-          </t-table>
+          </MTable>
         </CardInfo>
-      </t-col>
-      <t-col :span="5">
+      </el-col>
+      <el-col :span="5">
         <CardInfo card-title="部门">
           <div class="org-toolbar">
-            <t-input
+            <el-input
               v-model="departmentName"
               placeholder="部门名称"
               style="width: 150px"
-              @enter="addDepartment"
-            />
-            <t-select
+              @enter="addDepartment"/>
+            <el-select
               v-model="departmentParentId"
               placeholder="上级"
               clearable
-              style="width: 120px"
-            >
-              <t-option :value="0" label="无（一级）" />
-              <t-option
+              style="width: 120px">
+              <el-option :value="0" label="无（一级）"/>
+              <el-option
                 v-for="item in departmentParentOptions"
                 :key="item.id"
                 :value="item.id"
-                :label="item.label"
-              />
-            </t-select>
-            <t-button variant="outline" @click="addDepartment">
-              <template #icon><t-icon name="add" /></template>
+                :label="item.label"/>
+            </el-select>
+            <el-button plain @click="addDepartment">
+              <template #icon><MIcon name="add"/></template>
               新增
-            </t-button>
+            </el-button>
           </div>
-          <t-table
+          <MTable
             row-key="id"
             size="small"
             :data="departments"
             :columns="departmentColumns"
-            :empty="'还没有部门：用上方输入框新增部门名称，之后可在主机资产信息里选择归属'"
-          >
+            :empty="'还没有部门：用上方输入框新增部门名称，之后可在主机资产信息里选择归属'">
             <template #level="{ row }">
-              <t-tag theme="default" variant="light-outline">{{ row.level }}</t-tag>
+              <el-tag type="info" effect="plain">{{ row.level }}</el-tag>
             </template>
             <template #name="{ row }">
               <span class="org-name" :style="indentStyle(row)">{{ row.name }}</span>
             </template>
             <template #department_action="{ row }">
-              <t-popconfirm
+              <el-popconfirm
                 theme="danger"
                 content="删除后不可恢复，确认删除该部门？"
-                @confirm="removeDepartment(row)"
-              >
-                <t-link theme="danger">删除</t-link>
-              </t-popconfirm>
+                @confirm="removeDepartment(row)">
+                <el-link underline="never" theme="danger">删除</el-link>
+              </el-popconfirm>
             </template>
-          </t-table>
+          </MTable>
         </CardInfo>
-      </t-col>
-    </t-row>
+      </el-col>
+    </el-row>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { orgApi, type BusinessNode, type DepartmentNode } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';

@@ -159,11 +159,11 @@ test('主机详情三页签展示资产、清单、插件与监控数据', async
   await expect(page.locator('#plugins').getByText('0 */5 * * * *').first()).toBeVisible();
 
   // 整机监控页签
-  await page.locator('.t-tabs__nav-item', { hasText: '整机监控' }).click();
+  await page.locator('.el-tabs__item', { hasText: '整机监控' }).click();
   await expect(page.getByText('cpu_usage').first()).toBeVisible();
 
   // 命令助手页签：执行记录 + 运维任务
-  await page.locator('.t-tabs__nav-item', { hasText: '命令助手' }).click();
+  await page.locator('.el-tabs__item', { hasText: '命令助手' }).click();
   await expect(page.locator('main').getByText('执行记录').first()).toBeVisible();
   await expect(page.locator('main').getByText('运维任务').first()).toBeVisible();
 });
@@ -264,11 +264,11 @@ test('项目详情页展示信息、成员、集群与仓库', async ({ page, re
   await loginAsSeededUser(page, seed);
   await page.goto(`/#/manage/projects/${seed.projectId}`);
   await expect(page.getByText('项目统计')).toBeVisible();
-  await page.locator('.t-tabs__nav-item', { hasText: '成员' }).click();
+  await page.locator('.el-tabs__item', { hasText: '成员' }).click();
   await expect(page.getByText('添加成员')).toBeVisible();
-  await page.locator('.t-tabs__nav-item', { hasText: '集群' }).click();
+  await page.locator('.el-tabs__item', { hasText: '集群' }).click();
   await expect(page.getByText('detail-cluster-', { exact: false }).first()).toBeVisible();
-  await page.locator('.t-tabs__nav-item', { hasText: '仓库' }).click();
+  await page.locator('.el-tabs__item', { hasText: '仓库' }).click();
   await expect(page.getByText('detail-repo-', { exact: false }).first()).toBeVisible();
 });
 
