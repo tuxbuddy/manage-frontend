@@ -3,11 +3,11 @@
        命令与运维/系统管理），单组页与无分组页只显示自身标题；
        分区直达路由（monitoring/bottleneck 等）按「分组 > 页面 > 分区」三级渲染；
        noBreadcrumb 页面（AI）不渲染。 -->
-  <t-breadcrumb v-if="crumbs.length" max-item-width="150" class="console-breadcrumb">
-    <t-breadcrumb-item v-for="item in crumbs" :key="item.to" :to="item.to">
+  <el-breadcrumb v-if="crumbs.length" separator-icon="ArrowRight" class="console-breadcrumb">
+    <el-breadcrumb-item v-for="item in crumbs" :key="item.to" :to="item.to">
       {{ item.title }}
-    </t-breadcrumb-item>
-  </t-breadcrumb>
+    </el-breadcrumb-item>
+  </el-breadcrumb>
 </template>
 
 <script setup lang="ts">

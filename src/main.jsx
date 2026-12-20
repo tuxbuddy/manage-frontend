@@ -8,8 +8,16 @@ import { pinia } from './store';
 // unplugin-vue-components + TDesignResolver 按需注入，不再全量注册
 // （此前 app.use(TDesign) 把 ~90 个组件全部打进 entry）。
 import 'tdesign-vue-next/es/style/index.css';
+import 'element-plus/theme-chalk/el-message.css';
+import 'element-plus/theme-chalk/el-message-box.css';
+import 'element-plus/theme-chalk/el-notification.css';
+import 'element-plus/theme-chalk/el-loading.css';
+import 'element-plus/theme-chalk/el-overlay.css';
+import '@/style/element-theme.css';
 import '@/style/index.less';
 import { initVersionCheck } from '@/utils/versionCheck';
+import MIcon from './manage/element';
+import MTable from './manage/components/MTable.vue';
 
 const app = createApp(App);
 const { toClipboard } = useClipboard();
@@ -21,6 +29,11 @@ app.use(pinia);
 app.use(router);
 
 app.component('t-page-header');
+
+// r48：控制台图标平替（t-icon 字符串名 → Element Plus 图标，见 manage/element.ts）
+app.component('MIcon', MIcon);
+// TDesign t-table 适配层（columns 配置数组 + colKey 插槽语义保留，见 MTable.vue）
+app.component('MTable', MTable);
 
 // 挂载到全局属性
 app.config.globalProperties.$copyText = toClipboard;

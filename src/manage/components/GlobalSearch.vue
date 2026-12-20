@@ -1,45 +1,45 @@
 <template>
-  <!-- 顶栏全局主机搜索：支持 IP / 主机名 / MAC / 固资关键字，结果点击直达主机详情。 -->
+  <!-- 顶栏全局主机搜索：支持 IP / 主机名 / MAC / 固资关键字，结果点击直达主机详情。
+       r48 Element Plus 迁移：t-select-input 用 el-popover + el-input 受控组合还原。 -->
   <div class="global-search-input-wrap">
-    <t-select-input
-      allow-input
-      :value="ipInput"
-      :popup-visible="popupVisible"
-      :popup-props="{ overlayInnerStyle: { padding: '6px', minWidth: 'calc(100% - 32px)' } }"
-      class="global-search-input"
-      placeholder="搜索主机 IP / 主机名 / MAC"
-      @input-change="onInputChange"
-      @popup-visible-change="onPopupVisibleChange"
-      @enter="onSearch"
+    <el-popover
+      :visible="popupVisible && options.length > 0"
+      placement="bottom"
+      :width="420"
+      :show-arrow="false"
+      popper-class="global-search-pop"
+      popper-style="padding: 6px"
+      @update:visible="(v: boolean) => (popupVisible = v)"
     >
-      <template #suffix>
-        <close-icon v-if="ipInput" size="18px" style="cursor: pointer" @click="clearInput" />
-        <div class="line" />
-        <t-button size="small" shape="round" variant="base" @click="onSearch">
-          <template #icon><search-icon /></template>
-        </t-button>
+      <template #reference>
+        <div class="global-search-input">
+          <el-input
+            v-model="ipInput"
+            placeholder="搜索主机 IP / 主机名 / MAC"
+            clearable
+            @input="onInputChange"
+            @keyup.enter="onSearch"
+          >
+            <template #prefix><MIcon name="search" /></template>
+            <template #append>
+              <el-button class="global-search-btn" @click="onSearch"><MIcon name="search" /></el-button>
+            </template>
+          </el-input>
+        </div>
       </template>
-      <template #prefixIcon><search-icon size="large" /></template>
-      <template #panel>
-        <t-loading v-if="ipInput.length > 0" :loading="loading" size="small">
-          <ul v-if="options.length > 0" class="global-search-ul">
-            <li
-              v-for="item in options"
-              :key="item.value"
-              class="global-search-li"
-              @click="handlePick(item)"
-            >
-              <span class="global-search-li__main">
-                <span>{{ item.label }}</span>
-                <span v-if="item.ip && item.ip !== item.label" class="global-search-li__ip">{{ item.ip }}</span>
-              </span>
-              <span v-if="item.project_name">{{ item.project_name }}</span>
-            </li>
-          </ul>
-          <div v-else class="no-data-tip">未找到匹配的主机</div>
-        </t-loading>
-      </template>
-    </t-select-input>
+      <div v-loading="loading && ipInput.length > 0" class="global-search-panel">
+        <ul v-if="options.length > 0" class="global-search-ul">
+          <li v-for="item in options" :key="item.value" class="global-search-li" @click="handlePick(item)">
+            <span class="global-search-li__main">
+              <span>{{ item.label }}</span>
+              <span v-if="item.ip && item.ip !== item.label" class="global-search-li__ip">{{ item.ip }}</span>
+            </span>
+            <span v-if="item.project_name">{{ item.project_name }}</span>
+          </li>
+        </ul>
+        <div v-else class="no-data-tip">未找到匹配的主机</div>
+      </div>
+    </el-popover>
   </div>
 </template>
 
@@ -47,7 +47,6 @@
 import debounce from 'lodash/debounce';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { SearchIcon, CloseIcon } from 'tdesign-icons-vue-next';
 import { instanceApi } from '@/manage/api';
 
 interface SearchRow {
@@ -125,10 +124,6 @@ function onInputChange(value: string | number) {
   if (text !== lastSearchedKeyword) lastSearchedKeyword = '';
   popupVisible.value = true;
   remoteSearch(text);
-}
-
-function onPopupVisibleChange(visible: boolean) {
-  popupVisible.value = visible;
 }
 
 function clearInput() {

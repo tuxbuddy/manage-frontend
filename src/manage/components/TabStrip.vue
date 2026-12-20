@@ -3,18 +3,18 @@
   <div class="tab-strip">
     <div v-for="(tab, index) in tabs" :key="tab.path" class="tab-strip__tab" :class="{ active: tab.path === route.path }" @click="navigate(tab)">
       <span class="tab-strip__label">{{ tab.title }}</span>
-      <t-popup v-if="index > 0" trigger="click" placement="bottom-right" :overlay-style="{ padding: '4px 0' }">
-        <template #content>
-          <div class="tab-strip__menu">
-            <div class="tab-strip__menu-item" @click="refresh(tab)">刷新</div>
-            <div v-if="index < tabs.length - 1" class="tab-strip__menu-item" @click="closeBehind(tab.path)">关闭右侧</div>
-            <div v-if="index > 1" class="tab-strip__menu-item" @click="closeAhead(tab.path)">关闭左侧</div>
-            <div class="tab-strip__menu-item" @click="closeOther(tab.path)">关闭其他</div>
-          </div>
+      <el-popover v-if="index > 0" trigger="click" placement="bottom-end" :width="110" popper-style="padding: 4px 0">
+        <template #reference>
+          <MIcon name="chevron-down" class="tab-strip__more" @click.stop />
         </template>
-        <t-icon name="chevron-down" class="tab-strip__more" @click.stop />
-      </t-popup>
-      <close-icon v-if="index > 0" name="close" size="14px" class="tab-strip__close" @click.stop="close(tab.path)" />
+        <div class="tab-strip__menu">
+          <div class="tab-strip__menu-item" @click="refresh(tab)">刷新</div>
+          <div v-if="index < tabs.length - 1" class="tab-strip__menu-item" @click="closeBehind(tab.path)">关闭右侧</div>
+          <div v-if="index > 1" class="tab-strip__menu-item" @click="closeAhead(tab.path)">关闭左侧</div>
+          <div class="tab-strip__menu-item" @click="closeOther(tab.path)">关闭其他</div>
+        </div>
+      </el-popover>
+      <el-icon v-if="index > 0" class="tab-strip__close" @click.stop="close(tab.path)"><Close /></el-icon>
     </div>
   </div>
 </template>
@@ -22,7 +22,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CloseIcon } from 'tdesign-icons-vue-next';
+import { Close } from '@element-plus/icons-vue';
 
 interface TabItem {
   path: string;

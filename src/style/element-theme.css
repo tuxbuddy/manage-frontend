@@ -1,0 +1,28 @@
+/*
+ * Element Plus 主题对齐（r48 TDesign 迁移）：
+ * 控制台此前用 TDesign 默认品牌蓝 #0052d9，这里把 EP 主色系列对齐到同色，
+ * 视觉零漂移。light-N / dark-2 按 EP 的 mix(white|black) 公式手算。
+ * AI 页面暂留 TDesign（@tdesign-vue-next/chat），其 --td-brand-color 不受影响。
+ */
+:root {
+  --el-color-primary: #0052d9;
+  --el-color-primary-light-3: #4d86e4;
+  --el-color-primary-light-5: #80a9ec;
+  --el-color-primary-light-7: #b3cbf4;
+  --el-color-primary-light-8: #ccdcf7;
+  --el-color-primary-light-9: #e6eefb;
+  --el-color-primary-dark-2: #0042ae;
+}
+
+/* MIcon：与原 t-icon 对齐的内联图标基线 */
+.m-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.m-icon svg {
+  width: 1em;
+  height: 1em;
+}

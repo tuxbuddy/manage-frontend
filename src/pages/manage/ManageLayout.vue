@@ -1,59 +1,47 @@
 <template>
-  <!-- 复刻原版壳层：深色顶栏(logo/全局 IP 搜索/用户弹出) + 侧边菜单(项目选择器/折叠) +
-       页签路由 + 面包屑 + 内容区；右下角返回顶部。 -->
+  <!-- 复刻原版壳层：深色顶栏(logo/全局 IP 搜索/用户弹出) + 侧边菜单(折叠) +
+       面包屑 + 内容区；右下角返回顶部。r48 起组件层为 Element Plus。 -->
   <div class="manage-console">
     <div class="framework-top-nav">
-      <t-head-menu theme="dark" expand-type="popup">
-        <template #logo>
-          <div class="console-logo" title="点击回到首页" @click="gotoIndex" />
+      <div class="console-logo" title="点击回到首页" @click="gotoIndex" />
+      <div class="menu-container">
+        <GlobalSearch />
+      </div>
+      <el-popover
+        placement="bottom-end"
+        trigger="hover"
+        :width="160"
+        :show-arrow="false"
+        popper-class="user-pop-dark"
+        popper-style="padding: 0; margin-top: 14px; min-width: 160px"
+      >
+        <template #reference>
+          <div class="user-entry">
+            <div class="user-info" />
+            {{ username }}
+          </div>
         </template>
-        <div class="menu-container">
-          <GlobalSearch />
-        </div>
-        <template #operations>
-          <t-popup
-            id="userInfoPop"
-            :overlay-style="{ marginTop: '18px', paddingBottom: '10px', minWidth: '160px' }"
-            placement="bottom"
-            attach="#userInfoPop"
-          >
-            <template #content>
-              <ul class="t-menu__popup-wrapper" style="overflow: visible">
-                <li class="avatar-wrap">
-                  <div class="avatar">
-                    <span class="avatar-img" />
-                    <span class="name ellipsis" :title="username">{{ username }}</span>
-                  </div>
-                </li>
-                <li
-                  v-if="user?.is_super_admin"
-                  class="t-menu__item t-menu__item--plain header-pop-content"
-                  @click="router.push('/manage/audit')"
-                >
-                  <a class="info-list">操作记录</a>
-                </li>
-                <li class="t-menu__item t-menu__item--plain header-pop-content" @click="passwordVisible = true">
-                  <a class="info-list">重置密码</a>
-                </li>
-                <li
-                  v-if="oidcEnabled"
-                  class="t-menu__item t-menu__item--plain header-pop-content"
-                  @click="ssoLogout"
-                >
-                  <a class="info-list">退出统一身份</a>
-                </li>
-                <li class="t-menu__item t-menu__item--plain header-pop-content" @click="logout">
-                  <a class="info-list">退出</a>
-                </li>
-              </ul>
-            </template>
-            <div class="user-entry">
-              <div class="user-info" />
-              {{ username }}
+        <ul class="user-pop-list">
+          <li class="avatar-wrap">
+            <div class="avatar">
+              <span class="avatar-img" />
+              <span class="name ellipsis" :title="username">{{ username }}</span>
             </div>
-          </t-popup>
-        </template>
-      </t-head-menu>
+          </li>
+          <li v-if="user?.is_super_admin" class="header-pop-content" @click="router.push('/manage/audit')">
+            <a class="info-list">操作记录</a>
+          </li>
+          <li class="header-pop-content" @click="passwordVisible = true">
+            <a class="info-list">重置密码</a>
+          </li>
+          <li v-if="oidcEnabled" class="header-pop-content" @click="ssoLogout">
+            <a class="info-list">退出统一身份</a>
+          </li>
+          <li class="header-pop-content" @click="logout">
+            <a class="info-list">退出</a>
+          </li>
+        </ul>
+      </el-popover>
     </div>
 
     <div v-if="sessionReady" class="console-body">
@@ -61,69 +49,63 @@
         <!-- 侧栏按 nav.ts 的观测域结构渲染（issue #10 + epic TuxBuddy#17 验收①）：
              观测域分组居前（含 §十 四层观测导航），管理域（含软件仓库）收敛进
              「系统管理」；分组/标题/超管过滤的唯一数据源在 nav.ts。 -->
-        <t-menu
+        <el-menu
+          ref="menuRef"
           class="console-menu"
-          width="232px"
-          theme="light"
-          :value="activeMenu"
-          :expanded="expandedMenus"
-          @expanded-change="(v: string[]) => (expandedMenus = v)"
-          :collapsed="collapsed"
-          expand-mutually
+          :default-active="activeMenu"
+          :default-openeds="defaultOpeneds"
+          :collapse="collapsed"
+          unique-opened
+          :collapse-transition="false"
+          @select="go"
         >
-          <template v-for="entry in navEntries">
-            <t-menu-item v-if="entry.type === 'leaf'" :key="entry.path" :value="entry.path" @click="go(entry.path)">
-              <template v-if="entry.icon" #icon><t-icon :name="entry.icon" /></template>
-              {{ entry.title }}
-            </t-menu-item>
-            <t-submenu v-else :key="entry.value" :value="entry.value">
-              <template #icon><t-icon :name="entry.icon" /></template>
+          <template v-for="entry in navEntries" :key="entry.type === 'leaf' ? entry.path : entry.value">
+            <el-menu-item v-if="entry.type === 'leaf'" :index="entry.path">
+              <MIcon v-if="entry.icon" :name="entry.icon" />
               <template #title>{{ entry.title }}</template>
-              <t-menu-item
-                v-for="child in entry.children"
-                :key="child.path"
-                :value="child.path"
-                @click="go(child.path)"
-              >
+            </el-menu-item>
+            <el-sub-menu v-else :index="entry.value">
+              <template #title>
+                <MIcon :name="entry.icon" />
+                <span>{{ entry.title }}</span>
+              </template>
+              <el-menu-item v-for="child in entry.children" :key="child.path" :index="child.path">
                 {{ child.title }}
-              </t-menu-item>
-            </t-submenu>
+              </el-menu-item>
+            </el-sub-menu>
           </template>
-          <template #operations>
-            <t-button variant="text" shape="square" class="console-menu__collapse" @click="toggleCollapsed">
-              <template #icon><t-icon name="view-list" /></template>
-            </t-button>
-          </template>
-        </t-menu>
+          <div class="console-menu__foot">
+            <button type="button" class="console-menu__collapse" @click="toggleCollapsed">
+              <MIcon name="view-list" />
+            </button>
+          </div>
+        </el-menu>
       </aside>
 
       <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
         <div class="console-content__inner">
           <ConsoleBreadcrumb />
           <router-view :key="`${route.path}-${reloadKey}`" />
+          <!-- target 所在容器须先于 backtop 挂载（EP 在 mounted 时同步查 target，早挂会 throw） -->
+          <el-backtop target=".console-content" :visibility-height="360" :right="20" :bottom="144" />
         </div>
       </main>
     </div>
 
-    <!-- TDesign BackTop 合法 theme 只有 light/primary/dark（此前 circle 触发 prop 校验告警） -->
-    <t-back-top :target="getScrollParent" theme="primary" size="small" :visible-height="360" :offset="[20, 144]" />
-
-    <t-dialog v-model:visible="passwordVisible" header="重置密码" :footer="false" width="420px" :close-on-overlay-click="false">
-      <t-form :data="passwordForm" label-align="top" @submit="submitPassword">
-        <t-form-item label="原密码">
-          <t-input v-model="passwordForm.old_password" type="password" />
-        </t-form-item>
-        <t-form-item label="新密码" help="至少 6 位">
-          <t-input v-model="passwordForm.new_password" type="password" />
-        </t-form-item>
+    <el-dialog v-model="passwordVisible" title="重置密码" width="420px" :close-on-click-modal="false" append-to-body>
+      <el-form label-position="top" @submit.prevent="submitPassword">
+        <el-form-item label="原密码">
+          <el-input v-model="passwordForm.old_password" type="password" show-password />
+        </el-form-item>
+        <el-form-item label="新密码">
+          <el-input v-model="passwordForm.new_password" type="password" show-password placeholder="至少 6 位" />
+        </el-form-item>
         <div class="console-dialog-actions">
-          <t-space size="10px">
-            <t-button variant="outline" @click="passwordVisible = false">取消</t-button>
-            <t-button theme="primary" type="submit" :loading="passwordSaving">确认</t-button>
-          </t-space>
+          <el-button @click="passwordVisible = false">取消</el-button>
+          <el-button type="primary" :loading="passwordSaving" @click="submitPassword">确认</el-button>
         </div>
-      </t-form>
-    </t-dialog>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -131,7 +113,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope } from '@/manage/projectScope';
 import { activeNavPath, visibleNavEntries, type NavEntry, type NavGroup } from '@/manage/nav';
@@ -163,9 +145,11 @@ function getScrollParent() {
 // 菜单 active：按菜单叶子最长前缀匹配，详情页也保持所属菜单高亮（见 nav.ts activeNavPath）。
 const activeMenu = computed(() => activeNavPath(route.path, navEntries.value));
 
-// 分组展开态受控（t-menu 非受控时刷新/直达子路由会整组收起，且个别分区路由
-// 会丢失展开态）：当前路由所属分组始终展开，用户手动展开/收起经事件回写。
-const expandedMenus = ref<string[]>([]);
+// el-menu 分组展开：EP 的 default-openeds 非响应式，改为「当前路由所属分组
+// 始终展开」——路由变化（含刷新/直达子路由）经 menuRef.open() 强制展开，
+// unique-opened 保证手风琴互斥，用户手动展开/收起仍由 EP 内部状态承接。
+const menuRef = ref<{ open: (index: string) => void } | null>(null);
+const defaultOpeneds = ref<string[]>([]);
 function groupValueOfMenuPath(menuPath: string): string | undefined {
   const group = navEntries.value.find(
     (entry): entry is NavGroup =>
@@ -177,12 +161,16 @@ watch(
   activeMenu,
   (menuPath) => {
     const group = groupValueOfMenuPath(menuPath);
-    if (group && !expandedMenus.value.includes(group)) {
-      expandedMenus.value = [...expandedMenus.value, group];
-    }
+    if (!group) return;
+    if (defaultOpeneds.value.length === 0) defaultOpeneds.value = [group];
+    if (menuRef.value?.open) menuRef.value.open(group);
   },
   { immediate: true },
 );
+watch(menuRef, (menu) => {
+  const group = groupValueOfMenuPath(activeMenu.value);
+  if (menu && group) menu.open(group);
+});
 
 const MIN_POINT = 991;
 function autoCollapse() {
@@ -269,29 +257,25 @@ function ssoLogout() {
 @nav-bg-color: #111e48;
 @nav-height: 48px;
 
+// r48 Element Plus 迁移：顶栏自绘（原 t-head-menu 仅承载 logo/搜索/用户弹出，
+// 无菜单项），用户弹出为 el-popover（popper 挂 body，样式经 popper-class 定制）。
 .manage-console {
   min-width: 1000px;
   min-height: 100vh;
   background: var(--td-bg-color-page, #f5f7fa);
 
   .framework-top-nav {
-    .t-head-menu {
-      &.t-menu--dark {
-        background-color: @nav-bg-color;
-
-        .t-menu__popup {
-          background-color: @nav-bg-color;
-        }
-      }
-    }
-
-    .t-head-menu__inner {
-      height: @nav-height;
-    }
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: @nav-height;
+    padding-right: 16px;
+    background-color: @nav-bg-color;
 
     .console-logo {
       width: 180px;
       height: 36px;
+      flex-shrink: 0;
       margin-left: 24px;
       background: url('/tuxbuddy-logo-white.svg') no-repeat;
       background-size: contain;
@@ -309,17 +293,9 @@ function ssoLogout() {
       min-width: 30%;
     }
 
-    .t-menu__operations {
-      height: @nav-height !important;
-      line-height: @nav-height !important;
-
-      &:not(:empty) {
-        overflow: visible !important;
-      }
-    }
-
     .user-entry {
       display: flex;
+      flex-shrink: 0;
       align-items: center;
       color: #fff;
       cursor: pointer;
@@ -334,59 +310,72 @@ function ssoLogout() {
       background: url('@/assets/avatar.svg') no-repeat;
       background-size: cover;
     }
+  }
+}
 
-    div[id='userInfoPop'] {
-      margin-right: 16px;
+// 深色用户弹出（el-popover 内容默认白底，复刻原版深色弹出）
+.el-popover.el-popper.user-pop-dark {
+  padding: 0;
+  color: #fff;
+  background-color: @nav-bg-color;
+  border-color: rgb(255 255 255 / 12%);
 
-      .header-pop-content {
-        padding-right: 16px;
-        padding-left: 16px;
-        color: #fff;
-        justify-content: flex-start;
-      }
+  .user-pop-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow: visible;
+
+    li {
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .header-pop-content {
+      padding: 8px 16px;
+      color: #fff;
+      text-align: left;
+      font-size: 13px;
 
       .info-list {
+        display: block;
         width: 100%;
+        color: inherit;
         text-align: left;
         cursor: pointer;
       }
 
-      .t-popup__content {
-        background-color: @nav-bg-color !important;
-      }
-
-      .avatar-wrap {
-        .avatar {
-          display: flex;
-          align-items: center;
-          padding: 10px 16px;
-          color: rgb(255 255 255 / 70%);
-        }
-
-        .avatar-img {
-          display: inline-block;
-          width: 32px;
-          height: 32px;
-          margin-right: 10px;
-          vertical-align: middle;
-          border-radius: 50%;
-          background: url('@/assets/avatar.svg') no-repeat;
-          background-size: cover;
-        }
-
-        .name {
-          flex: 1;
-          max-width: 100px;
-          display: inline-block;
-        }
+      &:hover {
+        color: #fff;
+        background: rgb(255 255 255 / 8%);
       }
     }
-  }
-}
 
-.t-menu--dark {
-  .t-popup__content {
-    background-color: @nav-bg-color !important;
+    .avatar-wrap {
+      .avatar {
+        display: flex;
+        align-items: center;
+        padding: 10px 16px;
+        color: rgb(255 255 255 / 70%);
+      }
+
+      .avatar-img {
+        display: inline-block;
+        width: 32px;
+        height: 32px;
+        margin-right: 10px;
+        vertical-align: middle;
+        border-radius: 50%;
+        background: url('@/assets/avatar.svg') no-repeat;
+        background-size: cover;
+      }
+
+      .name {
+        flex: 1;
+        max-width: 100px;
+        display: inline-block;
+      }
+    }
   }
 }
 </style>
@@ -408,6 +397,38 @@ function ssoLogout() {
   .console-menu {
     // 与原版一致：无项目选择器，菜单直接铺满侧栏
     min-height: calc(100vh - @nav-height);
+    border-right: none;
+
+    &:not(.el-menu--collapse) {
+      width: 232px;
+    }
+  }
+
+  // 折叠按钮：原 t-menu operations 槽位的文字按钮改自绘（el-menu 折叠后宽度收窄，
+  // 按钮固定在菜单底部）
+  .console-menu__foot {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 12px;
+  }
+
+  .console-menu__collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    color: var(--td-text-color-secondary, rgba(0, 0, 0, 0.6));
+    font-size: 16px;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
   }
 }
 

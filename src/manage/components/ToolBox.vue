@@ -2,13 +2,13 @@
   <!-- 复刻原版 table-list/tool-box：左侧新建(+help/扩展)，右侧扩展插槽(导出/列配置)。 -->
   <div class="manage-tool-box">
     <div class="manage-tool-box__left">
-      <t-button v-if="createText" theme="primary" @click="$emit('create')">
-        <template #icon><t-icon v-if="!hideCreateIcon" name="add" /></template>
+      <el-button v-if="createText" type="primary" @click="$emit('create')">
+        <MIcon v-if="!hideCreateIcon" name="add" style="margin-right: 4px" />
         {{ createText }}
-      </t-button>
-      <t-tooltip v-if="tips" :content="tips">
-        <t-icon name="help-circle" class="manage-tool-box__tips" />
-      </t-tooltip>
+      </el-button>
+      <el-tooltip v-if="tips" :content="tips">
+        <MIcon name="help-circle" class="manage-tool-box__tips" />
+      </el-tooltip>
       <!-- 更多操作下拉、其他按钮经插槽自行组合 -->
       <slot name="left" />
     </div>
@@ -42,11 +42,11 @@ defineEmits<{ create: [] }>();
   }
 
   &__tips {
-    color: var(--td-gray-color-8);
+    color: var(--td-gray-color-8, rgba(0, 0, 0, 0.6));
     cursor: pointer;
 
     &:hover {
-      color: var(--td-brand-color);
+      color: var(--el-color-primary);
     }
   }
 

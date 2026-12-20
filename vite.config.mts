@@ -5,7 +5,7 @@ import { loadEnv } from 'vite';
 import { viteMockServe } from 'vite-plugin-mock';
 import svgLoader from 'vite-svg-loader';
 import Components from 'unplugin-vue-components/vite';
-import { TDesignResolver } from 'unplugin-vue-components/resolvers';
+import { TDesignResolver, ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 import resolveDevProxyTargets from './src/config/devProxy';
 
 const CWD = process.cwd();
@@ -122,7 +122,9 @@ export default ({ mode }) => {
       // （含组件级样式），替代此前全量注册进 entry 的 ~90 个组件。
       // MessagePlugin/DialogPlugin 等命名导入不受影响，各页面仍按原样工作。
       Components({
-        resolvers: [TDesignResolver({ library: 'vue-next', esm: true })],
+        // 双 resolver 过渡期：控制台已迁 Element Plus（r48），AI 页面暂留 TDesign
+        // （@tdesign-vue-next/chat 无等价物，阶段 2 自研聊天 UI 后移除 TDesignResolver）。
+        resolvers: [ElementPlusResolver({ importStyle: 'css' }), TDesignResolver({ library: 'vue-next', esm: true })],
         // dts 关闭：生成的组件类型会让 vue-tsc 深入检查遗留共享组件，暴露出
         // 大量存量类型错误；保持 components.d.ts 原状（@ts-nocheck），运行时
         // 按需解析不受影响。

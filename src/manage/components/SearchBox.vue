@@ -11,10 +11,10 @@
         @click="collapsed = !collapsed"
       >
         {{ collapsed ? `更多条件 (${overflowCount})` : '收起' }}
-        <t-icon name="chevron-down" :class="{ flipped: !collapsed }" />
+        <MIcon name="chevron-down" class="chevron" :class="{ flipped: !collapsed }" />
       </span>
-      <t-button v-if="showQuery" theme="primary" @click="$emit('query')">查询</t-button>
-      <t-button v-if="showReset" theme="default" variant="outline" @click="$emit('reset')">清空</t-button>
+      <el-button v-if="showQuery" type="primary" @click="$emit('query')">查询</el-button>
+      <el-button v-if="showReset" @click="$emit('reset')">清空</el-button>
     </div>
   </div>
 </template>
@@ -91,7 +91,7 @@ onBeforeUnmount(() => observer?.disconnect());
       overflow: hidden;
     }
 
-    :deep(.t-form__item) {
+    :deep(.el-form-item) {
       margin: 0 0 8px;
     }
   }
@@ -114,8 +114,12 @@ onBeforeUnmount(() => observer?.disconnect());
     white-space: nowrap;
     cursor: pointer;
 
-    .t-icon.flipped {
-      transform: rotate(180deg);
+    .chevron {
+      transition: transform 0.2s ease;
+
+      &.flipped {
+        transform: rotate(180deg);
+      }
     }
   }
 }
