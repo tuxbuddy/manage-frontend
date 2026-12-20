@@ -141,6 +141,9 @@
           <p v-if="detail.summary" class="alert-summary">{{ detail.summary }}</p>
           <el-alert v-if="detail.notify_error" type="warning" :title="`通知失败：${detail.notify_error}`"/>
           <p v-if="detail.suppressed_reason" class="alert-tip">自动诊断抑制原因：<code>{{ detail.suppressed_reason }}</code></p>
+          <AssetContextPanel v-if="detailVisible && detail.agent_id && detail.project_id === projectId"
+            :key="detail.id" :agent="detail.agent_id" :project="detail.project_id"
+            :resource="detail.resource_id" :alert-id="detail.id" />
           <h4 class="detail-title">证据快照</h4>
           <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>
           <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
@@ -346,7 +349,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
@@ -418,13 +422,18 @@ const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detail = ref<AlertInstance | null>(null);
 
+watch(projectId, () => {
+  detailVisible.value = false;
+  detail.value = null;
+});
+
 async function openAlertDetail(row: AlertInstance) {
   detail.value = row;
   detailVisible.value = true;
   detailLoading.value = true;
   try {
     const data = await alertApi.getAlert(row.id);
-    detail.value = data.alert || row;
+    if (detail.value?.id === row.id && row.project_id === projectId.value) detail.value = data.alert || row;
   } catch (error: any) {
     notifyError(error, '加载告警详情失败');
   } finally {

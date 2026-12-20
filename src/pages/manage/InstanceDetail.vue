@@ -48,6 +48,10 @@
               </div>
             </CardInfo>
 
+            <AssetContextPanel v-if="agent.project_id && agent.id === Number(route.params.id)" id="ownership"
+              :key="agent.id" :agent="agent.id" :project="agent.project_id" :resource="agent.agent_uuid"
+              :host="agent.hostname || agent.ip" />
+
             <!-- 能力矩阵（issue #13 判据 2）：下发前先看这台节点能不能领任务，避免误下发等超时 -->
             <CardInfo card-title="Agent 能力" id="capability">
               <p class="detail-capability__tip">
@@ -217,6 +221,7 @@
      原生 #x 跳转会砸掉 SPA 路由，必须在回调里手动拦截 -->
 <ElAnchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
               <ElAnchorLink href="#basic" title="基础信息"/>
+              <ElAnchorLink v-if="agent.project_id" href="#ownership" title="业务归属"/>
               <ElAnchorLink href="#asset" title="资产信息"/>
               <ElAnchorLink href="#users" title="用户"/>
               <ElAnchorLink href="#nics" title="网卡"/>
@@ -309,6 +314,7 @@ import {
   isVersionBelow,
   manifestLatestVersion,
 } from '@/pages/manage/utils/agent-version';
+import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import StatusText from '@/manage/components/StatusText.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
 import InstanceMonitorPanel from '@/pages/manage/components/InstanceMonitorPanel.vue';

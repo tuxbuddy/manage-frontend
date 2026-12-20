@@ -34,13 +34,13 @@
 | `/manage/ai` | AI 系统诊断（AI 智能助手聊天窗，ai-service，SSE） |
 | `/manage/403` | 无权限页 |
 
-### 主机详情与 Ark（提案）
+### 主机详情与 Ark
 
 Ark 是 TuxBuddy 组织独立维护的轻量 CMDB（`tuxbuddy/ark`）。告警规则、通知渠道和处置入口继续使用 Manage 告警中心。
 
 [主机详情](src/pages/manage/InstanceDetail.vue) 的「资产信息」继续编辑 Manage 的固资、主备维护人、业务线等字段。[页面术语](src/manage/terms.ts) 把项目称为部门，把集群称为环境。现有 `:id` 是 Manage 的 Agent 编号。
 
-组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md` 建议在资产信息下增加只读「业务归属」卡片，展示已确认应用、对应负责人、近期变更和同步时间。该功能尚未上线。实现时只请求 manage-service，区分「未关联」「待确认」「无权限」「同步过期」「服务不可用」。切换用户、项目或主机时清空旧结果并忽略迟到响应。沿用原监控和运维入口，避免向浏览器下发服务密钥或嵌入 Ark 全库页面。
+主机列表按页批量查询「业务归属」，点击可查看详情。主机详情和告警抽屉显示已确认的应用、负责人、近期变更和上次同步时间。数据仅通过 manage-service 按当前部门查询，未配置、过期或不可用时保留监控和运维功能。选择「带入 AI 诊断」后，可在发送提问前移除附件。发送时按当前权限重新读取摘要，不会自动提问。部署约定见组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md`。
 
 ## `src/pages/` 各域现状
 

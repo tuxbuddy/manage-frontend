@@ -307,6 +307,7 @@ import TChatSender from '@/pages/ai/components/AiChatSender.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
 import { applyToolResult, normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
+import { diagnosticAsset } from '@/manage/api/assetContext';
 import { chatPageContext } from '@/manage/pageContext';
 import '@/pages/ai/style/highlight.css';
 import { useRoute } from 'vue-router';
@@ -2138,7 +2139,16 @@ const handleData = async (
     }
     // 页面上下文（哪个页面、选中了什么）：后端包成防注入数据区注入本轮输入。
     const pageCtx = chatPageContext();
-    if (pageCtx) {
+    const assetAgent = Number(route?.query?.asset_agent || 0);
+    const assetResource = String(route?.query?.asset_resource || '');
+    if (assetAgent && assetResource && projectId > 0) {
+      const asset = await diagnosticAsset(projectId, assetAgent, assetResource);
+      if (asset && currentProjectIdFromQuery() === projectId && Number(route.query.asset_agent) === assetAgent
+        && route.query.asset_resource === assetResource) {
+        requestParams.page_name = '主机业务归属';
+        requestParams.page_data = JSON.stringify({ asset, alert_id: Number(route.query.alert_id) || undefined });
+      }
+    } else if (pageCtx) {
       requestParams.page_name = pageCtx.pageName;
       requestParams.page_data = pageCtx.pageData;
     }

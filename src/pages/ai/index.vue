@@ -1,5 +1,9 @@
 <template>
   <div class="ai-route ai-chat-root">
+    <div v-if="route.query.asset_agent && route.query.asset_resource" class="asset-intent">
+      <span>主机 #{{ route.query.asset_agent }} · 提问时读取当前可见的环境、应用和近期变更，不携带联系人。</span>
+      <el-button link type="primary" @click="detach">移除</el-button>
+    </div>
     <ChatPage />
   </div>
 </template>
@@ -7,10 +11,20 @@
 <script setup lang="ts">
 import { defineAsyncComponent, onMounted } from 'vue';
 
+import { useRoute, useRouter } from 'vue-router';
 import { useProjectScope } from '@/manage/projectScope';
 
 // AI 页与主机/仓库页共用同一部门作用域：缺省时回填 project_id，
 // 否则对话请求不带项目，工具会跨部门取数。
+const router = useRouter();
+const route = useRoute();
+function detach() {
+  const query = { ...route.query };
+  delete query.asset_agent;
+  delete query.asset_resource;
+  delete query.alert_id;
+  void router.replace({ query });
+}
 const { bindScope } = useProjectScope();
 onMounted(() => {
   void bindScope();
@@ -46,6 +60,15 @@ const ChatPage = defineAsyncComponent({
  * 把输入框顶出视口。内部 chat-page 用 flex:1 + min-height:0 撑满，真正可滚动区
  * 由 t-chat__list (overflow-y:auto) 接管。
  */
+.asset-intent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+}
 .ai-route {
   --route-top-header-height: 56px;
   --route-side-padding: 12px;

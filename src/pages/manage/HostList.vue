@@ -85,6 +85,12 @@
       <template #ip="{ row }">
         <el-link underline="never" type="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</el-link>
       </template>
+      <template #ark="{ row }">
+        <el-button v-if="assets[row.id]" link type="primary" class="ark-trigger" @click="focusAsset = row">
+          {{ assetLabel(assets[row.id]) }}
+        </el-button>
+        <span v-else>{{ assetPending ? '查询中…' : '—' }}</span>
+      </template>
       <template #status="{ row }">
         <StatusText :status="agentStatusOf(row)" />
       </template>
@@ -224,11 +230,20 @@
         </div>
       </el-form>
     </el-dialog>
+    <el-drawer :model-value="!!focusAsset" title="资产台账" size="min(590px, 100vw)"
+      destroy-on-close @close="focusAsset = null">
+      <AssetContextPanel v-if="focusAsset && focusAsset.project_id === projectId" :agent="focusAsset.id"
+        :project="focusAsset.project_id" :host="focusAsset.hostname || focusAsset.ip" :resource="focusAsset.agent_uuid" />
+      <el-button v-if="focusAsset" plain @click="openDetail(focusAsset)">打开主机详情</el-button>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watchEffect } from 'vue';
+import { computed, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { readAssets, stateText, ownerNames, type AssetContext } from '@/manage/api/assetContext';
+import { manageSession } from '@/manage/auth';
+import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from '@/manage/confirm';
@@ -261,6 +276,40 @@ const { projectId, bindScope } = useProjectScope();
 const clusters = ref<Cluster[]>([]);
 const overview = ref<ProjectOverview | null>(null);
 const rows = ref<Agent[]>([]);
+const assets = ref<Record<string, AssetContext>>({});
+const focusAsset = ref<Agent | null>(null);
+const assetPending = ref(false);
+let requestGeneration = 0;
+
+function assetLabel(item: AssetContext) {
+  if (item.state !== 'linked') return stateText[item.state];
+  const names = item.applications?.map((app) => app.name).join('、');
+  const people = ownerNames(item).join('、');
+  if (!people && !names) return '已关联 · 待认领';
+  return [names || '待确认应用', people || '待确认负责人'].join(' · ');
+}
+
+watch([projectId, () => manageSession.user()?.id], () => {
+  requestGeneration++;
+  assets.value = {};
+  rows.value = [];
+  focusAsset.value = null;
+  assetPending.value = loading.value = false;
+}, { flush: 'sync' });
+
+async function loadAssets(project: number, current: Agent[], generation: number) {
+  if (!current.length) return;
+  assetPending.value = true;
+  try {
+    const data = await readAssets(project, current.map((a) => a.id));
+    if (generation !== requestGeneration || projectId.value !== project) return;
+    assets.value = data;
+  } catch {
+    if (generation === requestGeneration) assets.value = {};
+  } finally {
+    if (generation === requestGeneration) assetPending.value = false;
+  }
+}
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
@@ -313,6 +362,7 @@ const ALL_COLUMNS = [
   { colKey: 'row-select', type: 'multiple', width: 46 },
   { colKey: 'ip', title: 'IP', width: 120, ellipsis: true },
   { colKey: 'cluster_name', title: TERMS.CLUSTER, width: 110, ellipsis: true },
+  { colKey: 'ark', title: '业务归属 · Ark', width: 172, ellipsis: true },
   { colKey: 'asset_id', title: '固资', width: 110, ellipsis: true },
   { colKey: 'os_name', title: '发行版', width: 190, ellipsis: true },
   { colKey: 'os_kernel', title: '内核版本', width: 170, ellipsis: true },
@@ -326,7 +376,7 @@ const ALL_COLUMNS = [
 ];
 // 多选列与操作列固定展示，不参与列配置。
 const FIXED_COLUMN_KEYS = ['row-select', 'action'];
-const DEFAULT_VISIBLE_COLUMNS = ['ip', 'cluster_name', 'asset_id', 'os_name', 'os_kernel', 'status', 'agent_version'];
+const DEFAULT_VISIBLE_COLUMNS = ['ip', 'cluster_name', 'ark', 'asset_id', 'os_name', 'os_kernel', 'status', 'agent_version'];
 const COLUMN_STORAGE_KEY = 'host-list-visible-columns';
 
 function loadVisibleColumns(): string[] {
@@ -351,7 +401,8 @@ const columnOptions = ALL_COLUMNS.filter((column) => !FIXED_COLUMN_KEYS.includes
 );
 const columns = computed(() =>
   ALL_COLUMNS.filter(
-    (column) => FIXED_COLUMN_KEYS.includes(column.colKey) || visibleColumns.value.includes(column.colKey),
+    (column) => (column.colKey !== 'ark' || Object.values(assets.value).some((a) => a.state !== 'disabled')) &&
+      (FIXED_COLUMN_KEYS.includes(column.colKey) || visibleColumns.value.includes(column.colKey)),
   ),
 );
 
@@ -449,7 +500,11 @@ async function loadOverview() {
   overview.value = await instanceApi.overview(projectId.value);
 }
 async function loadInstances() {
-  if (!projectId.value) return;
+  const project = projectId.value;
+  if (!project) return;
+  const generation = ++requestGeneration;
+  assets.value = {};
+  assetPending.value = false;
   loading.value = true;
   try {
     const data = await instanceApi.listInstances(projectId.value, buildInstanceQuery({
@@ -463,12 +518,14 @@ async function loadInstances() {
       osName: osFilter.value,
       osKernel: kernelFilter.value,
     }));
+    if (generation !== requestGeneration || projectId.value !== project) return;
     rows.value = data.list || [];
+    void loadAssets(project, rows.value, generation);
     total.value = data.total || 0;
   } catch (error: any) {
     notifyError(error, `加载${TERMS.INSTANCE}失败`);
   } finally {
-    loading.value = false;
+    if (generation === requestGeneration) loading.value = false;
   }
 }
 function reload() {
