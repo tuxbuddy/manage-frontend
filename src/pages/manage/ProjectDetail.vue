@@ -129,7 +129,7 @@ const clusters = ref<Cluster[]>([]);
 const repositories = ref<Repository[]>([]);
 const users = ref<ManageUser[]>([]);
 const memberSaving = ref(false);
-const memberForm = reactive({ user_id: 0, role: 'member' });
+const memberForm = reactive({ user_id: undefined as number | undefined, role: 'member' });
 const form = reactive({ name: '', en_name: '', organization: '', description: '' });
 
 const memberColumns = [

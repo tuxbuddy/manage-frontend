@@ -479,7 +479,7 @@ function onTabChange(value: string | number) {
 
 const assetForm = reactive({
   hostname: '', ip: '', asset_id: '', sn: '', os_name: '', os_kernel: '',
-  maintainer: '', maintainer_bak: '', business_level1: '', department: '', cluster_id: 0,
+  maintainer: '', maintainer_bak: '', business_level1: '', department: '', cluster_id: undefined as number | undefined,
 });
 
 // 主机资产四类列定义（对齐原版主机详情的用户 / 网卡 / PCI / 磁盘页签）。
@@ -638,7 +638,7 @@ async function loadAgent() {
     sn: data.agent.sn, os_name: data.agent.os_name, os_kernel: data.agent.os_kernel,
     maintainer: data.agent.maintainer, maintainer_bak: data.agent.maintainer_bak,
     business_level1: data.agent.business_level1, department: data.agent.department,
-    cluster_id: data.agent.cluster_id || 0,
+    cluster_id: data.agent.cluster_id || undefined,
   });
   const clusterData = await instanceApi.listClusters(data.agent.project_id);
   clusters.value = clusterData.list || [];
@@ -755,7 +755,7 @@ async function reloadAll() {
 async function saveAsset() {
   saving.value = true;
   try {
-    await instanceApi.updateAsset(agentId, { ...assetForm });
+    await instanceApi.updateAsset(agentId, { ...assetForm, cluster_id: assetForm.cluster_id ?? 0 });
     MessagePlugin.success('已保存');
     await loadAgent();
   } catch (error: any) {

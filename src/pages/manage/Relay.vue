@@ -714,7 +714,7 @@ interface IngressFormRow {
   e2e: boolean;
 }
 interface RelayForm {
-  agent_id: number;
+  agent_id: number | undefined;
   name: string;
   node_id: string;
   enabled: boolean;
@@ -865,7 +865,8 @@ function stopTaskPoller(nodeId: number) {
 
 function emptyForm(): RelayForm {
   return {
-    agent_id: 0,
+    // 未选择用 undefined（EP el-select 把 0 当合法值直接显示 "0"，TDesign 时代显示占位符）
+    agent_id: undefined,
     name: '',
     node_id: '',
     enabled: false,

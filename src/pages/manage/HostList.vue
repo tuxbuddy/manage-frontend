@@ -575,7 +575,7 @@ const importVisible = ref(false);
 const importing = ref(false);
 const importJSON = ref('');
 const importForm = reactive({
-  hostname: '', ip: '', mac: '', cluster_id: 0, asset_id: '', sn: '',
+  hostname: '', ip: '', mac: '', cluster_id: undefined as number | undefined, asset_id: '', sn: '',
   server_sub_type: 'physical', maintainer: '',
 });
 function openImport() {

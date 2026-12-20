@@ -171,7 +171,7 @@ const installVisible = ref(false);
 const installing = ref(false);
 const artifacts = ref<Artifact[]>([]);
 const installForm = reactive({
-  plugin: '', artifact_id: 0, filename: '', enable: true,
+  plugin: '', artifact_id: undefined as number | undefined, filename: '', enable: true,
   config: "name: sysinfo-collector\ncron: '0 */5 * * * *'\ntimeout: 60\n",
 });
 
