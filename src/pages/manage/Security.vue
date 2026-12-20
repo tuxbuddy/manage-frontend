@@ -147,7 +147,6 @@
               <el-button plain @click="fixPlanVisible = false">取消</el-button>
               <el-popconfirm
                 :content="`确认对 ${fixPlanAgentLabel} 下发 ${fixPlanSelected.length} 个包的修复任务？`"
-                theme="warning"
                 @confirm="submitRemediate">
                 <el-button
                   type="primary"
@@ -248,7 +247,7 @@ function scanStatusLabel(status: string): string {
 
 function scanStatusTheme(status: string): string {
   const themes: Record<string, string> = { running: 'primary', success: 'success', partial: 'warning', failed: 'danger' };
-  return themes[status] ?? 'default';
+  return themes[status] ?? 'info';
 }
 
 // 扫描横幅：展示最近一次任务的终态摘要（running 由轮询刷新）。
@@ -271,8 +270,8 @@ function severityLabel(severity: string): string {
 }
 
 function severityTheme(severity: string): string {
-  const themes: Record<string, string> = { CRITICAL: 'danger', HIGH: 'warning', MEDIUM: 'primary', LOW: 'default' };
-  return themes[severity] ?? 'default';
+  const themes: Record<string, string> = { CRITICAL: 'danger', HIGH: 'warning', MEDIUM: 'primary', LOW: 'info' };
+  return themes[severity] ?? 'info';
 }
 
 async function loadSummary() {

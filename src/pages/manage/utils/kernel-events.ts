@@ -84,7 +84,7 @@ export function kernelKindLabel(kind: string): string {
 }
 
 /** TDesign Tag 主题的可选值。 */
-export type KernelTagTheme = 'default' | 'primary' | 'success' | 'warning' | 'danger';
+export type KernelTagTheme = 'info' | 'primary' | 'success' | 'warning' | 'danger';
 
 export const KERNEL_SEVERITY_LABEL: Record<string, string> = {
   critical: '严重',
@@ -110,14 +110,14 @@ export const KERNEL_QUALITY_HINT: Record<string, string> = {
 export function severityTagTheme(severity: string): KernelTagTheme {
   if (severity === 'critical') return 'danger';
   if (severity === 'warning') return 'warning';
-  return 'default';
+  return 'info';
 }
 
 export function qualityTagTheme(quality: string): KernelTagTheme {
   if (quality === 'valid') return 'success';
   if (quality === 'stale') return 'warning';
   if (quality === 'error') return 'danger';
-  return 'default';
+  return 'info';
 }
 
 /** 级别图标（时间线用；tdesign-icons 中实际存在的名称）。 */

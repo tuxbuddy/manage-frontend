@@ -34,7 +34,7 @@
                 <el-switch v-model="scheduleForm.enabled"/>
               </el-form-item>
               <div class="manage-dialog-actions">
-                <el-button type="primary" native-native-type="submit" :loading="scheduleSaving">保存</el-button>
+                <el-button type="primary" native-type="submit" :loading="scheduleSaving">保存</el-button>
                 <el-button plain @click="pauseSchedule">暂停</el-button>
                 <el-button plain @click="resumeSchedule">恢复</el-button>
               </div>
@@ -54,7 +54,7 @@
                 </el-select>
               </el-form-item>
               <el-form-item label="包名（逗号/换行分隔）">
-                <el-input v-model="installForm.packagesText" :autosize="{ minRows: 2, maxRows: 4 }"/>
+                <el-input v-model="installForm.packagesText" :autosize="{ minRows: 2, maxRows: 4 }" type="textarea" />
               </el-form-item>
               <el-form-item label="动作">
                 <el-select v-model="installForm.action">
@@ -62,7 +62,7 @@
                   <el-option value="remove" label="卸载"/>
                 </el-select>
               </el-form-item>
-              <el-button type="primary" native-native-type="submit" :loading="installing">下发安装任务</el-button>
+              <el-button type="primary" native-type="submit" :loading="installing">下发安装任务</el-button>
             </el-form>
           </el-card>
         </el-col>
@@ -166,7 +166,7 @@
       <el-card shadow="never" title="AI 分析"  class="manage-section">
         <MTable row-key="id" size="small" :data="aiAnalyses" :columns="aiColumns">
           <template #ai_answer="{ row }">
-            <el-link underline="never" theme="primary" @click="showAI(row)">查看分析</el-link>
+            <el-link underline="never" type="primary" @click="showAI(row)">查看分析</el-link>
           </template>
           <template #ai_feedback="{ row }">
             <el-space size="small">
@@ -243,11 +243,11 @@
       <el-form :model="gpgForm" label-position="top" @submit.prevent="submitGPG">
         <el-form-item label="名称"><el-input v-model="gpgForm.name"/></el-form-item>
         <el-form-item label="ASCII-armored 公钥">
-          <el-input v-model="gpgForm.public_key" :autosize="{ minRows: 8, maxRows: 16 }"/>
+          <el-input v-model="gpgForm.public_key" :autosize="{ minRows: 8, maxRows: 16 }" type="textarea" />
         </el-form-item>
         <div class="manage-dialog-actions">
           <el-button plain @click="gpgVisible = false">取消</el-button>
-          <el-button type="primary" native-native-type="submit" :loading="gpgSaving">登记</el-button>
+          <el-button type="primary" native-type="submit" :loading="gpgSaving">登记</el-button>
         </div>
       </el-form>
     </el-dialog>
@@ -265,7 +265,7 @@
         <el-form-item label="Base URL（remote）"><el-input v-model="nodeForm.base_url" placeholder="http://10.0.0.5:19090"/></el-form-item>
         <div class="manage-dialog-actions">
           <el-button plain @click="nodeVisible = false">取消</el-button>
-          <el-button type="primary" native-native-type="submit" :loading="nodeSaving">创建</el-button>
+          <el-button type="primary" native-type="submit" :loading="nodeSaving">创建</el-button>
         </div>
       </el-form>
     </el-dialog>
@@ -304,7 +304,7 @@
         </el-form-item>
         <div class="manage-dialog-actions">
           <el-button plain @click="profileVisible = false">取消</el-button>
-          <el-button type="primary" native-native-type="submit" :loading="profileSaving">保存</el-button>
+          <el-button type="primary" native-type="submit" :loading="profileSaving">保存</el-button>
         </div>
       </el-form>
     </el-dialog>
@@ -322,14 +322,14 @@
         </el-form-item>
         <div class="manage-dialog-actions">
           <el-button plain @click="artifactVisible = false">取消</el-button>
-          <el-button type="primary" native-native-type="submit" :loading="artifactSaving">上传</el-button>
+          <el-button type="primary" native-type="submit" :loading="artifactSaving">上传</el-button>
         </div>
       </el-form>
     </el-dialog>
 
     <el-dialog v-model="inventoryVisible" title="库存导入"  width="720px">
       <p class="manage-tip">粘贴 JSON 数组：[{"name":"nginx","version":"1.24","release":"1.el9","arch":"x86_64"}]</p>
-      <el-input v-model="inventoryJSON" :autosize="{ minRows: 6, maxRows: 16 }"/>
+      <el-input v-model="inventoryJSON" :autosize="{ minRows: 6, maxRows: 16 }" type="textarea" />
       <div class="manage-dialog-actions" style="margin-top: 12px">
         <el-button plain @click="previewInventory">预览</el-button>
         <el-button type="primary" :disabled="!inventoryPreview" @click="confirmInventory">确认导入</el-button>

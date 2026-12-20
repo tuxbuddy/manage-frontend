@@ -133,8 +133,8 @@
           <MTable row-key="id" :data="quarantineList" :columns="quarantineColumns" :loading="quarantineLoading" stripe hover>
             <template #action="{ row }">
               <el-space :size="8" separator="|">
-                <el-link underline="never" theme="primary" @click="releasePackage(row)">解除隔离</el-link>
-                <el-link underline="never" theme="danger" @click="removePackage(row)">删除</el-link>
+                <el-link underline="never" type="primary" @click="releasePackage(row)">解除隔离</el-link>
+                <el-link underline="never" type="danger" @click="removePackage(row)">删除</el-link>
               </el-space>
             </template>
           </MTable>
@@ -154,9 +154,9 @@
           <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
           <template #action="{ row }">
             <el-space :size="8" separator="|">
-              <el-link underline="never" theme="primary" @click="openTaskDetail(row)">详情</el-link>
-              <el-link underline="never" v-if="row.status === 'running' || row.status === 'pending'" theme="warning" @click="onCancelTask(row)">取消</el-link>
-              <el-link underline="never" v-if="row.status === 'failed' || row.status === 'canceled'" theme="primary" @click="onRetryTask(row)">重试</el-link>
+              <el-link underline="never" type="primary" @click="openTaskDetail(row)">详情</el-link>
+              <el-link underline="never" v-if="row.status === 'running' || row.status === 'pending'" type="warning" @click="onCancelTask(row)">取消</el-link>
+              <el-link underline="never" v-if="row.status === 'failed' || row.status === 'canceled'" type="primary" @click="onRetryTask(row)">重试</el-link>
             </el-space>
           </template>
         </MTable>
@@ -224,7 +224,7 @@
           <MTable row-key="id" :data="gpgKeys" :columns="gpgColumns" :loading="gpgLoading" stripe hover>
             <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
             <template #action="{ row }">
-              <el-link underline="never" theme="danger" @click="onDeleteGpgKey(row)">删除</el-link>
+              <el-link underline="never" type="danger" @click="onDeleteGpgKey(row)">删除</el-link>
             </template>
           </MTable>
         </template>
@@ -238,7 +238,7 @@
           <el-input v-model="editForm.name"/>
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="editForm.description" :autosize="{ minRows: 3 }"/>
+          <el-input v-model="editForm.description" :autosize="{ minRows: 3 }" type="textarea" />
         </el-form-item>
         <el-form-item label="启用仓库">
           <el-switch v-model="editForm.enabled"/>
@@ -246,7 +246,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="editVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="editSaving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="editSaving">保存</el-button>
           </el-space>
         </div>
       </el-form>
@@ -328,7 +328,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="distributeVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="distributeSaving">创建分发任务</el-button>
+            <el-button type="primary" native-type="submit" :loading="distributeSaving">创建分发任务</el-button>
           </el-space>
         </div>
       </el-form>
@@ -387,13 +387,13 @@ watchEffect(() => {
   );
 });
 
-const STATUS_TEXT: Record<string, { text: string; theme: 'success' | 'warning' | 'danger' | 'default' }> = {
+const STATUS_TEXT: Record<string, { text: string; theme: 'success' | 'warning' | 'danger' | 'info' }> = {
   READY: { text: '可用', theme: 'success' },
   ready: { text: '可用', theme: 'success' },
   DRAFT_READY: { text: '草稿就绪', theme: 'warning' },
-  EMPTY: { text: '暂无软件包', theme: 'default' },
+  EMPTY: { text: '暂无软件包', theme: 'info' },
   MIGRATION_REQUIRED: { text: '需要迁移', theme: 'warning' },
-  disabled: { text: '已停用', theme: 'default' },
+  disabled: { text: '已停用', theme: 'info' },
 };
 const TASK_TYPE: Record<string, string> = {
   sync: '远程同步',
@@ -409,21 +409,21 @@ const TASK_TYPE: Record<string, string> = {
   remote_sync: '远程同步',
   remote_publish: '远程发布',
 };
-const TASK_STATUS: Record<string, { text: string; theme: 'success' | 'danger' | 'warning' | 'primary' | 'default' }> = {
+const TASK_STATUS: Record<string, { text: string; theme: 'success' | 'danger' | 'warning' | 'primary' | 'info' }> = {
   pending: { text: '等待执行', theme: 'warning' },
   running: { text: '执行中', theme: 'primary' },
   success: { text: '已完成', theme: 'success' },
   partial_success: { text: '部分成功', theme: 'warning' },
   failed: { text: '失败', theme: 'danger' },
   timeout: { text: '超时', theme: 'danger' },
-  canceled: { text: '已取消', theme: 'default' },
+  canceled: { text: '已取消', theme: 'info' },
 };
 
 function repoStatusText(status?: string) {
   return STATUS_TEXT[status || '']?.text || status || '-';
 }
 function repoStatusTheme(status?: string) {
-  return STATUS_TEXT[status || '']?.theme || 'default';
+  return STATUS_TEXT[status || '']?.theme || 'info';
 }
 function typeText(type: string) {
   return TASK_TYPE[type] || type;
@@ -432,7 +432,7 @@ function statusText(status: string) {
   return TASK_STATUS[status]?.text || status;
 }
 function statusTheme(status: string) {
-  return TASK_STATUS[status]?.theme || 'default';
+  return TASK_STATUS[status]?.theme || 'info';
 }
 
 async function loadRepo() {

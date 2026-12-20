@@ -48,9 +48,9 @@
              「动作」列整个顶掉，导致动作名不显示、操作列空白。 -->
         <template #action_op="{ row }">
           <el-space :size="8" separator="|">
-            <el-link underline="never" theme="primary" @click="openDetail(row)">详情</el-link>
-            <el-link underline="never" v-if="['pending', 'running'].includes(row.status)" theme="danger" @click="cancel(row)">取消</el-link>
-            <el-link underline="never" v-if="['failed', 'partial_success', 'canceled'].includes(row.status)" theme="primary" @click="retry(row)">重试</el-link>
+            <el-link underline="never" type="primary" @click="openDetail(row)">详情</el-link>
+            <el-link underline="never" v-if="['pending', 'running'].includes(row.status)" type="danger" @click="cancel(row)">取消</el-link>
+            <el-link underline="never" v-if="['failed', 'partial_success', 'canceled'].includes(row.status)" type="primary" @click="retry(row)">重试</el-link>
           </el-space>
         </template>
       </MTable>
@@ -87,7 +87,7 @@
       </p>
       <div class="manage-dialog-actions">
         <el-button plain @click="createVisible = false">取消</el-button>
-        <el-button type="primary" native-native-type="submit" :loading="creating">下发</el-button>
+        <el-button type="primary" native-type="submit" :loading="creating">下发</el-button>
       </div>
     </el-form>
   </el-dialog>
@@ -199,7 +199,7 @@ function statusTheme(value: string) {
   if (value === 'failed' || value === 'timeout' || value === 'canceled') return 'danger';
   if (value === 'partial_success') return 'warning';
   if (value === 'running' || value === 'sent') return 'primary';
-  return 'default';
+  return 'info';
 }
 
 // 目标节点只列「当前项目 + 在线」的主机：全局 agents 会混入其它项目与离线节点，

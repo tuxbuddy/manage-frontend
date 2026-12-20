@@ -50,12 +50,7 @@
               <span class="org-name" :style="indentStyle(row)">{{ row.name }}</span>
             </template>
             <template #business_action="{ row }">
-              <el-popconfirm
-                theme="danger"
-                content="删除后不可恢复，确认删除该业务层级？"
-                @confirm="removeBusiness(row)">
-                <el-link underline="never" theme="danger">删除</el-link>
-              </el-popconfirm>
+              <el-button size="small" type="danger" plain @click="confirmRemoveBusiness(row)">删除</el-button>
             </template>
           </MTable>
         </CardInfo>
@@ -98,12 +93,7 @@
               <span class="org-name" :style="indentStyle(row)">{{ row.name }}</span>
             </template>
             <template #department_action="{ row }">
-              <el-popconfirm
-                theme="danger"
-                content="删除后不可恢复，确认删除该部门？"
-                @confirm="removeDepartment(row)">
-                <el-link underline="never" theme="danger">删除</el-link>
-              </el-popconfirm>
+              <el-button size="small" type="danger" plain @click="confirmRemoveDepartment(row)">删除</el-button>
             </template>
           </MTable>
         </CardInfo>
@@ -116,6 +106,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { ElMessage as MessagePlugin } from 'element-plus';
+import { DialogPlugin } from '@/manage/confirm';
 import { orgApi, type BusinessNode, type DepartmentNode } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
@@ -209,6 +200,16 @@ async function addBusiness() {
     notifyError(error, '新增失败', ERROR_TEXT);
   }
 }
+function confirmRemoveBusiness(row: BusinessNode) {
+  DialogPlugin.confirm({
+    header: '删除业务层级',
+    body: '删除后不可恢复，确认删除该业务层级？',
+    confirmBtn: { content: '删除', theme: 'danger' },
+    onConfirm: async () => {
+      await removeBusiness(row);
+    },
+  });
+}
 async function removeBusiness(row: BusinessNode) {
   try {
     await orgApi.removeBusiness(row.id);
@@ -244,6 +245,16 @@ async function addDepartment() {
   } catch (error: any) {
     notifyError(error, '新增失败', ERROR_TEXT);
   }
+}
+function confirmRemoveDepartment(row: DepartmentNode) {
+  DialogPlugin.confirm({
+    header: '删除部门',
+    body: '删除后不可恢复，确认删除该部门？',
+    confirmBtn: { content: '删除', theme: 'danger' },
+    onConfirm: async () => {
+      await removeDepartment(row);
+    },
+  });
 }
 async function removeDepartment(row: DepartmentNode) {
   try {

@@ -71,12 +71,12 @@
       </template>
       <template #action="{ row }">
         <el-space :size="8" separator="|">
-          <el-link underline="never" theme="primary" :disabled="probingId === row.id" @click="onProbe(row)">
+          <el-link underline="never" type="primary" :disabled="probingId === row.id" @click="onProbe(row)">
             {{ probingId === row.id ? '探测中…' : '立即探测' }}
           </el-link>
-          <el-link underline="never" theme="primary" @click="openOverview(row)">详情</el-link>
-          <el-link underline="never" v-if="row.kind === 'remote'" theme="primary" @click="openAccess(row, 'install')">接入</el-link>
-          <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+          <el-link underline="never" type="primary" @click="openOverview(row)">详情</el-link>
+          <el-link underline="never" v-if="row.kind === 'remote'" type="primary" @click="openAccess(row, 'install')">接入</el-link>
+          <el-link underline="never" type="danger" @click="onDelete(row)">删除</el-link>
         </el-space>
       </template>
     </MTable>
@@ -96,7 +96,7 @@
         </div>
         <MTable row-key="id" :data="installSources" :columns="sourceColumns" :loading="sourceLoading" stripe hover>
           <template #source_action="{ row }">
-            <el-link underline="never" theme="danger" @click="removeInstallSource(row)">删除</el-link>
+            <el-link underline="never" type="danger" @click="removeInstallSource(row)">删除</el-link>
           </template>
         </MTable>
       </el-tab-pane>
@@ -110,7 +110,7 @@
         </div>
         <MTable row-key="id" :data="allowlists" :columns="allowColumns" :loading="allowLoading" stripe hover>
           <template #allow_action="{ row }">
-            <el-link underline="never" theme="danger" @click="removeAllowlist(row)">删除</el-link>
+            <el-link underline="never" type="danger" @click="removeAllowlist(row)">删除</el-link>
           </template>
         </MTable>
       </el-tab-pane>
@@ -148,7 +148,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="createVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="saving">创建</el-button>
+            <el-button type="primary" native-type="submit" :loading="saving">创建</el-button>
           </el-space>
         </div>
       </el-form>
@@ -207,19 +207,19 @@
         <div v-if="access?.token" class="access-row">
           <span>接入令牌</span>
           <code>{{ access.token }}</code>
-          <el-link underline="never" theme="primary" @click="copyAccess(access.token)">复制</el-link>
+          <el-link underline="never" type="primary" @click="copyAccess(access.token)">复制</el-link>
         </div>
         <div class="access-block">
           <div class="access-block__head">
             <span>安装</span>
-            <el-link underline="never" theme="primary" @click="copyAccess(access?.install_command)">复制</el-link>
+            <el-link underline="never" type="primary" @click="copyAccess(access?.install_command)">复制</el-link>
           </div>
           <pre>{{ access?.install_command }}</pre>
         </div>
         <div class="access-block">
           <div class="access-block__head">
             <span>升级</span>
-            <el-link underline="never" theme="primary" @click="copyAccess(access?.upgrade_command)">复制</el-link>
+            <el-link underline="never" type="primary" @click="copyAccess(access?.upgrade_command)">复制</el-link>
           </div>
           <pre>{{ access?.upgrade_command }}</pre>
         </div>
@@ -244,7 +244,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="sourceDialogVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="sourceSaving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="sourceSaving">保存</el-button>
           </el-space>
         </div>
       </el-form>
@@ -262,7 +262,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="allowDialogVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="allowSaving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="allowSaving">保存</el-button>
           </el-space>
         </div>
       </el-form>

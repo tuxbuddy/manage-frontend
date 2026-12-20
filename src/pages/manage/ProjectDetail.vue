@@ -25,9 +25,9 @@
                 </el-form-item>
               </div>
               <el-form-item label="描述">
-                <el-input v-model="form.description" :autosize="{ minRows: 3, maxRows: 6 }"/>
+                <el-input v-model="form.description" :autosize="{ minRows: 3, maxRows: 6 }" type="textarea" />
               </el-form-item>
-              <el-button type="primary" native-native-type="submit" :loading="saving">保存项目信息</el-button>
+              <el-button type="primary" native-type="submit" :loading="saving">保存项目信息</el-button>
             </el-form>
 
             <el-divider>项目统计</el-divider>

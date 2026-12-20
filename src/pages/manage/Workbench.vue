@@ -28,7 +28,7 @@
         ——失败待处理里的等待超时记录可能源于此。
       </template>
       <template #operation>
-        <el-link underline="never" theme="primary" @click="goPage('/manage/agents')">查看版本漂移</el-link>
+        <el-link underline="never" type="primary" @click="goPage('/manage/agents')">查看版本漂移</el-link>
       </template>
     </el-alert>
 
@@ -74,9 +74,9 @@
       </template>
       <template #operation>
         <el-space :size="16">
-          <el-link underline="never" theme="danger" @click="cleanupDomain('command')">清理命令执行记录</el-link>
-          <el-link underline="never" theme="danger" @click="cleanupDomain('ops')">清理运维任务</el-link>
-          <el-link underline="never" theme="primary" @click="goPage('/manage/commands')">前往命令页</el-link>
+          <el-link underline="never" type="danger" @click="cleanupDomain('command')">清理命令执行记录</el-link>
+          <el-link underline="never" type="danger" @click="cleanupDomain('ops')">清理运维任务</el-link>
+          <el-link underline="never" type="primary" @click="goPage('/manage/commands')">前往命令页</el-link>
         </el-space>
       </template>
     </el-alert>
@@ -105,7 +105,7 @@
           忽略（本地隐藏）
         </el-button>
         <el-link underline="never" v-if="selectedRows.length" @click="selectedKeys = []">清空选择</el-link>
-        <el-link underline="never" v-if="ignoredCount" theme="warning" @click="restoreIgnored">
+        <el-link underline="never" v-if="ignoredCount" type="warning" @click="restoreIgnored">
           已忽略 {{ ignoredCount }} 条，恢复
         </el-link>
         <el-dropdown trigger="click" @command="onCleanupMenu">
@@ -152,18 +152,18 @@
       <template #duration="{ row }">{{ durationText(row) }}</template>
       <template #op="{ row }">
         <el-space :size="8" separator="|">
-          <el-link underline="never" v-if="row.canRetry" theme="primary" @click.stop="retry(row)">
+          <el-link underline="never" v-if="row.canRetry" type="primary" @click.stop="retry(row)">
             {{ row.source === 'command' ? '重跑' : '重试' }}
           </el-link>
-          <el-link underline="never" v-if="row.canCancel" theme="danger" @click.stop="cancel(row)">取消</el-link>
-          <el-link underline="never" theme="primary" @click.stop="goSource(row)">前往处理</el-link>
+          <el-link underline="never" v-if="row.canCancel" type="danger" @click.stop="cancel(row)">取消</el-link>
+          <el-link underline="never" type="primary" @click.stop="goSource(row)">前往处理</el-link>
         </el-space>
       </template>
       <template #empty>
         <div class="workbench-empty">
           <template v-if="hasActiveFilter">
             当前筛选条件下没有任务。
-            <el-link underline="never" theme="primary" @click="resetFilters">清除筛选</el-link>
+            <el-link underline="never" type="primary" @click="resetFilters">清除筛选</el-link>
             <div v-if="status === 'failed'" class="workbench-empty__sub">
               「失败待处理」已清零。若历史失败还在别的视图里，可到「命令页 → 清理历史」按域归档，
               或回本页把来源切到「命令执行 / 运维任务」再批量处理。
@@ -191,7 +191,7 @@
       <section v-if="!auditDenied" class="workbench-panel">
         <div class="workbench-panel__header">
           <span class="workbench-panel__title">最近操作记录</span>
-          <el-link underline="never" theme="primary" @click="goPage('/manage/audit')">查看全部</el-link>
+          <el-link underline="never" type="primary" @click="goPage('/manage/audit')">查看全部</el-link>
         </div>
         <MTable row-key="id" size="small" :data="auditRows" :columns="auditColumns" hover>
           <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
@@ -407,13 +407,13 @@ function statusTheme(value: string) {
   if (value === 'failed' || value === 'timeout' || value === 'canceled' || value === 'denied') return 'danger';
   if (value === 'partial_success' || value === 'unknown') return 'warning';
   if (value === 'running' || value === 'sent' || value === 'pending') return 'primary';
-  return 'default';
+  return 'info';
 }
 
 function sourceTheme(value: WorkbenchTaskRow['source']) {
   if (value === 'ops') return 'primary';
   if (value === 'repository') return 'warning';
-  return 'default';
+  return 'info';
 }
 
 // 进行中任务的耗时按加载时刻动态估算；终态任务用 created/finished 差值。

@@ -48,8 +48,8 @@
       <template #action="{ row }">
         <span v-if="row.builtin" class="builtin-note">随产品提供</span>
         <el-space v-else :size="8" separator="|">
-          <el-link underline="never" theme="primary" @click="openEdit(row)">编辑</el-link>
-          <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+          <el-link underline="never" type="primary" @click="openEdit(row)">编辑</el-link>
+          <el-link underline="never" type="danger" @click="onDelete(row)">删除</el-link>
         </el-space>
       </template>
     </MTable>
@@ -93,18 +93,18 @@
             placeholder="https://mirrors.example.com/{version}/BaseOS/{architecture}/os/ 或 https://mirrors.tuna.tsinghua.edu.cn/ubuntu/dists/{version}/"/>
         </el-form-item>
         <el-form-item label="默认包含规则" help="每行一条，支持通配（如 kernel*）；留空表示全部包含">
-          <el-input v-model="form.include_packages" :autosize="{ minRows: 2 }" placeholder="kernel*&#10;glibc*"/>
+          <el-input v-model="form.include_packages" :autosize="{ minRows: 2 }" placeholder="kernel*&#10;glibc*" type="textarea" />
         </el-form-item>
         <el-form-item label="默认排除规则" help="每行一条，优先级高于包含规则">
-          <el-input v-model="form.exclude_packages" :autosize="{ minRows: 2 }" placeholder="debuginfo*&#10;*.src"/>
+          <el-input v-model="form.exclude_packages" :autosize="{ minRows: 2 }" placeholder="debuginfo*&#10;*.src" type="textarea" />
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="form.description" :autosize="{ minRows: 2 }"/>
+          <el-input v-model="form.description" :autosize="{ minRows: 2 }" type="textarea" />
         </el-form-item>
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="formVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="saving">确认</el-button>
+            <el-button type="primary" native-type="submit" :loading="saving">确认</el-button>
           </el-space>
         </div>
       </el-form>

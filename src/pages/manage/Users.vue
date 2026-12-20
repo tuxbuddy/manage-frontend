@@ -21,7 +21,7 @@
         <el-empty v-if="!loading && rows.length === 0" description="暂无用户"/>
         <MTable v-else row-key="id" hover stripe :data="rows" :columns="columns">
           <template #is_super_admin="{ row }">
-            <el-tag :type="row.is_super_admin ? 'primary' : 'default'" effect="light">
+            <el-tag :type="row.is_super_admin ? 'primary' : 'info'" effect="light">
               {{ row.is_super_admin ? '超管' : '普通用户' }}
             </el-tag>
           </template>
@@ -30,10 +30,10 @@
           </template>
           <template #action="{ row }">
             <el-space :size="8" separator="|">
-              <el-link underline="never" theme="primary" @click="openEdit(row)">编辑</el-link>
-              <el-link underline="never" theme="primary" @click="openReset(row)">重置密码</el-link>
-              <el-link underline="never" theme="primary" @click="openPermissions(row)">权限</el-link>
-              <el-link underline="never" theme="danger" @click="removeUser(row)">删除</el-link>
+              <el-link underline="never" type="primary" @click="openEdit(row)">编辑</el-link>
+              <el-link underline="never" type="primary" @click="openReset(row)">重置密码</el-link>
+              <el-link underline="never" type="primary" @click="openPermissions(row)">权限</el-link>
+              <el-link underline="never" type="danger" @click="removeUser(row)">删除</el-link>
             </el-space>
           </template>
         </MTable>
@@ -65,7 +65,7 @@
       </el-form-item>
       <div class="manage-dialog-actions">
         <el-button plain @click="createVisible = false">取消</el-button>
-        <el-button type="primary" native-native-type="submit" :loading="creating">创建</el-button>
+        <el-button type="primary" native-type="submit" :loading="creating">创建</el-button>
       </div>
     </el-form>
   </el-dialog>
@@ -78,7 +78,7 @@
       <el-form-item label="启用"><el-switch v-model="editForm.enabled"/></el-form-item>
       <div class="manage-dialog-actions">
         <el-button plain @click="editVisible = false">取消</el-button>
-        <el-button type="primary" native-native-type="submit" :loading="saving">保存</el-button>
+        <el-button type="primary" native-type="submit" :loading="saving">保存</el-button>
       </div>
     </el-form>
   </el-dialog>
@@ -88,7 +88,7 @@
       <el-form-item label="新密码"><el-input v-model="resetForm.password" type="password" placeholder="至少 6 位"/></el-form-item>
       <div class="manage-dialog-actions">
         <el-button plain @click="resetVisible = false">取消</el-button>
-        <el-button type="primary" native-native-type="submit" :loading="resetting">重置</el-button>
+        <el-button type="primary" native-type="submit" :loading="resetting">重置</el-button>
       </div>
     </el-form>
   </el-dialog>

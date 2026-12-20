@@ -93,7 +93,7 @@
               </div>
               <MTable row-key="id" size="small" :data="ipRows" :columns="ipColumns">
                 <template #ip_action="{ row }">
-                  <el-link underline="never" theme="danger" @click="removeIP(row)">删除</el-link>
+                  <el-link underline="never" type="danger" @click="removeIP(row)">删除</el-link>
                 </template>
               </MTable>
             </CardInfo>
@@ -115,7 +115,7 @@
               <el-empty v-if="!inventory?.nics?.length" description="暂无网卡数据（agent 需为上报资产的新版本）"/>
               <MTable v-else row-key="id" size="small" :data="inventory.nics" :columns="nicColumns" max-height="400">
                 <template #state="{ row }">
-                  <el-tag :type="row.state === 'up' ? 'success' : 'default'" light>{{ nicStateLabel(row.state) }}</el-tag>
+                  <el-tag :type="row.state === 'up' ? 'success' : 'info'" light>{{ nicStateLabel(row.state) }}</el-tag>
                 </template>
                 <template #mac="{ row }">{{ row.mac || '-' }}</template>
                 <template #ips="{ row }">{{ row.ips || '-' }}</template>
@@ -203,10 +203,10 @@
                 <template #last_run="{ row }">{{ formatTime(row.last_run_at) }}</template>
                 <template #action="{ row }">
                   <el-space :size="8" separator="|">
-                    <el-link underline="never" theme="primary" @click="pluginAct(row, 'run')">运行</el-link>
-                    <el-link underline="never" v-if="row.running" theme="warning" @click="pluginAct(row, 'stop')">停止</el-link>
-                    <el-link underline="never" v-if="row.enabled" theme="warning" @click="pluginAct(row, 'disable')">禁用</el-link>
-                    <el-link underline="never" v-else theme="primary" @click="pluginAct(row, 'enable')">启用</el-link>
+                    <el-link underline="never" type="primary" @click="pluginAct(row, 'run')">运行</el-link>
+                    <el-link underline="never" v-if="row.running" type="warning" @click="pluginAct(row, 'stop')">停止</el-link>
+                    <el-link underline="never" v-if="row.enabled" type="warning" @click="pluginAct(row, 'disable')">禁用</el-link>
+                    <el-link underline="never" v-else type="primary" @click="pluginAct(row, 'enable')">启用</el-link>
                   </el-space>
                 </template>
               </MTable>
@@ -607,7 +607,7 @@ function formatKB(value: number) {
 function pluginStatusTheme(status: string) {
   if (status === 'running') return 'success';
   if (status === 'failed') return 'danger';
-  if (status === 'disabled') return 'default';
+  if (status === 'disabled') return 'info';
   return 'primary';
 }
 function pluginStatusLabel(status: string) {
@@ -624,7 +624,7 @@ function opsStatusTheme(status: string) {
   if (status === 'success' || status === 'online' || status === 'completed') return 'success';
   if (status === 'failed' || status === 'timeout') return 'danger';
   if (status === 'running') return 'primary';
-  return 'default';
+  return 'info';
 }
 function back() {
   router.push({ path: '/manage/instances', query: route.query.project_id ? { project_id: route.query.project_id } : {} });

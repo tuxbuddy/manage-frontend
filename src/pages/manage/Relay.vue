@@ -94,7 +94,7 @@
           <el-tag :type="pluginStatusTheme(row)" effect="light">{{ pluginStatusLabel(row) }}</el-tag>
         </template>
         <template #enabled="{ row }">
-          <el-tag :type="row.enabled ? 'success' : 'default'" effect="plain">
+          <el-tag :type="row.enabled ? 'success' : 'info'" effect="plain">
             {{ row.enabled ? '启用' : '停用' }}
           </el-tag>
         </template>
@@ -111,7 +111,7 @@
             <div v-if="taskStates[row.id].reason && isFailedTaskStatus(taskStates[row.id].status)" class="relay-task-error">
               {{ taskStates[row.id].reason }}
             </div>
-            <el-link underline="never" theme="primary" @click="goTaskDetail(row)">运维任务详情</el-link>
+            <el-link underline="never" type="primary" @click="goTaskDetail(row)">运维任务详情</el-link>
           </template>
           <div v-else-if="row.last_apply_task_id" class="relay-muted">
             任务 #{{ row.last_apply_task_id }}
@@ -119,12 +119,12 @@
         </template>
         <template #action="{ row }">
           <el-space :size="8" separator="|">
-            <el-link underline="never" theme="primary" @click="openEdit(row)">编辑</el-link>
-            <el-link underline="never" theme="primary" :disabled="applyingId === row.id" @click="applyNode(row)">
+            <el-link underline="never" type="primary" @click="openEdit(row)">编辑</el-link>
+            <el-link underline="never" type="primary" :disabled="applyingId === row.id" @click="applyNode(row)">
               {{ applyingId === row.id ? '下发中…' : '下发' }}
             </el-link>
-            <el-link underline="never" theme="primary" @click="previewYaml(row)">YAML</el-link>
-            <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+            <el-link underline="never" type="primary" @click="previewYaml(row)">YAML</el-link>
+            <el-link underline="never" type="danger" @click="onDelete(row)">删除</el-link>
           </el-space>
         </template>
       </MTable>
@@ -138,7 +138,7 @@
           运行态指标每 {{ RUNTIME_POLL_MS / 1000 }}s 刷新
           <template v-if="runtimeLastAt"> · 最近 {{ runtimeLastAt }}</template>
         </span>
-        <el-link underline="never" v-if="anyTelemetryEnabled" theme="primary" :loading="runtimeLoading" @click="refreshRuntime">刷新状态</el-link>
+        <el-link underline="never" v-if="anyTelemetryEnabled" type="primary" :loading="runtimeLoading" @click="refreshRuntime">刷新状态</el-link>
       </div>
       <div v-if="runtimeError" class="relay-runtime-error">实时指标加载失败，当前显示最近一次状态</div>
       <div
@@ -150,7 +150,7 @@
         <MIcon name="git-branch" class="relay-topology__icon"/>
         <span class="relay-topology__node">{{ item.name }}</span>
         <code class="relay-topology__path">{{ item.node_id }}</code>
-        <el-tag size="small" :type="item.enabled ? 'success' : 'default'" effect="light">
+        <el-tag size="small" :type="item.enabled ? 'success' : 'info'" effect="light">
           {{ item.enabled ? '启用' : '停用' }}
         </el-tag>
         <span class="relay-muted">{{ item.agent_hostname || item.agent_ip || `主机 #${item.agent_id}` }}</span>
@@ -166,7 +166,7 @@
           <span v-else class="relay-muted">未上报</span>
         </template>
         <span v-if="item.linkText" class="relay-topology__link">{{ item.linkText }}</span>
-        <el-link underline="never" theme="primary" class="relay-topology__detail" @click="openNodeDetail(item)">详情</el-link>
+        <el-link underline="never" type="primary" class="relay-topology__detail" @click="openNodeDetail(item)">详情</el-link>
       </div>
     </div>
 
@@ -186,14 +186,14 @@
             <span v-else class="relay-muted">全部服务</span>
           </template>
           <template #enabled="{ row }">
-            <el-tag size="small" :type="row.enabled ? 'success' : 'default'" effect="light">
+            <el-tag size="small" :type="row.enabled ? 'success' : 'info'" effect="light">
               {{ row.enabled ? '启用' : '停用' }}
             </el-tag>
           </template>
           <template #actions="{ row }">
             <el-space :size="8" separator="|">
-              <el-link underline="never" theme="primary" @click="openAclEdit(row)">编辑</el-link>
-              <el-link underline="never" theme="danger" @click="removeAclRule(row)">删除</el-link>
+              <el-link underline="never" type="primary" @click="openAclEdit(row)">编辑</el-link>
+              <el-link underline="never" type="danger" @click="removeAclRule(row)">删除</el-link>
             </el-space>
           </template>
         </MTable>
@@ -400,7 +400,7 @@
 
         <div class="relay-section-head">
           <span class="relay-section-title">上游链路</span>
-          <el-link underline="never" theme="primary" @click="addLink">+ 添加链路</el-link>
+          <el-link underline="never" type="primary" @click="addLink">+ 添加链路</el-link>
         </div>
         <div v-if="!form.links.length" class="relay-empty-row">
           暂无链路；中继/端点节点通常配置一条到上级的链路（如 /dc1/relay-a）。
@@ -419,12 +419,12 @@
             :disabled="!form.ha.enabled"
             style="width: 110px"/>
           <span class="relay-muted">priority</span>
-          <el-link underline="never" theme="danger" @click="form.links.splice(idx, 1)">删除</el-link>
+          <el-link underline="never" type="danger" @click="form.links.splice(idx, 1)">删除</el-link>
         </div>
 
         <div class="relay-section-head">
           <span class="relay-section-title">暴露服务（端点节点）</span>
-          <el-link underline="never" theme="primary" @click="addExpose">+ 添加服务</el-link>
+          <el-link underline="never" type="primary" @click="addExpose">+ 添加服务</el-link>
         </div>
         <div v-if="!form.expose.length" class="relay-empty-row">
           端点节点在这里声明服务名 → 本地地址白名单（禁止裸地址转发）。
@@ -434,12 +434,12 @@
           <el-input v-model="item.addr" placeholder="本地地址 127.0.0.1:18081"/>
           <el-input v-model="item.allow_from_text" placeholder="允许来源前缀，逗号分隔，如 /dc1"/>
           <el-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</el-checkbox>
-          <el-link underline="never" theme="danger" @click="form.expose.splice(idx, 1)">删除</el-link>
+          <el-link underline="never" type="danger" @click="form.expose.splice(idx, 1)">删除</el-link>
         </div>
 
         <div class="relay-section-head">
           <span class="relay-section-title">入口转发（入口节点）</span>
-          <el-link underline="never" theme="primary" @click="addIngress">+ 添加转发</el-link>
+          <el-link underline="never" type="primary" @click="addIngress">+ 添加转发</el-link>
         </div>
         <div v-if="!form.ingress.length" class="relay-empty-row">
           入口节点在这里配置本地端口 → 目标节点服务的转发（A 侧访问入口端口即走多跳隧道）。
@@ -449,7 +449,7 @@
           <el-input v-model="item.target" placeholder="目标节点前缀 /dc1/relay-c/host-d"/>
           <el-input v-model="item.service" placeholder="服务名 http" style="width: 150px"/>
           <el-checkbox v-model="item.e2e" :disabled="!form.e2e.enabled">E2E</el-checkbox>
-          <el-link underline="never" theme="danger" @click="form.ingress.splice(idx, 1)">删除</el-link>
+          <el-link underline="never" type="danger" @click="form.ingress.splice(idx, 1)">删除</el-link>
         </div>
 
         <div class="relay-section-title">限额</div>
@@ -974,9 +974,9 @@ function linkStateLabel(item: { telemetry?: { enabled?: boolean }; runtime?: Rel
   return Number(item.runtime.parentConnected || 0) === 1 ? '上游在线' : '上游断开';
 }
 
-function linkStateTheme(item: { telemetry?: { enabled?: boolean }; runtime?: RelayRuntimeState; hasUpstream?: boolean }): 'success' | 'danger' | 'default' {
-  if (!item.telemetry?.enabled || !item.runtime?.reported) return 'default';
-  if (!item.hasUpstream) return Number(item.runtime.children || 0) > 0 ? 'success' : 'default';
+function linkStateTheme(item: { telemetry?: { enabled?: boolean }; runtime?: RelayRuntimeState; hasUpstream?: boolean }): 'success' | 'danger' | 'info' {
+  if (!item.telemetry?.enabled || !item.runtime?.reported) return 'info';
+  if (!item.hasUpstream) return Number(item.runtime.children || 0) > 0 ? 'success' : 'info';
   return Number(item.runtime.parentConnected || 0) === 1 ? 'success' : 'danger';
 }
 
@@ -1098,11 +1098,11 @@ function taskStatusLabel(status: string): string {
   }
 }
 
-function taskStatusTheme(status: string): 'success' | 'warning' | 'danger' | 'primary' | 'default' {
+function taskStatusTheme(status: string): 'success' | 'warning' | 'danger' | 'primary' | 'info' {
   if (status === 'success') return 'success';
   if (status === 'pending' || status === 'running') return 'primary';
   if (status === 'failed' || status === 'partial_success' || status === 'timeout' || status === 'canceled' || status === 'unknown') return 'danger';
-  return 'default';
+  return 'info';
 }
 
 function isFailedTaskStatus(status: string): boolean {
@@ -1138,11 +1138,11 @@ function pluginStatusLabel(row: RelayNode): string {
 
 function pluginStatusTheme(row: RelayNode): string {
   const plugin = row.plugin;
-  if (!plugin?.reported) return 'default';
+  if (!plugin?.reported) return 'info';
   if (plugin.running) return 'success';
   if (plugin.status === 'failed' || plugin.status === 'crashloop') return 'danger';
   if (plugin.status === 'backoff') return 'warning';
-  return 'default';
+  return 'info';
 }
 
 async function loadIngress() {

@@ -83,7 +83,7 @@
       :ellipsis="true"
       @select-change="(keys: number[]) => (selected = keys)">
       <template #ip="{ row }">
-        <el-link underline="never" theme="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</el-link>
+        <el-link underline="never" type="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</el-link>
       </template>
       <template #status="{ row }">
         <StatusText :status="agentStatusOf(row)" />
@@ -98,9 +98,9 @@
       <template #last_seen="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
       <template #action="{ row }">
         <el-space :size="8" separator="|">
-          <el-link underline="never" theme="primary" @click="openDetail(row)">查看详情</el-link>
-          <el-link underline="never" theme="primary" @click="openTerminal(row)">远程终端</el-link>
-          <el-link underline="never" theme="danger" @click="removeOne(row)">删除主机</el-link>
+          <el-link underline="never" type="primary" @click="openDetail(row)">查看详情</el-link>
+          <el-link underline="never" type="primary" @click="openTerminal(row)">远程终端</el-link>
+          <el-link underline="never" type="danger" @click="removeOne(row)">删除主机</el-link>
         </el-space>
       </template>
     </MTable>
@@ -164,7 +164,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="linkVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="linkSaving">确认</el-button>
+            <el-button type="primary" native-type="submit" :loading="linkSaving">确认</el-button>
           </el-space>
         </div>
       </el-form>
@@ -199,7 +199,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="importVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="importing">导入</el-button>
+            <el-button type="primary" native-type="submit" :loading="importing">导入</el-button>
           </el-space>
         </div>
       </el-form>
@@ -214,7 +214,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
-          <el-input v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2"/>
+          <el-input v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2" type="textarea" />
         </el-form-item>
         <div class="console-dialog-actions">
           <el-space :size="10">

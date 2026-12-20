@@ -17,10 +17,10 @@
       <el-empty v-if="!loading && rows.length === 0" description="暂无部门"/>
       <MTable v-else row-key="id" hover stripe :data="rows" :columns="columns">
         <template #name="{ row }">
-          <el-link underline="never" theme="primary" @click="openDetail(row)">{{ row.name }}</el-link>
+          <el-link underline="never" type="primary" @click="openDetail(row)">{{ row.name }}</el-link>
         </template>
         <template #my_role="{ row }">
-          <el-tag :type="row.my_role === 'member' ? 'default' : 'primary'">{{ roleLabel(row.my_role) }}</el-tag>
+          <el-tag :type="row.my_role === 'member' ? 'info' : 'primary'">{{ roleLabel(row.my_role) }}</el-tag>
         </template>
         <template #action="{ row }">
           <el-space size="small">
@@ -47,11 +47,11 @@
         <el-input v-model="createForm.en_name" placeholder="例如：prod（可选）"/>
       </el-form-item>
       <el-form-item label="描述" name="description">
-        <el-input v-model="createForm.description" :autosize="{ minRows: 2, maxRows: 4 }"/>
+        <el-input v-model="createForm.description" :autosize="{ minRows: 2, maxRows: 4 }" type="textarea" />
       </el-form-item>
       <div class="manage-dialog-actions">
         <el-button plain @click="createVisible = false">取消</el-button>
-        <el-button type="primary" native-native-type="submit" :loading="creating">创建</el-button>
+        <el-button type="primary" native-type="submit" :loading="creating">创建</el-button>
       </div>
     </el-form>
   </el-dialog>
@@ -63,11 +63,11 @@
         <el-input v-model="editForm.name"/>
       </el-form-item>
       <el-form-item label="描述" name="description">
-        <el-input v-model="editForm.description" :autosize="{ minRows: 2, maxRows: 4 }"/>
+        <el-input v-model="editForm.description" :autosize="{ minRows: 2, maxRows: 4 }" type="textarea" />
       </el-form-item>
       <div class="manage-dialog-actions">
         <el-button plain @click="editVisible = false">取消</el-button>
-        <el-button type="primary" native-native-type="submit" :loading="editing">保存</el-button>
+        <el-button type="primary" native-type="submit" :loading="editing">保存</el-button>
       </div>
     </el-form>
   </el-dialog>
@@ -77,7 +77,7 @@
     <div v-loading="membersLoading">
       <MTable row-key="user_id" :data="memberRows" :columns="memberColumns" size="small">
         <template #role="{ row }">
-          <el-tag :type="row.role === 'admin' ? 'primary' : 'default'">{{ row.role }}</el-tag>
+          <el-tag :type="row.role === 'admin' ? 'primary' : 'info'">{{ row.role }}</el-tag>
         </template>
         <template #action="{ row }">
           <!-- 项目所有者与当前登录人不能移除，避免把自己或所有者锁在部门外。 -->
@@ -115,7 +115,7 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" native-native-type="submit" :loading="memberAdding">添加</el-button>
+          <el-button type="primary" native-type="submit" :loading="memberAdding">添加</el-button>
         </el-form-item>
       </el-form>
       <p class="manage-tip">

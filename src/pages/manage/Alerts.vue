@@ -36,9 +36,9 @@
             <template #fired_at="{ row }">{{ formatTime(row.fired_at, 'm') }}</template>
             <template #action="{ row }">
               <el-space :size="8" separator="|">
-                <el-link underline="never" theme="primary" @click="openAlertDetail(row)">查看详情</el-link>
-                <el-link underline="never" v-if="!row.acked_at && isOpenState(row.state)" theme="primary" @click="ackAlert(row)">确认</el-link>
-                <el-link underline="never" v-if="isOpenState(row.state)" theme="danger" @click="resolveAlert(row)">关闭</el-link>
+                <el-link underline="never" type="primary" @click="openAlertDetail(row)">查看详情</el-link>
+                <el-link underline="never" v-if="!row.acked_at && isOpenState(row.state)" type="primary" @click="ackAlert(row)">确认</el-link>
+                <el-link underline="never" v-if="isOpenState(row.state)" type="danger" @click="resolveAlert(row)">关闭</el-link>
               </el-space>
             </template>
           </MTable>
@@ -75,8 +75,8 @@
             </template>
             <template #action="{ row }">
               <el-space :size="8" separator="|">
-                <el-link underline="never" theme="primary" @click="openEditRule(row)">修改</el-link>
-                <el-link underline="never" theme="danger" @click="deleteRule(row)">删除</el-link>
+                <el-link underline="never" type="primary" @click="openEditRule(row)">修改</el-link>
+                <el-link underline="never" type="danger" @click="deleteRule(row)">删除</el-link>
               </el-space>
             </template>
           </MTable>
@@ -111,9 +111,9 @@
               <template #updated_at="{ row }">{{ formatTime(row.updated_at, 'm') }}</template>
               <template #action="{ row }">
                 <el-space :size="8" separator="|">
-                  <el-link underline="never" theme="primary" @click="testChannel(row)">发送测试</el-link>
-                  <el-link underline="never" theme="primary" @click="openEditChannel(row)">修改</el-link>
-                  <el-link underline="never" theme="danger" @click="deleteChannel(row)">删除</el-link>
+                  <el-link underline="never" type="primary" @click="testChannel(row)">发送测试</el-link>
+                  <el-link underline="never" type="primary" @click="openEditChannel(row)">修改</el-link>
+                  <el-link underline="never" type="danger" @click="deleteChannel(row)">删除</el-link>
                 </el-space>
               </template>
             </MTable>
@@ -252,7 +252,7 @@
         <div class="dialog-actions">
           <el-space :size="10">
             <el-button plain @click="ruleDialogVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="ruleSaving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="ruleSaving">保存</el-button>
           </el-space>
         </div>
       </el-form>
@@ -337,7 +337,7 @@
         <div class="dialog-actions">
           <el-space :size="10">
             <el-button plain @click="channelDialogVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="channelSaving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="channelSaving">保存</el-button>
           </el-space>
         </div>
       </el-form>
@@ -953,7 +953,7 @@ function stateLabel(state: string): string {
   }
 }
 
-function stateTheme(state: string): 'danger' | 'primary' | 'success' | 'warning' | 'default' {
+function stateTheme(state: string): 'danger' | 'primary' | 'success' | 'warning' | 'info' {
   switch (state) {
   case 'firing':
     return 'danger';
@@ -964,7 +964,7 @@ function stateTheme(state: string): 'danger' | 'primary' | 'success' | 'warning'
   case 'failed':
     return 'warning';
   default:
-    return 'default';
+    return 'info';
   }
 }
 
@@ -981,7 +981,7 @@ function severityLabel(severity?: string): string {
   }
 }
 
-function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'default' {
+function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'info' {
   switch (severity) {
   case 'critical':
     return 'danger';
@@ -990,7 +990,7 @@ function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'd
   case 'info':
     return 'primary';
   default:
-    return 'default';
+    return 'info';
   }
 }
 

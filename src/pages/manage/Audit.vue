@@ -54,7 +54,7 @@
       <el-empty v-if="!loading && rows.length === 0" description="暂无记录"/>
       <MTable v-else row-key="id" hover stripe table-layout="fixed" :data="tableRows" :columns="columns">
         <template #action_tag="{ row }">
-          <el-tag :type="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" effect="light">{{ auditActionLabel(row.action) }}</el-tag>
+          <el-tag :type="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'info'" effect="light">{{ auditActionLabel(row.action) }}</el-tag>
         </template>
         <template #status_tag="{ row }">
           <el-tag :type="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" effect="light">

@@ -74,7 +74,7 @@
           <code class="event-drawer__evidence-key">{{ row.key }}</code>
           <span class="event-drawer__evidence-value">{{ row.value }}</span>
         </div>
-        <el-link underline="never" theme="primary" class="event-drawer__raw-toggle" @click="rawVisible = !rawVisible">
+        <el-link underline="never" type="primary" class="event-drawer__raw-toggle" @click="rawVisible = !rawVisible">
           {{ rawVisible ? '隐藏原始 JSON' : '查看原始 JSON' }}
         </el-link>
         <pre v-if="rawVisible" class="event-drawer__payload">{{ payloadText }}</pre>

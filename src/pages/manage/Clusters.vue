@@ -35,15 +35,15 @@
 
     <MTable row-key="id" hover stripe :data="filteredRows" :columns="columns" :loading="loading" :empty="`暂无${TERMS.CLUSTER}`">
       <template #name="{ row }">
-        <el-link underline="never" theme="primary" @click="openInstances(row)">{{ row.name }}</el-link>
+        <el-link underline="never" type="primary" @click="openInstances(row)">{{ row.name }}</el-link>
       </template>
       <template #created_at="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
       <template #action="{ row }">
         <el-space :size="8" separator="|">
-          <el-link underline="never" theme="primary" @click="openInstances(row)">{{ TERMS.INSTANCE }}</el-link>
-          <el-link underline="never" theme="primary" @click="openRename(row)">修改名称</el-link>
-          <el-link underline="never" theme="primary" @click="openMapping(row)">映射导入</el-link>
-          <el-link underline="never" theme="danger" @click="openDelete(row)">删除</el-link>
+          <el-link underline="never" type="primary" @click="openInstances(row)">{{ TERMS.INSTANCE }}</el-link>
+          <el-link underline="never" type="primary" @click="openRename(row)">修改名称</el-link>
+          <el-link underline="never" type="primary" @click="openMapping(row)">映射导入</el-link>
+          <el-link underline="never" type="danger" @click="openDelete(row)">删除</el-link>
         </el-space>
       </template>
     </MTable>
@@ -61,12 +61,12 @@
           <el-input v-model="createName" placeholder="请输入名称"/>
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="createDesc" :autosize="{ minRows: 2 }"/>
+          <el-input v-model="createDesc" :autosize="{ minRows: 2 }" type="textarea" />
         </el-form-item>
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="createVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="createSaving">确认</el-button>
+            <el-button type="primary" native-type="submit" :loading="createSaving">确认</el-button>
           </el-space>
         </div>
       </el-form>
@@ -81,7 +81,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="renameVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="renameSaving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="renameSaving">保存</el-button>
           </el-space>
         </div>
       </el-form>
@@ -99,7 +99,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="deleteVisible = false">取消</el-button>
-            <el-button type="danger" native-native-type="submit" :disabled="deleteName !== (deleteRow?.name || '')" :loading="deleteSaving">
+            <el-button type="danger" native-type="submit" :disabled="deleteName !== (deleteRow?.name || '')" :loading="deleteSaving">
               删除
             </el-button>
           </el-space>
@@ -111,7 +111,7 @@
     <el-dialog v-model="mappingVisible" :title="`关联主机 · ${mappingCluster?.name || ''}`"  width="680px" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item label="主机列表（每行：IP 或 UUID，可选第二列固资）">
-          <el-input v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2"/>
+          <el-input v-model="mappingText" :autosize="{ minRows: 8, maxRows: 16 }" placeholder="10.0.0.1,ASSET-001&#10;10.0.0.2" type="textarea" />
         </el-form-item>
         <div class="console-dialog-actions">
           <el-space :size="10">

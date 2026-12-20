@@ -65,7 +65,7 @@
           <el-tag :type="statusTheme(row.status)" effect="light">{{ statusLabel(row.status) }}</el-tag>
         </template>
         <template #enabled="{ row }">
-          <el-tag :type="row.enabled ? 'success' : 'default'" effect="plain">
+          <el-tag :type="row.enabled ? 'success' : 'info'" effect="plain">
             {{ row.enabled ? '启用' : '禁用' }}
           </el-tag>
         </template>
@@ -117,11 +117,11 @@
         </div>
         <el-form-item label="插件 YAML">
           <el-input v-model="installForm.config" :autosize="{ minRows: 6, maxRows: 14 }"
-            placeholder="name: sysinfo-collector&#10;cron: '0 */5 * * * *'&#10;timeout: 60"/>
+            placeholder="name: sysinfo-collector&#10;cron: '0 */5 * * * *'&#10;timeout: 60" type="textarea" />
         </el-form-item>
         <div class="manage-dialog-actions">
           <el-button plain @click="installVisible = false">取消</el-button>
-          <el-button type="primary" native-native-type="submit" :loading="installing">安装</el-button>
+          <el-button type="primary" native-type="submit" :loading="installing">安装</el-button>
         </div>
       </el-form>
     </el-dialog>
@@ -228,7 +228,7 @@ function statusTheme(status: string) {
   switch (status) {
     case 'running': return 'success';
     case 'failed': return 'danger';
-    case 'disabled': return 'default';
+    case 'disabled': return 'info';
     case 'idle': return 'primary';
     default: return 'warning';
   }

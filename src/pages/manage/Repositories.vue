@@ -58,27 +58,27 @@
         </div>
       </template>
       <template #name="{ row }">
-        <el-link underline="never" theme="primary" @click="goDetail(row)">{{ row.name }}</el-link>
+        <el-link underline="never" type="primary" @click="goDetail(row)">{{ row.name }}</el-link>
       </template>
       <template #package_format="{ row }">
         <el-tag :type="row.package_format === 'deb' ? 'warning' : 'primary'" light>{{ row.package_format }}</el-tag>
       </template>
       <template #status="{ row }">
-        <el-tag :type="row.status === 'disabled' ? 'default' : 'success'" light>
+        <el-tag :type="row.status === 'disabled' ? 'info' : 'success'" light>
           {{ row.status === 'disabled' ? '已停用' : '可用' }}
         </el-tag>
       </template>
       <template #updated="{ row }">{{ formatTime(row.updated_at, 'm') }}</template>
       <template #action="{ row }">
         <el-space :size="8" separator="|">
-          <el-link underline="never" theme="primary" @click="goDetail(row)">查看详情</el-link>
+          <el-link underline="never" type="primary" @click="goDetail(row)">查看详情</el-link>
           <el-link underline="never" :disabled="syncingId === row.id" @click="sync(row)">
             {{ syncingId === row.id ? '同步中…' : '同步' }}
           </el-link>
           <el-link underline="never" :disabled="publishingId === row.id" @click="publish(row)">
             {{ publishingId === row.id ? '发布中…' : '发布' }}
           </el-link>
-          <el-link underline="never" theme="danger" @click="onDelete(row)">删除</el-link>
+          <el-link underline="never" type="danger" @click="onDelete(row)">删除</el-link>
         </el-space>
       </template>
     </MTable>
@@ -96,7 +96,7 @@
         粘贴仓库定义 JSON（数组或单条）。字段：name、package_format（rpm/deb）、arch、mirror_path、description，
         可选 system_product、product_version、type、gpg_policy、sync_mode。按 mirror_path 匹配已有仓库并更新。
       </el-alert>
-      <el-input v-model="batchText" :autosize="{ minRows: 10, maxRows: 18 }" placeholder="[{&quot;name&quot;:&quot;oc9-base-x86_64&quot;,…}]"/>
+      <el-input v-model="batchText" :autosize="{ minRows: 10, maxRows: 18 }" placeholder="[{&quot;name&quot;:&quot;oc9-base-x86_64&quot;,…}]" type="textarea" />
       <div v-if="batchPreview.length" class="batch-preview">
         <div class="batch-preview__title">预览 · 共 {{ batchPreview.length }} 条（按 mirror_path 匹配创建或更新）</div>
         <MTable size="small" :data="batchPreview" :columns="previewColumns" max-height="220"/>
@@ -141,12 +141,12 @@
           </el-form-item>
         </div>
         <el-form-item label="描述">
-          <el-input v-model="createForm.description" :autosize="{ minRows: 2 }"/>
+          <el-input v-model="createForm.description" :autosize="{ minRows: 2 }" type="textarea" />
         </el-form-item>
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="createVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="creating">创建</el-button>
+            <el-button type="primary" native-type="submit" :loading="creating">创建</el-button>
           </el-space>
         </div>
       </el-form>
@@ -164,7 +164,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="deleteVisible = false">取消</el-button>
-            <el-button type="danger" native-native-type="submit" :disabled="deleteNameMismatch" :loading="deleteSaving">删除</el-button>
+            <el-button type="danger" native-type="submit" :disabled="deleteNameMismatch" :loading="deleteSaving">删除</el-button>
           </el-space>
         </div>
       </el-form>

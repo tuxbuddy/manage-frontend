@@ -179,7 +179,7 @@ function scanStatusLabel(status: string): string {
 
 function scanStatusTheme(status: string): string {
   const themes: Record<string, string> = { running: 'primary', success: 'success', partial: 'warning', failed: 'danger' };
-  return themes[status] ?? 'default';
+  return themes[status] ?? 'info';
 }
 
 // 扫描横幅：展示最近一次任务的终态摘要（running 由轮询刷新）。
@@ -203,7 +203,7 @@ function severityLabel(severity: string): string {
 
 function severityTheme(severity: string): string {
   const themes: Record<string, string> = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'primary' };
-  return themes[severity] ?? 'default';
+  return themes[severity] ?? 'info';
 }
 
 async function loadSummary() {

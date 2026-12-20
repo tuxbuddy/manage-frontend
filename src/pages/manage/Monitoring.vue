@@ -410,7 +410,7 @@
       </div>
       <MTable row-key="id" size="small" :data="metaRows" :columns="metaColumns">
         <template #meta_action="{ row }">
-          <el-link underline="never" theme="primary" @click="editMeta(row)">编辑</el-link>
+          <el-link underline="never" type="primary" @click="editMeta(row)">编辑</el-link>
         </template>
       </MTable>
     </el-dialog>

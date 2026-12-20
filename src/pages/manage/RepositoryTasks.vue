@@ -58,7 +58,7 @@
 
     <MTable row-key="key" :data="pagedRows" :columns="columns" :loading="loading" stripe hover>
       <template #repository="{ row }">
-        <el-link underline="never" v-if="row.repository_id" theme="primary" @click="goDetail(row)">
+        <el-link underline="never" v-if="row.repository_id" type="primary" @click="goDetail(row)">
           {{ row.repository_name || `仓库 #${row.repository_id}` }}
         </el-link>
         <span v-else>-</span>
@@ -78,7 +78,7 @@
       </template>
       <template #created="{ row }">{{ formatTime(row.created_at) }}</template>
       <template #action="{ row }">
-        <el-link underline="never" theme="primary" @click="openDetail(row)">查看详情</el-link>
+        <el-link underline="never" type="primary" @click="openDetail(row)">查看详情</el-link>
       </template>
     </MTable>
     <el-pagination
@@ -190,14 +190,14 @@ const TYPE_MAP: Record<string, string> = {
   remote_publish: '远程发布',
 };
 
-const STATUS_MAP: Record<string, { text: string; theme: 'success' | 'danger' | 'warning' | 'primary' | 'default' }> = {
+const STATUS_MAP: Record<string, { text: string; theme: 'success' | 'danger' | 'warning' | 'primary' | 'info' }> = {
   pending: { text: '等待执行', theme: 'warning' },
   running: { text: '执行中', theme: 'primary' },
   success: { text: '已完成', theme: 'success' },
   partial_success: { text: '部分成功', theme: 'warning' },
   failed: { text: '失败', theme: 'danger' },
   timeout: { text: '超时', theme: 'danger' },
-  canceled: { text: '已取消', theme: 'default' },
+  canceled: { text: '已取消', theme: 'info' },
 };
 
 function typeText(type: string) {
@@ -207,7 +207,7 @@ function statusText(status: string) {
   return STATUS_MAP[status]?.text || status;
 }
 function statusTheme(status: string) {
-  return STATUS_MAP[status]?.theme || 'default';
+  return STATUS_MAP[status]?.theme || 'info';
 }
 
 const typeOptions = Object.entries(TYPE_MAP).map(([value, label]) => ({ value, label }));

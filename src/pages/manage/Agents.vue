@@ -52,7 +52,7 @@
         <el-tag
           v-for="stat in versionSummary.stats"
           :key="stat.version"
-          :type="stat.latest ? 'success' : stat.commandChannelOk ? 'default' : 'danger'"
+          :type="stat.latest ? 'success' : stat.commandChannelOk ? 'info' : 'danger'"
           effect="light"
           class="agents-version-chip"
           :class="{ 'agents-version-chip--active': versionFilter === stat.version }"
@@ -70,8 +70,8 @@
           ，{{ versionSummary.lowCommand }} 台低于命令通道下限 {{ COMMAND_CHANNEL_MIN_VERSION }}
           （不领取命令任务，下发只会等到超时）
         </template>
-        <el-link underline="never" v-if="versionSummary.lagging" theme="primary" @click="versionFilter = 'lagging'">只看落后</el-link>
-        <el-link underline="never" v-if="versionSummary.lowCommand" theme="danger" @click="versionFilter = 'low'">只看低版本</el-link>
+        <el-link underline="never" v-if="versionSummary.lagging" type="primary" @click="versionFilter = 'lagging'">只看落后</el-link>
+        <el-link underline="never" v-if="versionSummary.lowCommand" type="danger" @click="versionFilter = 'low'">只看低版本</el-link>
       </div>
     </div>
 
@@ -82,8 +82,8 @@
       </template>
       <template #operation>
         <el-space :size="16">
-          <el-link underline="never" theme="primary" @click="upgradeVisible = true">查看升级命令</el-link>
-          <el-link underline="never" theme="primary" @click="filterLagging">筛选落后节点</el-link>
+          <el-link underline="never" type="primary" @click="upgradeVisible = true">查看升级命令</el-link>
+          <el-link underline="never" type="primary" @click="filterLagging">筛选落后节点</el-link>
         </el-space>
       </template>
     </el-alert>
@@ -126,8 +126,8 @@
       <template #last_seen_display="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
       <template #action="{ row }">
         <el-space :size="8" separator="|">
-          <el-link underline="never" v-if="row.status === 'allowed'" theme="danger" @click="changeStatus(row, 'blocked')">封禁</el-link>
-          <el-link underline="never" v-else theme="primary" @click="changeStatus(row, 'allowed')">解禁</el-link>
+          <el-link underline="never" v-if="row.status === 'allowed'" type="danger" @click="changeStatus(row, 'blocked')">封禁</el-link>
+          <el-link underline="never" v-else type="primary" @click="changeStatus(row, 'allowed')">解禁</el-link>
         </el-space>
       </template>
     </MTable>

@@ -51,12 +51,12 @@
           <el-input v-model="form.organization" placeholder="例如：部门组织"/>
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="form.description" :autosize="{ minRows: 2, maxRows: 4 }"/>
+          <el-input v-model="form.description" :autosize="{ minRows: 2, maxRows: 4 }" type="textarea" />
         </el-form-item>
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="editVisible = false">取消</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="saving">保存</el-button>
+            <el-button type="primary" native-type="submit" :loading="saving">保存</el-button>
           </el-space>
         </div>
       </el-form>

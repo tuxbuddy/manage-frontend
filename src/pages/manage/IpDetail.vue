@@ -13,10 +13,10 @@
       <el-empty v-if="!loading && rows.length === 0" description="没有找到该 IP 对应的主机"/>
       <MTable v-else row-key="id" size="small" :data="rows" :columns="columns">
         <template #ip="{ row }">
-          <el-link underline="never" theme="primary" @click="open(row)">{{ row.ip }}</el-link>
+          <el-link underline="never" type="primary" @click="open(row)">{{ row.ip }}</el-link>
         </template>
         <template #action="{ row }">
-          <el-link underline="never" theme="primary" @click="open(row)">查看详情</el-link>
+          <el-link underline="never" type="primary" @click="open(row)">查看详情</el-link>
         </template>
       </MTable>
     </div>

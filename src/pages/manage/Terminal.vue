@@ -23,7 +23,7 @@
         </span>
       </el-tooltip>
       <el-button v-else plain type="danger" @click="disconnect()">断开会话</el-button>
-      <el-tag v-if="session" :type="state === 'active' ? 'success' : 'default'" light>
+      <el-tag v-if="session" :type="state === 'active' ? 'success' : 'info'" light>
         {{ state === 'active' ? '会话中' : '已断开' }} · #{{ session.id }}
       </el-tag>
       <span v-if="session" class="term-hint">主机：{{ currentAgentLabel }}</span>

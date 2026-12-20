@@ -106,7 +106,7 @@
               </template>
               <template #raw_display="{ row }">
                 <span class="monitor-table__raw">{{ row.raw_display }}</span>
-                <el-link underline="never" theme="primary" size="small" @click="openRaw(row)">原始采样</el-link>
+                <el-link underline="never" type="primary" size="small" @click="openRaw(row)">原始采样</el-link>
               </template>
               <template #ts_display="{ row }">{{ row.ts_display }}</template>
             </MTable>

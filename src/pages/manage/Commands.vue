@@ -82,14 +82,14 @@
             <div class="cmd-card__content" :title="row.detail">{{ row.detail || '暂无说明' }}</div>
             <template #footer>
               <div class="cmd-card__actions">
-                <el-link underline="never" theme="primary" hover="color" @click="openRun(row)">执行命令</el-link>
+                <el-link underline="never" type="primary" hover="color" @click="openRun(row)">执行命令</el-link>
                 <el-divider layout="vertical"/>
-                <el-link underline="never" theme="primary" hover="color" @click="copyCommand(row)">复制命令</el-link>
+                <el-link underline="never" type="primary" hover="color" @click="copyCommand(row)">复制命令</el-link>
                 <template v-if="!row.builtin">
                   <el-divider layout="vertical"/>
-                  <el-link underline="never" theme="primary" hover="color" @click="openEdit(row)">修改命令</el-link>
+                  <el-link underline="never" type="primary" hover="color" @click="openEdit(row)">修改命令</el-link>
                   <el-divider layout="vertical"/>
-                  <el-link underline="never" theme="danger" hover="color" @click="removeCommand(row)">删除命令</el-link>
+                  <el-link underline="never" type="danger" hover="color" @click="removeCommand(row)">删除命令</el-link>
                 </template>
               </div>
             </template>
@@ -124,8 +124,8 @@
           <template #created_display="{ row }">{{ formatTime(row.created_at, 'm') }}</template>
           <template #action="{ row }">
             <el-space :size="8" separator="|">
-              <el-link underline="never" theme="primary" @click="openDetail(row)">查看详情</el-link>
-              <el-link underline="never" theme="primary" @click="rerun(row)">重跑</el-link>
+              <el-link underline="never" type="primary" @click="openDetail(row)">查看详情</el-link>
+              <el-link underline="never" type="primary" @click="rerun(row)">重跑</el-link>
             </el-space>
           </template>
         </MTable>
@@ -184,7 +184,7 @@
         <div class="console-dialog-actions">
           <el-space :size="10">
             <el-button plain @click="formVisible = false">关闭</el-button>
-            <el-button type="primary" native-native-type="submit" :loading="saving">提交</el-button>
+            <el-button type="primary" native-type="submit" :loading="saving">提交</el-button>
           </el-space>
         </div>
       </el-form>
@@ -230,7 +230,7 @@
               :ellipsis="true"
               @select-change="(keys: number[]) => (runAgentIds = keys)">
               <template #status="{ row }">
-                <el-tag :type="row.online === 'online' ? 'success' : 'default'" light>{{ row.online === 'online' ? '在线' : '离线' }}</el-tag>
+                <el-tag :type="row.online === 'online' ? 'success' : 'info'" light>{{ row.online === 'online' ? '在线' : '离线' }}</el-tag>
               </template>
             </MTable>
             <p class="cmd-tip">
@@ -707,7 +707,7 @@ function statusHint(row: CommandAction): string {
   return notice ? `${notice.title}：${notice.text}` : '';
 }
 
-function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primary' | 'default' {
+function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primary' | 'info' {
   switch (status) {
     case 'success':
       return 'success';
@@ -718,7 +718,7 @@ function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primar
     case 'running':
       return 'primary';
     default:
-      return 'default';
+      return 'info';
   }
 }
 
