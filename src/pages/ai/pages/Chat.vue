@@ -117,7 +117,7 @@
                 borderless
                 auto-width
                 size="small"
-                placeholder="模型"
+                :placeholder="modelPlaceholder"
                 :popup-props="{ overlayClassName: 'agent-select-dropdown' }"
               >
                 <template #prefixIcon>
@@ -300,6 +300,7 @@ import {
 } from 'tdesign-icons-vue-next';
 
 import { ChatToast } from '@/pages/ai/utils/ChatToast';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import ChatAssistantChunkSegments from '@/pages/ai/components/ChatAssistantChunkSegments.vue';
 import TChatList from '@/pages/ai/components/AiChatList.vue';
 import TChatSender from '@/pages/ai/components/AiChatSender.vue';
@@ -730,6 +731,10 @@ const modelOptions = ref<
   }>
 >([]);
 const selectedModel = ref('');
+// 模型列表加载失败（ai-service 不可用/未配置 LLM）：此前只打 console.warn，
+// 用户在下拉里只看到空白「模型」占位却不知原因——给可见占位与发送拦截提示。
+const modelLoadFailed = ref(false);
+const modelPlaceholder = computed(() => (modelLoadFailed.value ? '模型服务不可用' : '模型'));
 
 /** 当前模型是否声明支持深度思考（模型能力以 /models 的 deep_think 为准）。 */
 const deepThinkSupported = computed(
@@ -763,6 +768,7 @@ async function fetchModels() {
     }));
     selectedModel.value = models[0].id;
   } catch (e) {
+    modelLoadFailed.value = true;
     console.warn('fetch models error', e);
   }
 }
@@ -1915,6 +1921,11 @@ const inputEnter = function (inputValue: string) {
   // 允许"只发附件"：空文本用占位指令，服务端把附件正文注入本轮输入。
   const text = typed || (pending.length > 0 ? '请分析附件' : '');
   if (!text) return;
+  // 模型服务不可用时明说，而不是让消息发出去换一个后端 500
+  if (!selectedModel.value && modelLoadFailed.value) {
+    MessagePlugin.warning('模型服务不可用（AI 服务未运行或未配置模型），请稍后重试或联系管理员');
+    return;
+  }
 
   const userContent: Array<Record<string, unknown>> = [{ type: 'text', data: text }];
   if (pending.length > 0) {

@@ -4,7 +4,7 @@
   <div class="page-container security-page">
     <h3 class="security-intro">
       漏洞管理基于节点已上报的软件包清单在控制面集中匹配漏洞库（OSV.dev），漏洞库不下发节点。
-      扫描默认关闭（vuln.scan_enabled），由管理员在服务端开启后才能手动/定时扫描。
+      扫描默认关闭，由管理员在服务端开启漏洞扫描（vuln.scan_enabled）后才能手动/定时扫描。
     </h3>
 
     <div class="stat-row">
@@ -26,7 +26,7 @@
         <t-option v-for="agent in agentOptions" :key="agent.value" :value="agent.value" :label="agent.label" />
       </t-select>
       <search-box v-model="filters.keyword" placeholder="CVE 编号 / 漏洞 ID / 包名" @submit="reloadFindings" @reset="clearFilters" />
-      <t-tooltip :content="summary?.scan_enabled ? '触发一次项目扫描（异步执行）' : '扫描未启用：需在服务端设置 vuln.scan_enabled=true'">
+      <t-tooltip :content="summary?.scan_enabled ? '触发一次项目扫描（异步执行）' : '扫描未启用：需管理员在服务端配置中开启漏洞扫描（vuln.scan_enabled）'">
         <t-button theme="primary" :disabled="!summary?.scan_enabled || scanSubmitting" :loading="scanSubmitting" @click="onTriggerScan">
           <template #icon><t-icon name="search" /></template>
           立即扫描

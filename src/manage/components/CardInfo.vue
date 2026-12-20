@@ -84,7 +84,8 @@ defineProps({
 
     :deep(.flex-info-group) {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      // 260px 下限：中等宽度（分屏/小窗）也能排两列，不再一行一字段纵向铺到底
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
       gap: 10px 24px;
 
       .flex-info {

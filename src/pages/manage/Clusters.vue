@@ -218,7 +218,8 @@ async function reload() {
         return (data.list || []).map((item) => ({
           key: `${cluster.id}::${item.kernel}`,
           cluster: cluster.name,
-          kernel: item.kernel,
+          // 后端对未上报内核的主机聚合为 "unknown"，界面统一汉化
+          kernel: item.kernel === 'unknown' ? '未知' : item.kernel,
           count: item.count,
         }));
       }),

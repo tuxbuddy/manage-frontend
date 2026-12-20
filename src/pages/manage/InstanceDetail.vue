@@ -52,7 +52,7 @@
             <CardInfo card-title="Agent 能力" id="capability">
               <p class="detail-capability__tip">
                 按版本号的前端判定；推荐版本取自控制面升级清单{{ releaseLatest ? `（${releaseLatest}）` : '（未配置，落后判定暂不可用）' }}。
-                服务端能力门禁（manage-service#62）落地前，命令/运维下发请先核对下表。
+                服务端能力门禁生效前，命令/运维下发请先核对下表。
               </p>
               <t-table row-key="key" size="small" :data="capabilityRows" :columns="capabilityColumns" :bordered="false">
                 <template #state="{ row }">
@@ -165,7 +165,7 @@
             </CardInfo>
 
             <CardInfo card-title="系统信息" id="sysinfo">
-              <t-collapse default-value="mods">
+              <t-collapse :default-value="['mods']">
                 <t-collapse-panel value="mods" :header="`内核模块（${inventory?.patches?.length || 0}）`">
                   <t-table row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns">
                     <template #status="{ row }">{{ moduleStatusLabel(row.status) }}</template>
@@ -194,7 +194,7 @@
 
             <CardInfo card-title="插件管理" id="plugins">
               <div class="detail-toolbar">
-                <span class="detail-muted">启用/禁用/运行通过运维任务下发，agent 需开启 enable_ops 与 allow_plugin_management。</span>
+                <span class="detail-muted">启用/禁用/运行通过运维任务下发，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。</span>
               </div>
               <t-table row-key="id" size="small" :data="plugins" :columns="pluginColumns">
                 <template #status="{ row }">
@@ -214,7 +214,9 @@
             </CardInfo>
           </div>
           <div class="detail-anchor">
-            <t-anchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
+            <!-- TDesign Anchor 回调参数是 { href, title, e } 而非原生事件（e 是原生 MouseEvent）；
+                 必须调用 e.preventDefault() 阻止 #hash 原生跳转，否则会砸掉 hash 路由踢回列表页 -->
+            <t-anchor container=".detail-scroll" @click="(ctx: { e?: MouseEvent }) => ctx?.e?.preventDefault()">
               <t-anchor-item href="#basic" title="基础信息" />
               <t-anchor-item href="#asset" title="资产信息" />
               <t-anchor-item href="#users" title="用户" />
@@ -374,7 +376,7 @@ const capabilityRows = computed(() => {
       name: '命令通道（命令助手 / 工作台下发）',
       state: belowFloor ? 'bad' : 'ok',
       note: belowFloor
-        ? `版本低于 ${COMMAND_CHANNEL_MIN_VERSION}：不领取命令任务，下发只会等到超时（manage-service#62 实证）`
+        ? `版本低于 ${COMMAND_CHANNEL_MIN_VERSION}：不领取命令任务，下发只会等到超时`
         : `版本 ≥ ${COMMAND_CHANNEL_MIN_VERSION}，可领取 command-tasks`,
     },
     {

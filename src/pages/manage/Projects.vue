@@ -1,7 +1,7 @@
 <template>
   <div class="page-container">
   <div class="projects-header">
-    <span class="projects-header__title">部门信息</span>
+    <span class="projects-header__title">全部部门</span>
     <t-button theme="primary" @click="openCreate">
       <template #icon><t-icon name="add" /></template>
       创建部门

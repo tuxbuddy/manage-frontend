@@ -1,5 +1,12 @@
 <template>
   <t-card :bordered="false" title="仓库运维">
+    <!-- IA 引导（r47 评测）：本页是仓库域聚合视图（旧合并页），常规动线已拆分到
+         仓库管理 / 任务总览 / 仓库节点 / 上游源 四个专用页；不删功能，只给指路。 -->
+    <t-alert
+      theme="info"
+      class="ops-guide"
+      message="本页为仓库域聚合视图：常用操作建议使用左侧「仓库管理 / 任务总览 / 仓库节点 / 上游源」专用页面，本页保留全部进阶能力。"
+    />
     <template #actions>
       <t-select v-model="projectId" style="width: 200px" placeholder="项目" @change="loadRepositories">
         <t-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
@@ -1184,4 +1191,8 @@ onMounted(async () => {
     notifyError(error, '初始化失败');
   }
 });
-</script>
+</script><style lang="less" scoped>
+.ops-guide {
+  margin-bottom: 12px;
+}
+</style>

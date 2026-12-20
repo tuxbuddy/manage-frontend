@@ -66,6 +66,8 @@
           width="232px"
           theme="light"
           :value="activeMenu"
+          :expanded="expandedMenus"
+          @expanded-change="(v: string[]) => (expandedMenus = v)"
           :collapsed="collapsed"
           expand-mutually
         >
@@ -103,7 +105,8 @@
       </main>
     </div>
 
-    <t-back-top :target="getScrollParent" theme="circle" size="small" :visible-height="360" :offset="[20, 144]" />
+    <!-- TDesign BackTop 合法 theme 只有 light/primary/dark（此前 circle 触发 prop 校验告警） -->
+    <t-back-top :target="getScrollParent" theme="primary" size="small" :visible-height="360" :offset="[20, 144]" />
 
     <t-dialog v-model:visible="passwordVisible" header="重置密码" :footer="false" width="420px" :close-on-overlay-click="false">
       <t-form :data="passwordForm" label-align="top" @submit="submitPassword">
@@ -125,13 +128,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope } from '@/manage/projectScope';
-import { activeNavPath, visibleNavEntries, type NavEntry } from '@/manage/nav';
+import { activeNavPath, visibleNavEntries, type NavEntry, type NavGroup } from '@/manage/nav';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
 
@@ -159,6 +162,27 @@ function getScrollParent() {
 
 // 菜单 active：按菜单叶子最长前缀匹配，详情页也保持所属菜单高亮（见 nav.ts activeNavPath）。
 const activeMenu = computed(() => activeNavPath(route.path, navEntries.value));
+
+// 分组展开态受控（t-menu 非受控时刷新/直达子路由会整组收起，且个别分区路由
+// 会丢失展开态）：当前路由所属分组始终展开，用户手动展开/收起经事件回写。
+const expandedMenus = ref<string[]>([]);
+function groupValueOfMenuPath(menuPath: string): string | undefined {
+  const group = navEntries.value.find(
+    (entry): entry is NavGroup =>
+      entry.type === 'group' && entry.children.some((child) => child.path === menuPath),
+  );
+  return group?.value;
+}
+watch(
+  activeMenu,
+  (menuPath) => {
+    const group = groupValueOfMenuPath(menuPath);
+    if (group && !expandedMenus.value.includes(group)) {
+      expandedMenus.value = [...expandedMenus.value, group];
+    }
+  },
+  { immediate: true },
+);
 
 const MIN_POINT = 991;
 function autoCollapse() {

@@ -51,7 +51,7 @@
       </t-form>
     </div>
 
-    <footer class="login-copyright">Copyright © 2025 TuxBuddy. All Rights Reserved.</footer>
+    <footer class="login-copyright">Copyright © {{ new Date().getFullYear() }} TuxBuddy. All Rights Reserved.</footer>
   </div>
 </template>
 

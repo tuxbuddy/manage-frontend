@@ -75,6 +75,7 @@
       row-key="id"
       hover
       stripe
+      table-layout="fixed"
       :data="tableRows"
       :columns="columns"
       :loading="loading"
@@ -780,5 +781,29 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 0 16px;
+}
+
+// 状态圆点图例：项级 flex 换行——窄卡下整项挪到下一行，而不是逐字竖排折行
+.dot-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--td-text-color-secondary, rgba(0, 0, 0, 0.6));
+    white-space: nowrap;
+  }
+}
+
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
 </style>

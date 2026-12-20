@@ -79,7 +79,7 @@
     <t-alert v-if="versionSummary.lagging > 0" theme="warning" class="agents-drift-alert">
       <template #message>
         {{ versionSummary.lagging }} 台节点 agent 版本落后（推荐 {{ versionSummary.recommended || '机群最高' }}）。
-        低版本不领取命令任务（manage-service#62），命令下发会一直等到超时——建议按升级入口滚动升级。
+        低版本不领取命令任务，命令下发会一直等到超时——建议按升级入口滚动升级。
       </template>
       <template #operation>
         <t-space size="16px">
@@ -296,7 +296,7 @@ function isLowCommand(agent: Agent): boolean {
 function versionRowTitle(agent: Agent): string {
   const current = (agent.agent_version || '').trim() || UNKNOWN_VERSION;
   const recommended = versionSummary.value.recommended || '-';
-  return `当前 ${current}；推荐版本 ${recommended}；命令通道下限 ${COMMAND_CHANNEL_MIN_VERSION}（低于该版本不领取命令任务，manage-service#62）`;
+  return `当前 ${current}；推荐版本 ${recommended}；命令通道下限 ${COMMAND_CHANNEL_MIN_VERSION}（低于该版本不领取命令任务）`;
 }
 
 function toggleVersionFilter(version: string) {

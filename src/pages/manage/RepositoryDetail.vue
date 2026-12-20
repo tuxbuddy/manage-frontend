@@ -89,7 +89,7 @@
               <t-space size="16px" align="center">
                 <span>同步间隔（分钟）</span>
                 <t-input-number v-model="schedule.interval_sec_min" :min="5" :max="1440" theme="column" style="width: 120px" />
-                <t-switch v-model="schedule.enabled" label="启用" />
+                <t-switch v-model="schedule.enabled" :label="['启用', '停用']" />
                 <t-button variant="outline" :loading="scheduleSaving" @click="saveSchedule">保存计划</t-button>
                 <t-button v-if="schedule.enabled" variant="outline" @click="pauseSchedule">暂停</t-button>
                 <t-button v-else variant="outline" @click="resumeSchedule">恢复</t-button>
@@ -1170,17 +1170,23 @@ function originLabel(origin?: string): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 4px 0 14px;
 
   &__left {
     display: flex;
     gap: 8px;
     align-items: center;
+    // 仓库名不折行：窄视口下省略号而不是把名字拆成两行（oc9-base-/x86_64）
+    min-width: 0;
   }
 
   &__name {
     font-size: 18px;
     font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

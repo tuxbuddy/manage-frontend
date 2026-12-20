@@ -56,7 +56,7 @@
 
     <t-loading :loading="loading" size="small">
       <template v-if="!loading && !overviewCards.length">
-        <t-empty title="该主机在当前周期暂无监控数据（确认 agent 已开启 control_plane.enable_metrics）" />
+        <t-empty title="该主机在当前周期暂无监控数据（主机离线或未开启指标上报）" />
       </template>
 
       <template v-else>

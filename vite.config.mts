@@ -52,7 +52,7 @@ export default ({ mode }) => {
   // 注意：这里是浏览器经 vite 代理后真正请求的目标，必须是可路由的地址；
   // 不要写 0.0.0.0（那只是服务端监听通配地址，不是访问地址）。
   const aiTarget = VITE_AI_TARGET || 'http://127.0.0.1:8000';
-  const { footstone, sysdiagnose } = resolveDevProxyTargets(env);
+  const { footstone, sysdiagnose, service } = resolveDevProxyTargets(env);
   return {
     base: VITE_BASE_URL,
     resolve: {
@@ -139,6 +139,15 @@ export default ({ mode }) => {
       port: 3070,
       host: '0.0.0.0',
       proxy: {
+        // manage-service /api/v1：dev 缺省同源代理（VITE_SERVICE_API 为空），
+        // 免去 service 端 CORS 白名单配置；目标可用 VITE_SERVICE_TARGET 覆盖。
+        // 走原生 fetch SSE，必须保留长连接：禁用任何超时/keep-alive 限制
+        '^/api/v1': {
+          target: service,
+          changeOrigin: true,
+          secure: false,
+          ws: false,
+        },
         // 走原生 fetch SSE，必须保留长连接：禁用任何超时/keep-alive 限制
         '^/api/v2/ai': {
           target: aiTarget,

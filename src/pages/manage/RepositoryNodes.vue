@@ -82,7 +82,7 @@
     </t-table>
       </t-tab-panel>
 
-      <t-tab-panel value="sources" label="Node RPM 安装源">
+      <t-tab-panel value="sources" label="节点 RPM 安装源">
         <SearchBox :show-query="false">
           <t-form-item label="仓库">
             <t-select v-model="sourceRepoId" filterable :options="repoOptions" placeholder="选择仓库" style="width: 320px" @change="loadInstallSources" />
@@ -234,10 +234,10 @@
     </t-dialog>
 
     <!-- 添加安装源 -->
-    <t-dialog v-model:visible="sourceDialogVisible" header="添加 Node RPM 安装源" :footer="false" width="560px" :close-on-overlay-click="false">
+    <t-dialog v-model:visible="sourceDialogVisible" header="添加节点 RPM 安装源" :footer="false" width="560px" :close-on-overlay-click="false">
       <t-form :data="sourceForm" label-align="top" @submit="submitSource">
         <t-form-item label="名称">
-          <t-input v-model="sourceForm.name" placeholder="例如 Node RPM 源" />
+          <t-input v-model="sourceForm.name" placeholder="例如 节点 RPM 源" />
         </t-form-item>
         <t-form-item label="地址" help="节点安装时读取的仓库地址">
           <t-input v-model="sourceForm.url" placeholder="https://mirrors.example.com/node/rpm" />

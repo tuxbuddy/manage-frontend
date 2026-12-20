@@ -83,8 +83,8 @@
           placeholder='例如 restart: {"reason":"maintenance"}；config_push: {"files":[{"path":"/etc/x.conf","content":"..."}]}；file_pull: {"local_path":"/var/log/messages"}；plugin_action: {"plugin":"sysinfo-collector","action":"status"}' />
       </t-form-item>
       <p class="manage-tip">
-        agent 需开启 control_plane.enable_ops；升级/重启/包安装还分别需要 allow_upgrade / allow_restart /
-        allow_package_install。当前集群已开启 enable_ops 与 allow_plugin_management，未开启 allow_restart。
+        节点 agent 需开启运维能力（enable_ops）；升级/重启/包安装还需分别开启
+        allow_upgrade / allow_restart / allow_package_install——以各节点 agent 配置为准。
       </p>
       <div class="manage-dialog-actions">
         <t-button variant="outline" @click="createVisible = false">取消</t-button>

@@ -17,8 +17,8 @@
     <t-alert theme="info">
       通用多跳中继：A 无法直达 D 时按层级前缀逐跳转发（A → B → C → D）。每跳 mTLS + yamux
       多路复用隧道，按节点前缀路由；节点配置默认关闭，保存后点「下发」写入 agent 的 relay
-      插件清单并重启生效（需主机 agent 已分发 relay 插件清单并开启
-      control_plane.allow_plugin_management）。
+      插件清单并重启生效（需主机 agent 已分发 relay 插件清单并开启插件管理能力
+      allow_plugin_management）。
     </t-alert>
 
     <div class="relay-stats">

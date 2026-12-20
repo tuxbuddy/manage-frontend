@@ -29,6 +29,7 @@
                 </t-input>
               </div>
               <div class="metric-select__groups">
+                <t-empty v-if="metricGroups.length === 0" size="small" title="暂无可选指标（当前筛选下没有匹配的指标，或节点尚未上报指标元数据）" />
                 <div v-for="group in metricGroups" :key="group.name" class="metric-select__group">
                   <div class="metric-select__group-name" @click="toggleGroup(group)">
                     {{ group.name }}（{{ group.items.length }}）
@@ -64,7 +65,9 @@
           <span>自动刷新</span>
           <t-switch v-model="autoRefresh" @change="onAutoRefreshChange" />
           <span class="portrait-filter__hint">30s</span>
-          <t-button variant="outline" size="small" @click="restoreFavorite()">恢复收藏</t-button>
+          <t-tooltip content="恢复上次保存的指标选择（未保存过则回到默认指标）">
+            <t-button variant="outline" size="small" @click="restoreFavorite()">恢复已存指标</t-button>
+          </t-tooltip>
         </div>
       </div>
       <div class="portrait-filter__summary">
@@ -106,7 +109,7 @@
         </div>
 
         <t-loading :loading="loading">
-          <t-empty v-if="!loading && series.length === 0" title="该指标在当前周期暂无上报数据（节点需开启 control_plane.enable_metrics）" />
+          <t-empty v-if="!loading && series.length === 0" title="该指标在当前周期暂无上报数据（主机离线或未开启指标上报）" />
           <template v-else>
             <!-- 分组图卡 -->
             <div v-for="group in groupedSeries" :key="group.name" class="chart-group" :id="`group-${group.id}`">
@@ -217,7 +220,7 @@
               <t-empty
                 v-else-if="!bottleneckLoading"
                 :title="bottleneckEmptyTitle"
-                description="无采样不代表无瓶颈——需节点开启 control_plane.enable_metrics 并有主机上报。"
+                description="无采样不代表无瓶颈——请确认主机在线且已开启指标上报。"
               />
             </template>
           </t-loading>
@@ -235,7 +238,7 @@
               size="small"
               clearable
               class="kernel-label-filter"
-              placeholder="标签过滤 k=v,k2=v2"
+              placeholder="按标签过滤，如 env=prod,region=bj"
               @enter="query"
               @clear="query"
             >

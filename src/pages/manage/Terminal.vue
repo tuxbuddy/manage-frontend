@@ -16,9 +16,13 @@
           :label="`${agent.hostname || agent.ip}（${agent.ip}）${agent.online === 'online' ? ' · 在线' : ' · 离线'}`"
         />
       </t-select>
-      <t-button v-if="!connected" theme="primary" :loading="connecting" :disabled="!agentId" @click="connect">
-        连接终端
-      </t-button>
+      <t-tooltip v-if="!connected" :content="agentId ? '建立到目标主机的终端会话' : '请先选择目标主机'" :disabled="!!agentId">
+        <span>
+          <t-button theme="primary" :loading="connecting" :disabled="!agentId" @click="connect">
+            连接终端
+          </t-button>
+        </span>
+      </t-tooltip>
       <t-button v-else variant="outline" theme="danger" @click="disconnect()">断开会话</t-button>
       <t-tag v-if="session" :theme="state === 'active' ? 'success' : 'default'" light>
         {{ state === 'active' ? '会话中' : '已断开' }} · #{{ session.id }}
@@ -28,7 +32,7 @@
 
     <t-alert
       theme="info"
-      message="终端依赖节点 agent 开启 execute_commands + enable_terminal（单机面板本机 agent 默认开启）；节点离线或未开启时不会产生输出。"
+      message="终端依赖节点 agent 开启命令执行与远程终端能力（execute_commands + enable_terminal，单机面板本机 agent 默认开启）；节点离线或未开启时不会产生输出。"
       class="term-notice"
     />
 

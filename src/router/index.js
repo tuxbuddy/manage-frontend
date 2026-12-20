@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 
 import { recordPageContext } from '@/manage/pageContext';
+import { AUTH_MODE, manageSession } from '@/manage/auth';
 
 // 存放动态路由
 // 旧控制面页面已全部下线；保留空数组兼容权限 store 的调用方。
@@ -320,6 +321,22 @@ const router = createRouter({
       behavior: 'smooth',
     };
   },
+});
+
+// 路由级鉴权守卫：未登录不得挂载控制台页面（此前只有 axios 401 事后拦截，
+// 未登录访问 /manage/* 会先挂载页面、发出业务请求、弹「网络异常」后才被弹去登录）。
+//   - storage 模式：token 在 localStorage，可同步判定；
+//   - cookie 模式：HttpOnly 会话前端读不到，刷新后内存用户为空不代表未登录，
+//     放行交给布局层 restoreSession（/auth/me）与 401 拦截器兜底。
+const PUBLIC_MANAGE_PATHS = ['/manage/login', '/manage/sso/redirect', '/manage/sso/callback', '/manage/403'];
+
+router.beforeEach((to) => {
+  if (!to.path.startsWith('/manage') || AUTH_MODE !== 'storage') return true;
+  if (PUBLIC_MANAGE_PATHS.some((p) => to.path === p)) return true;
+  if (!manageSession.isAuthenticated()) {
+    return { path: '/manage/login', query: { redirect: to.fullPath } };
+  }
+  return true;
 });
 
 // 页面上下文：AI 对话要知道"你刚才在看哪个页面"，登录页/AI 页自身不记录。

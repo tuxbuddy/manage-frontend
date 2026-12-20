@@ -4,7 +4,7 @@
   <div class="page-container cmd-page">
     <h3 class="cmd-intro">命令助手为用户提供各种常用且实用操作命令，可按类型筛选命令，选中命令后按表单填写参数并选择主机执行；执行记录支持实时刷新与重跑。</h3>
     <t-alert theme="info" class="cmd-hint">
-      命令由节点 agent 主动拉取执行，节点需开启 <code>execute_commands</code> 且在线。
+      命令由节点 agent 主动拉取执行，节点需开启命令执行能力（<code>execute_commands</code>）且在线。
       未开启或节点离线时，记录会停在「等待执行」，60 分钟内无人领取会自动置为「未执行」——
       命令从未在机器上运行，不是执行超时。
     </t-alert>
@@ -239,7 +239,7 @@
               </template>
             </t-table>
             <p class="cmd-tip">
-              节点需开启 <code>execute_commands</code> 才会领取命令；未开启或离线时记录会停在「等待执行」，
+              节点需开启命令执行能力（<code>execute_commands</code>）才会领取命令；未开启或离线时记录会停在「等待执行」，
               60 分钟后置为「未执行」，不会真正执行。
             </p>
           </t-collapse-panel>

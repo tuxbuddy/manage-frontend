@@ -159,6 +159,8 @@ const getSessionList = async () => {
     if (seq === fetchSeq) {
       sessions.value = [];
       hasMore.value = false;
+      // 失败与「暂无会话」视觉相同会误导用户以为没有历史——补一条可见提示
+      MessagePlugin.warning('会话列表加载失败（AI 服务可能未运行），请稍后重试');
     }
     console.error(e);
   } finally {

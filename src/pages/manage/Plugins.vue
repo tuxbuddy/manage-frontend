@@ -19,7 +19,7 @@
 
     <t-alert
       theme="info"
-      message="插件状态来自 agent 周期上报的清单；启用/禁用/运行需要 agent 开启 control_plane.enable_ops 与 allow_plugin_management，并通过运维任务下发。"
+      message="插件状态来自节点 agent 周期上报的清单；启用/禁用/运行操作经运维任务下发到节点执行，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。"
     />
 
     <div class="plugins-stats">
@@ -52,7 +52,7 @@
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && filtered.length === 0"
-        title="暂无插件数据（节点需开启 control_plane.enable_inventory）" />
+        title="暂无插件数据（节点未上报插件清单，请确认节点 agent 已开启资产上报）" />
       <t-table v-else row-key="row_key" size="small" :data="filtered" :columns="columns">
         <template #agent="{ row }">
           <div>{{ row.hostname || '-' }}</div>

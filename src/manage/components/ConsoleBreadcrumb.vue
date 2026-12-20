@@ -3,7 +3,7 @@
        命令与运维/系统管理），单组页与无分组页只显示自身标题；
        分区直达路由（monitoring/bottleneck 等）按「分组 > 页面 > 分区」三级渲染；
        noBreadcrumb 页面（AI）不渲染。 -->
-  <t-breadcrumb v-if="crumbs.length" :max-item-width="150" class="console-breadcrumb">
+  <t-breadcrumb v-if="crumbs.length" max-item-width="150" class="console-breadcrumb">
     <t-breadcrumb-item v-for="item in crumbs" :key="item.to" :to="item.to">
       {{ item.title }}
     </t-breadcrumb-item>
@@ -54,9 +54,16 @@ const crumbs = computed<Crumb[]>(() => {
 
   const metaTitle = (route.meta?.title as string | undefined) || '';
   // /manage/projects/list 是部门列表，与 /manage/projects（部门信息）区分标题。
-  const title = segments[2] === 'list' ? '全部部门' : TITLES[page] || metaTitle || decodeURIComponent(page);
+  const isProjectList = page === 'projects' && segments[2] === 'list';
+  const title = isProjectList ? '全部部门' : TITLES[page] || metaTitle || decodeURIComponent(page);
   // 分组根节点由 nav.ts 推导（issue #10）：菜单重组后面包屑自动跟随。
   const root = navRootOf(page);
+  // 列表页自身就是终点，不再追加「详情」级（此前会渲染出「全部部门 > 全部部门」）。
+  if (isProjectList) {
+    const listCrumbs: Crumb[] = root ? [{ to: root.to, title: root.title }] : [];
+    listCrumbs.push({ to: route.path, title });
+    return listCrumbs;
+  }
   if (!root) {
     // 无分组页（工作台等单级菜单）：只显示自身标题。
     return [{ to: `/manage/${page}`, title }];

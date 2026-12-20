@@ -57,7 +57,7 @@
 
     <t-loading :loading="loading">
       <t-empty v-if="!loading && rows.length === 0" title="暂无记录" />
-      <t-table v-else row-key="id" hover stripe :data="tableRows" :columns="columns">
+      <t-table v-else row-key="id" hover stripe table-layout="fixed" :data="tableRows" :columns="columns">
         <template #action_tag="{ row }">
           <t-tag :theme="row.action === 'write' ? 'primary' : row.action === 'read' ? 'warning' : 'default'" variant="light">{{ auditActionLabel(row.action) }}</t-tag>
         </template>
@@ -65,6 +65,17 @@
           <t-tag :theme="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" variant="light">
             {{ row.status }}
           </t-tag>
+        </template>
+        <!-- fixed 布局下列宽严格生效（时间列此前被压缩折行）；路径/详情 hover 全文 tooltip -->
+        <template #path="{ row }">
+          <t-tooltip :content="row.path">
+            <span class="audit-cell-ellipsis">{{ row.path }}</span>
+          </t-tooltip>
+        </template>
+        <template #detail_display="{ row }">
+          <t-tooltip :content="row.detail_display">
+            <span class="audit-cell-ellipsis">{{ row.detail_display }}</span>
+          </t-tooltip>
         </template>
       </t-table>
     </t-loading>
@@ -116,13 +127,14 @@ usePublishSelection(() => {
 const columns = [
   { colKey: 'id', title: 'ID', width: 80 },
   { colKey: 'action_tag', title: '类型', width: 90 },
-  { colKey: 'username', title: '用户', width: 120 },
-  { colKey: 'method', title: '方法', width: 90 },
-  { colKey: 'path', title: '路径', ellipsis: true },
-  { colKey: 'status_tag', title: '状态', width: 90 },
-  { colKey: 'ip', title: 'IP', width: 130 },
-  { colKey: 'detail_display', title: '详情', ellipsis: true },
-  { colKey: 'created_display', title: '时间', width: 170 },
+  { colKey: 'username', title: '用户', width: 110 },
+  { colKey: 'method', title: '方法', width: 80 },
+  // fixed 布局：路径给足宽度保证可读（hover 有全文 tooltip），时间列 168 严格生效不再折行。
+  { colKey: 'path', title: '路径', width: 320 },
+  { colKey: 'status_tag', title: '状态', width: 80 },
+  { colKey: 'ip', title: 'IP', width: 120 },
+  { colKey: 'detail_display', title: '详情', width: 160 },
+  { colKey: 'created_display', title: '时间', width: 168 },
 ];
 const tableRows = computed(() =>
   rows.value.map((row) => ({
@@ -194,6 +206,14 @@ onMounted(load);
 </script>
 <style lang="less" scoped>
 @import '@/manage/style/page';
+
+// 路径/详情单元格省略：hover 由外层 t-tooltip 展示全文
+.audit-cell-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .audit-title {
   font-size: 18px;
