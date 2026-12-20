@@ -138,6 +138,15 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Security.vue'),
       },
       {
+        // 安全基线：主机安全防护一期（TuxBuddy#35）——baseline-scanner 插件
+        // 双引擎（oscap+SSG 优先/Lynis 兜底）发现展示；扫描触发默认关，
+        // 需管理员在服务端开启（baseline.scan_enabled）。
+        path: 'security-baseline',
+        name: 'ManageSecurityBaseline',
+        meta: { title: '安全基线' },
+        component: () => import('@/pages/manage/Baseline.vue'),
+      },
+      {
         // 远程终端：会话式 shell（行级输入/输出轮询）。
         path: 'terminal',
         name: 'ManageTerminal',

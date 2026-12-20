@@ -38,6 +38,8 @@ const RUNTIME_SURFACE_BASELINE = [
   'metricMetaApi',
   'opsApi',
   'orgApi',
+  // TuxBuddy#35 一期：安全基线发现面
+  'baselineApi',
   'relayApi',
   'repositoryAIApi',
   'repositoryApi',

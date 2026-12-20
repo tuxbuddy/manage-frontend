@@ -68,7 +68,8 @@ const REPOSITORY_PATHS = [
 
 const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline', '/manage/alerts'];
 // TuxBuddy#32 分期 1：漏洞管理页挂「观测与诊断」组（告警中心之后）。
-const OBSERVATION_LAYER_PATHS2 = ['/manage/security'];
+// TuxBuddy#35 一期：安全基线页挂「观测与诊断」组（漏洞管理之后）。
+const OBSERVATION_LAYER_PATHS2 = ['/manage/security', '/manage/security-baseline'];
 const ALL_MENU_PATHS = [...LEGACY_MENU_PATHS, ...OBSERVATION_LAYER_PATHS, ...OBSERVATION_LAYER_PATHS2];
 
 function groups(): NavGroup[] {
@@ -167,6 +168,7 @@ describe('epic #17 §十 四层观测导航', () => {
       ['/manage/monitoring/kernel-timeline', '内核异常时间线'],
       ['/manage/alerts', '告警中心'],
       ['/manage/security', '漏洞管理'],
+      ['/manage/security-baseline', '安全基线'],
       ['/manage/ai', 'AI 系统诊断'],
     ]);
   });

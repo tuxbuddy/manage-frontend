@@ -138,6 +138,10 @@ export { auditApi, userPermissionApi } from './audit';
 export { securityApi } from './security';
 export type { VulnFinding, VulnScanRun, VulnSummary, VulnFixPlanItem, VulnFixPlan } from './security';
 
+// 安全基线（主机安全防护一期，TuxBuddy#35 / manage-service#116）
+export { baselineApi } from './baseline';
+export type { BaselineFinding, BaselineScanRun, BaselineSummary } from './baseline';
+
 // 告警中心（规则 / 告警实例 / 通知渠道 / 规则模板）
 export { alertApi } from './alerts';
 export type {
