@@ -6,7 +6,7 @@
     </div>
 
     <el-row :gutter="16">
-      <el-col :span="7">
+      <el-col :span="12">
         <CardInfo card-title="业务层级">
           <div class="org-toolbar">
             <el-input
@@ -55,7 +55,7 @@
           </MTable>
         </CardInfo>
       </el-col>
-      <el-col :span="5">
+      <el-col :span="12">
         <CardInfo card-title="部门">
           <div class="org-toolbar">
             <el-input
@@ -291,9 +291,16 @@ onMounted(async () => {
 
 .org-toolbar {
   display: flex;
+  flex-wrap: wrap;  // 窄卡片下换行而不是把输入框压成小方块
   gap: 8px;
   align-items: center;
   margin-bottom: 10px;
+
+  .el-input,
+  .el-select {
+    // EP 控件无 TDesign 的最小宽保护，压缩下会退化成只剩箭头的小方块
+    flex-shrink: 0;
+  }
 }
 
 .org-name {
