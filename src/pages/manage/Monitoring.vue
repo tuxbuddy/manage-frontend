@@ -157,17 +157,17 @@
               v-if="bottleneckError"
               type="error"
               class="kernel-alert"
-              message="系统瓶颈分布加载失败，请稍后重试或检查服务状态。"/>
+              title="系统瓶颈分布加载失败，请稍后重试或检查服务状态。"/>
             <template v-else>
               <el-alert
                 v-if="bottleneckPartialError.length"
                 type="warning"
                 class="kernel-alert"
-                :message="`部分资源指标加载失败（${bottleneckPartialError.join('、')}），分档仅包含成功加载的资源。`"/>
+                :title="`部分资源指标加载失败（${bottleneckPartialError.join('、')}），分档仅包含成功加载的资源。`"/>
               <el-alert
                 v-if="bottleneckRows.length && bottleneckNoDataLabels.length"
                 class="kernel-alert"
-                :message="`${bottleneckNoDataLabels.join('、')} 在窗口内无采样数据——这不代表没有瓶颈。`"/>
+                :title="`${bottleneckNoDataLabels.join('、')} 在窗口内无采样数据——这不代表没有瓶颈。`"/>
               <div v-if="bottleneckRows.length" class="bottleneck-list">
                 <div v-for="row in bottleneckRows" :key="row.metric" class="bottleneck-item">
                   <div class="bottleneck-item__head">
@@ -243,11 +243,11 @@
             v-if="kernelError"
             type="error"
             class="kernel-alert"
-            message="延迟直方图加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
+            title="延迟直方图加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
           <el-alert
             v-else-if="!kernelLoading && kernelDistributions.length === 0"
             class="kernel-alert"
-            message="窗口内暂无直方图数据——节点可能未启用 eBPF 采集或内核不支持对应探针；这不代表延迟为 0。"/>
+            title="窗口内暂无直方图数据——节点可能未启用 eBPF 采集或内核不支持对应探针；这不代表延迟为 0。"/>
           <div v-else class="chart-grid">
             <HistogramChart
               v-for="card in kernelCards"
@@ -296,17 +296,17 @@
             v-if="kernelEventsError"
             type="error"
             class="kernel-alert"
-            message="内核事件加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
+            title="内核事件加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
           <template v-else>
             <el-alert
               v-if="kernelDegradedNotice"
               type="warning"
               class="kernel-alert"
-              :message="kernelDegradedNotice"/>
+              :title="kernelDegradedNotice"/>
             <el-alert
               v-else-if="!kernelLoading && kernelEvents.length === 0"
               class="kernel-alert"
-              message="窗口内暂无内核事件上报。无事件不代表无异常——仅表示该时段没有事件进入摄取链路。"/>
+              title="窗口内暂无内核事件上报。无事件不代表无异常——仅表示该时段没有事件进入摄取链路。"/>
             <div v-if="kernelEventGroups.length" class="kernel-timeline">
               <div v-for="group in kernelEventGroups" :key="group.day" class="kernel-timeline__day">
                 <div class="kernel-timeline__date">{{ group.label }}</div>

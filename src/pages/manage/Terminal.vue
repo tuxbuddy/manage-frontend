@@ -31,7 +31,7 @@
 
     <el-alert
       type="info"
-      message="终端依赖节点 agent 开启命令执行与远程终端能力（execute_commands + enable_terminal，单机面板本机 agent 默认开启）；节点离线或未开启时不会产生输出。"
+      title="终端依赖节点 agent 开启命令执行与远程终端能力（execute_commands + enable_terminal，单机面板本机 agent 默认开启）；节点离线或未开启时不会产生输出。"
       class="term-notice"/>
 
     <div class="term-screen">

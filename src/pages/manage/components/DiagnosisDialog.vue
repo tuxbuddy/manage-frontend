@@ -5,19 +5,19 @@
        approval_token（拒绝 reason 原文进对话框，不吞回执）。
        模板只来自 GET /api/v1/diagnosis-templates（白名单），加载失败如实报错、不虚构模板。 -->
   <el-dialog
-    :visible="visible"
+    :model-value="visible"
     title="按需诊断"
     
     width="640px"
     :close-on-click-modal="false"
-    @visible-change="onVisibleChange">
+    @update:model-value="onVisibleChange">
     <!-- 未创建：创建表单 -->
     <template v-if="!task">
       <el-alert
         v-if="loadError"
         type="error"
         class="diag-dialog__alert"
-        message="诊断模板加载失败，暂不能发起诊断（模板必须来自服务端白名单）。"/>
+        title="诊断模板加载失败，暂不能发起诊断（模板必须来自服务端白名单）。"/>
       <el-form label-position="top">
         <el-form-item label="目标节点">
           <el-input :value="agentLabel" disabled/>
@@ -35,7 +35,7 @@
             v-model="durationSec"
             :min="1"
             :max="durationMax"
-            :steps="10"
+            :step="10"
             style="width: 100%"
             :disabled="loadError"/>
         </el-form-item>
@@ -49,7 +49,7 @@
         v-if="submitError"
         type="error"
         class="diag-dialog__alert"
-        :message="submitError"/>
+        :title="submitError"/>
       <div class="diag-dialog__actions">
         <el-space :size="10">
           <el-button plain @click="close">取消</el-button>

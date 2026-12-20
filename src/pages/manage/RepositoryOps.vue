@@ -5,7 +5,7 @@
     <el-alert
       type="info"
       class="ops-guide"
-      message="本页为仓库域聚合视图：常用操作建议使用左侧「仓库管理 / 任务总览 / 仓库节点 / 上游源」专用页面，本页保留全部进阶能力。"/>
+      title="本页为仓库域聚合视图：常用操作建议使用左侧「仓库管理 / 任务总览 / 仓库节点 / 上游源」专用页面，本页保留全部进阶能力。"/>
     <template #actions>
       <el-select v-model="projectId" style="width: 200px" placeholder="项目" @change="loadRepositories">
         <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name"/>
@@ -335,7 +335,7 @@
         <el-button type="primary" :disabled="!inventoryPreview" @click="confirmInventory">确认导入</el-button>
       </div>
       <el-alert v-if="inventoryPreview" type="info"
-        :message="`匹配 ${inventoryPreview.matched}/${inventoryPreview.total}，缺失 ${inventoryPreview.missing.length} 条`"/>
+        :title="`匹配 ${inventoryPreview.matched}/${inventoryPreview.total}，缺失 ${inventoryPreview.missing.length} 条`"/>
     </el-dialog>
 
     <el-dialog v-model="aiVisible" :title="`AI 分析 · #${aiCurrent?.id || ''}`"  width="760px">

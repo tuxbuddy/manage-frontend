@@ -92,7 +92,7 @@
 
       <!-- ============ 通知渠道 ============ -->
       <el-tab-pane name="channels"  label="通知渠道">
-        <el-alert v-if="!isSuperAdmin" type="info" message="通知渠道为全局配置，仅超级管理员可查看和修改。"/>
+        <el-alert v-if="!isSuperAdmin" type="info" title="通知渠道为全局配置，仅超级管理员可查看和修改。"/>
         <template v-else>
           <div class="alert-toolbar">
             <el-button type="primary" @click="openCreateChannel">
@@ -139,7 +139,7 @@
             <div class="detail-item"><span>通知时间</span><b>{{ detail.notified_at ? formatTime(detail.notified_at) : '-' }}</b></div>
           </div>
           <p v-if="detail.summary" class="alert-summary">{{ detail.summary }}</p>
-          <el-alert v-if="detail.notify_error" type="warning" :message="`通知失败：${detail.notify_error}`"/>
+          <el-alert v-if="detail.notify_error" type="warning" :title="`通知失败：${detail.notify_error}`"/>
           <p v-if="detail.suppressed_reason" class="alert-tip">自动诊断抑制原因：<code>{{ detail.suppressed_reason }}</code></p>
           <h4 class="detail-title">证据快照</h4>
           <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>

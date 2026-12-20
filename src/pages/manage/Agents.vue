@@ -144,7 +144,7 @@
     </p>
 
     <!-- 升级入口（issue #13 判据 3）：控制台不直接执行脚本，给可复制的一键命令 -->
-    <el-dialog :visible="upgradeVisible" title="升级 Agent"  width="720px" :close-on-click-modal="false" @close="upgradeVisible = false">
+    <el-dialog v-model="upgradeVisible" title="升级 Agent"  width="720px" :close-on-click-modal="false" @close="upgradeVisible = false">
       <div class="agents-upgrade">
         <p class="agents-upgrade__tip">
           升级脚本在 manage 仓库 <code>scripts/</code> 目录（本控制台只读不执行）：
