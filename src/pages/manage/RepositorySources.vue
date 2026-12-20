@@ -176,7 +176,7 @@ const saving = ref(false);
 const editing = ref<UpstreamProfile | null>(null);
 const form = reactive({
   name: '',
-  system_product: 'OpenCloudOS',
+  system_product: '',
   product_version: '',
   channel: '',
   url_template: '',
@@ -210,7 +210,7 @@ function openCreate() {
   editing.value = null;
   Object.assign(form, {
     name: '',
-    system_product: 'OpenCloudOS',
+    system_product: '',
     product_version: '',
     channel: '',
     url_template: '',

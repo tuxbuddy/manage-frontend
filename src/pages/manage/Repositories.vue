@@ -316,11 +316,18 @@ const previewColumns = [
 const BATCH_SAMPLE = JSON.stringify(
   [
     {
-      name: 'oc9-base-x86_64',
+      name: 'rhel9-base-x86_64',
       package_format: 'rpm',
       arch: 'x86_64',
-      mirror_path: '/repo/oc9/x86_64',
-      description: 'OpenCloudOS 9 基础源',
+      mirror_path: '/repo/rhel9/x86_64',
+      description: 'RHEL 9 基础源（示例：rpm 系任意发行版均可）',
+    },
+    {
+      name: 'ubuntu22-main',
+      package_format: 'deb',
+      arch: 'x86_64',
+      mirror_path: '/repo/ubuntu22/main',
+      description: 'Ubuntu 22 main 源（示例：deb 系）',
     },
   ],
   null,
