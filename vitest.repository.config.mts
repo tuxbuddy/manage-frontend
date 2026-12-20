@@ -15,6 +15,13 @@ export default defineConfig({
   },
   plugins: [vue(), vueJsx(), svgLoader()],
   test: {
+    server: {
+      deps: {
+        // Vitest 5 + Vite 8 默认把 node_modules 外部化交给 Node 原生 ESM：
+        // element-plus 引用 CJS 的 @popperjs/core 具名导出、tdesign 的 CSS 导入会失败，这里显式内联。
+        inline: [/element-plus/, /@element-plus/, /tdesign-vue-next/, /tdesign-icons-vue-next/, /@tdesign-vue-next/, /@popperjs/],
+      },
+    },
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./scripts/vitest.setup.storage.ts'],
