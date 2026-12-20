@@ -27,6 +27,11 @@
       <el-form-item label="关键字">
         <el-input v-model="keyword" clearable placeholder="名称、通道或描述" @enter="reload"/>
       </el-form-item>
+      <el-form-item label="发行版">
+        <el-select v-model="productFilter" clearable placeholder="全部发行版" style="width: 180px">
+          <el-option v-for="item in productOptions" :key="item" :value="item" :label="item"/>
+        </el-select>
+      </el-form-item>
     </SearchBox>
 
     <MTable
@@ -62,6 +67,49 @@
       :close-on-click-modal="false"
       destroy-on-close>
       <el-form :model="form" label-position="top" @submit.prevent="submitForm">
+        <template v-if="!editing && cascadeProducts.length">
+          <div class="cascade-block">
+            <div class="cascade-block__title">从内置模板创建：选发行版 → 版本 → 站点源，自动生成下方表单</div>
+            <div class="form-grid">
+              <el-form-item label="发行版">
+                <el-select v-model="cascadeProduct" placeholder="选择发行版" style="width: 100%" @change="onCascadeChange">
+                  <el-option v-for="item in cascadeProducts" :key="item" :value="item" :label="item"/>
+                </el-select>
+              </el-form-item>
+              <el-form-item label="版本">
+                <el-select
+                  v-model="cascadeVersion"
+                  placeholder="选择版本"
+                  style="width: 100%"
+                  filterable
+                  allow-create
+                  default-first-option
+                  :disabled="!cascadeProduct">
+                  <el-option v-for="item in cascadeVersions" :key="item" :value="item" :label="versionLabel(item)"/>
+                </el-select>
+              </el-form-item>
+              <el-form-item label="站点源">
+                <el-select
+                  v-model="cascadeProfileId"
+                  placeholder="先选发行版"
+                  style="width: 100%"
+                  :disabled="!cascadeProduct">
+                  <el-option
+                    v-for="item in cascadeProfiles"
+                    :key="item.id"
+                    :value="item.id"
+                    :label="item.name"/>
+                </el-select>
+              </el-form-item>
+            </div>
+            <el-button
+              type="primary"
+              plain
+              :disabled="!cascadeProfileId"
+              @click="applyCascadeTemplate">填充到下方表单</el-button>
+          </div>
+          <el-divider/>
+        </template>
         <el-form-item label="名称" help="必填">
           <el-input v-model="form.name" placeholder="例如 Rocky Linux 9 内网源"/>
         </el-form-item>
@@ -126,9 +174,68 @@ import SearchBox from '@/manage/components/SearchBox.vue';
 const router = useRouter();
 const { projectId, bindScope } = useProjectScope();
 
-const rows = ref<UpstreamProfile[]>([]);
+const allRows = ref<UpstreamProfile[]>([]);
 const loading = ref(false);
 const keyword = ref('');
+// 发行版筛选：17+ 条内置源平铺难找，按系统/产品一键收敛
+const productFilter = ref('');
+const productOptions = computed(() =>
+  Array.from(new Set(allRows.value.map((row) => row.system_product).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+);
+const rows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return allRows.value
+    .filter((item) => {
+      if (productFilter.value && item.system_product !== productFilter.value) return false;
+      if (!kw) return true;
+      return (
+        item.name.toLowerCase().includes(kw) ||
+        (item.channel || '').toLowerCase().includes(kw) ||
+        (item.description || '').toLowerCase().includes(kw)
+      );
+    })
+    .sort((a, b) => (a.system_product || '').localeCompare(b.system_product || ''));
+});
+// 级联选择数据源（含内置模板）：发行版 → 版本 → 站点源
+const cascadeProduct = ref('');
+const cascadeVersion = ref('');
+const cascadeProfileId = ref<number | undefined>();
+const cascadeProducts = computed(() =>
+  Array.from(new Set(allRows.value.map((row) => row.system_product).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+);
+const cascadeProfiles = computed(() => allRows.value.filter((row) => row.system_product === cascadeProduct.value));
+const cascadeVersions = computed(() => {
+  const set = new Set<string>();
+  cascadeProfiles.value.forEach((row) => parseVersions(row.supported_versions).forEach((v) => set.add(v)));
+  return Array.from(set);
+});
+// API 里 supported_versions 可能是数组或 JSON 字符串（DB 列直接透传），统一归一为数组
+function parseVersions(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === 'string' && value.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+// 代号 → 人类可读版本（Ubuntu 套件代号；rpm 系主版本原样展示）
+const VERSION_LABELS: Record<string, string> = {
+  jammy: '22.04 LTS (jammy)',
+  noble: '24.04 LTS (noble)',
+  plucky: '25.04 (plucky)',
+  questing: '25.10 (questing)',
+  resolute: '26.04 LTS (resolute)',
+  bookworm: '12 (bookworm)',
+  trixie: '13 (trixie)',
+  V10SP3: 'V10SP3',
+};
+function versionLabel(v: string): string {
+  return VERSION_LABELS[v] || v;
+}
 
 const columns = [
   { colKey: 'name', title: '名称', width: 200 },
@@ -146,6 +253,7 @@ const enabledCount = computed(() => rows.value.filter((row) => row.enabled).leng
 
 function clearFilters() {
   keyword.value = '';
+  productFilter.value = '';
   reload();
 }
 
@@ -155,15 +263,7 @@ async function reload() {
   try {
     const data = await repositoryProfileApi.list(projectId.value);
     const list = data.list || [];
-    const kw = keyword.value.trim().toLowerCase();
-    rows.value = kw
-      ? list.filter(
-          (item) =>
-            item.name.toLowerCase().includes(kw) ||
-            (item.channel || '').toLowerCase().includes(kw) ||
-            (item.description || '').toLowerCase().includes(kw),
-        )
-      : list;
+    allRows.value = list;
   } catch (error: any) {
     notifyError(error, '加载上游源失败');
   } finally {
@@ -206,8 +306,37 @@ function toPatternArray(text: string): string[] {
     .filter(Boolean);
 }
 
+function onCascadeChange() {
+  // 换发行版后清版本/站点源，避免跨发行版残留
+  cascadeVersion.value = '';
+  cascadeProfileId.value = undefined;
+}
+
+/** 选中站点源+版本后自动填充表单：URL 模板替换 {version}，其余字段原样带出。 */
+function applyCascadeTemplate() {
+  const profile = allRows.value.find((row) => row.id === cascadeProfileId.value);
+  if (!profile) return;
+  const version = cascadeVersion.value || parseVersions(profile.supported_versions)[0] || '';
+  Object.assign(form, {
+    name: `${profile.system_product} ${versionLabel(version) || version}${profile.channel ? ` ${profile.channel}` : ''}`,
+    system_product: profile.system_product,
+    product_version: version,
+    channel: profile.channel || '',
+    url_template: (profile.url_template || '').replace('{version}', version),
+    package_format: profile.package_format || 'rpm',
+    arch: profile.arch || 'x86_64',
+    include_packages: parsePatternLines(profile.include_packages),
+    exclude_packages: parsePatternLines(profile.exclude_packages),
+    description: profile.description || '',
+    enabled: true,
+  });
+}
+
 function openCreate() {
   editing.value = null;
+  cascadeProduct.value = '';
+  cascadeVersion.value = '';
+  cascadeProfileId.value = undefined;
   Object.assign(form, {
     name: '',
     system_product: '',
@@ -337,5 +466,21 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 0 16px;
+}
+</style>
+
+<style lang="less" scoped>
+.cascade-block {
+  padding: 12px 14px;
+  margin-bottom: 4px;
+  background: #f6f9ff;
+  border: 1px solid var(--el-color-primary-light-8);
+  border-radius: 6px;
+
+  &__title {
+    margin-bottom: 10px;
+    color: var(--el-text-color-secondary);
+    font-size: 13px;
+  }
 }
 </style>

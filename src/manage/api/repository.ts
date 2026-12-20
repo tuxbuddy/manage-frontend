@@ -290,6 +290,8 @@ export interface UpstreamProfile {
   enabled: boolean;
   /** 平台内置模板（project 0 种子）：全项目只读可见，编辑/删除入口应隐藏。 */
   builtin?: boolean;
+  /** 内置模板可选版本（URL {version} 的合法值，如 jammy/noble；空 = 不限）。 */
+  supported_versions?: string[];
 }
 
 export const repositoryProfileApi = {
