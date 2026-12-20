@@ -1,5 +1,7 @@
 import { fileURLToPath, URL } from 'node:url';
 import vue from '@vitejs/plugin-vue';
+import Components from 'unplugin-vue-components/vite';
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 import vueJsx from '@vitejs/plugin-vue-jsx';
 import { defineConfig } from 'vitest/config';
 import svgLoader from 'vite-svg-loader';
@@ -13,7 +15,7 @@ export default defineConfig({
     },
     dedupe: ['vue', 'tdesign-icons-vue-next'],
   },
-  plugins: [vue(), vueJsx(), svgLoader()],
+  plugins: [vue(), vueJsx(), Components({ resolvers: [ElementPlusResolver({ importStyle: 'css' })], dts: false }), svgLoader()],
   test: {
     server: {
       deps: {

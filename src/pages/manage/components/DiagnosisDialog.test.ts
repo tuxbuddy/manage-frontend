@@ -4,9 +4,11 @@
 //   3. 高危模板走 grant → approval_token 两步流，中低风险保持 approved=true；
 //      审批拒绝 reason（params_mismatch/consumed/expired/…）原文进对话框；
 //   4. 创建后轮询任务状态 → 回看 evidence/制品 → 导出故障案例（ai-service）。
+// r48 Element Plus 迁移：组件改用 el-dialog/el-form/el-select/el-input-number/el-checkbox，
+// 测试改为操作组件 v-model（emit update:modelValue）；提示改为 element-plus ElMessage。
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { ElMessage } from 'element-plus';
 import DiagnosisDialog from './DiagnosisDialog.vue';
 
 const apiMocks = vi.hoisted(() => ({
@@ -32,9 +34,14 @@ vi.mock('@/manage/api', () => ({
 
 vi.mock('@/manage/notify', () => ({ notifyError: vi.fn() }));
 
-vi.mock('tdesign-vue-next/es/message', () => ({
-  MessagePlugin: { warning: vi.fn(), success: vi.fn(), error: vi.fn() },
-}));
+// 只替换 ElMessage（提示插件）；组件渲染所需的 Element Plus 导出经 importOriginal 保留。
+vi.mock('element-plus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('element-plus')>();
+  return {
+    ...actual,
+    ElMessage: { warning: vi.fn(), success: vi.fn(), error: vi.fn() },
+  };
+});
 
 // 形状对齐 GET /api/v1/diagnosis-templates（Go 结构体字段名，无 json tag）。
 const TEMPLATES = [
@@ -75,58 +82,33 @@ function taskFixture(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const stubs = {
-  TDialog: {
-    props: ['visible', 'header', 'footer', 'width'],
-    emits: ['visible-change'],
-    template: '<div data-test="dialog"><slot /></div>',
-  },
-  TForm: { template: '<form><slot /></form>' },
-  TFormItem: { props: ['label', 'help'], template: '<div class="stub-form-item"><slot /></div>' },
-  TSelect: {
-    props: ['options', 'modelValue', 'disabled', 'filterable', 'placeholder'],
-    emits: ['update:modelValue'],
-    template:
-      '<select data-test="tpl-select" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)">' +
-      '<option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>',
-  },
-  TInputNumber: {
-    props: ['modelValue', 'min', 'max', 'disabled', 'steps'],
-    emits: ['update:modelValue'],
-    template:
-      '<input data-test="duration" type="number" :value="modelValue" :min="min" :max="max" ' +
-      ':disabled="disabled" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
-  },
-  TCheckbox: {
-    props: ['modelValue', 'disabled'],
-    emits: ['update:modelValue'],
-    template:
-      '<label><input data-test="approve" type="checkbox" :checked="modelValue" :disabled="disabled" ' +
-      '@change="$emit(\'update:modelValue\', $event.target.checked)" /><slot /></label>',
-  },
-  TInput: { props: ['value', 'disabled'], template: '<input :value="value" :disabled="disabled" />' },
-  TButton: {
-    props: ['size', 'variant', 'theme', 'disabled', 'loading'],
-    emits: ['click'],
-    template:
-      '<button :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
-  },
-  TAlert: { props: ['theme', 'message'], template: '<div class="stub-alert">{{ message }}</div>' },
-  TTag: { props: ['theme', 'variant'], template: '<span><slot /></span>' },
-  TDescriptions: { template: '<div><slot /></div>' },
-  TDescriptionsItem: { props: ['label', 'span'], template: '<div><slot /></div>' },
-  TSpace: { template: '<span><slot /></span>' },
-};
-
 function mountDialog() {
   return mount(DiagnosisDialog, {
     props: { visible: true, agentId: 42, projectId: 7 },
-    global: { stubs },
+    global: { stubs: { MIcon: true } },
   });
 }
 
-function findButton(wrapper: ReturnType<typeof mountDialog>, text: string) {
+type DialogWrapper = ReturnType<typeof mountDialog>;
+
+function findButton(wrapper: DialogWrapper, text: string) {
   return wrapper.findAll('button').find((item) => item.text().includes(text));
+}
+
+// Element Plus 受控组件的 v-model 交互辅助（替代旧 TDesign stub 的 setValue）。
+async function selectTemplate(wrapper: DialogWrapper, value: string) {
+  wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', value);
+  await flushPromises();
+}
+
+async function setDuration(wrapper: DialogWrapper, value: number) {
+  wrapper.findComponent({ name: 'ElInputNumber' }).vm.$emit('update:modelValue', value);
+  await flushPromises();
+}
+
+async function approveCheckbox(wrapper: DialogWrapper) {
+  wrapper.findComponent({ name: 'ElCheckbox' }).vm.$emit('update:modelValue', true);
+  await flushPromises();
 }
 
 beforeEach(() => {
@@ -159,22 +141,23 @@ describe('模板白名单选择器', () => {
     const wrapper = mountDialog();
     await flushPromises();
     expect(apiMocks.diagnosisApi.templates).toHaveBeenCalledOnce();
-    const options = wrapper.findAll('option');
+    const select = wrapper.findComponent({ name: 'ElSelect' });
+    const options = select.props('options') as Array<{ value: string; label: string }>;
     expect(options).toHaveLength(2);
-    expect(options[0].text()).toContain('cpu_profile');
-    expect(options[0].text()).toContain('中风险');
-    expect(options[1].text()).toContain('net_path');
-    expect(options[1].text()).toContain('高风险');
-    expect((wrapper.find('[data-test="tpl-select"]').element as HTMLSelectElement).value).toBe('cpu_profile');
+    expect(options[0].label).toContain('cpu_profile');
+    expect(options[0].label).toContain('中风险');
+    expect(options[1].label).toContain('net_path');
+    expect(options[1].label).toContain('高风险');
+    expect(select.props('modelValue')).toBe('cpu_profile');
     // 时长缺省 60s（模板 DefaultDurationSec=0 → 全局缺省）
-    expect((wrapper.find('[data-test="duration"]').element as HTMLInputElement).value).toBe('60');
+    expect(wrapper.findComponent({ name: 'ElInputNumber' }).props('modelValue')).toBe(60);
   });
 
   it('模板加载失败时如实报错并禁用创建（不虚构模板）', async () => {
     apiMocks.diagnosisApi.templates.mockRejectedValue(new Error('boom'));
     const wrapper = mountDialog();
     await flushPromises();
-    expect(wrapper.find('.stub-alert').text()).toContain('白名单');
+    expect(wrapper.find('.diag-dialog__alert').text()).toContain('白名单');
     expect(findButton(wrapper, '发起诊断')!.attributes('disabled')).toBeDefined();
     expect(apiMocks.diagnosisApi.create).not.toHaveBeenCalled();
   });
@@ -185,39 +168,33 @@ describe('创建校验（与后端拒绝顺序同构）', () => {
     const wrapper = mountDialog();
     await flushPromises();
     await findButton(wrapper, '发起诊断')!.trigger('click');
-    expect(MessagePlugin.warning).toHaveBeenCalledWith(expect.stringContaining('审批'));
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('审批'));
     expect(apiMocks.diagnosisApi.create).not.toHaveBeenCalled();
   });
 
   it('高风险模板未获超管审批时拒绝创建', async () => {
     const wrapper = mountDialog();
     await flushPromises();
-    await wrapper.find('[data-test="tpl-select"]').setValue('net_path');
-    const approve = wrapper.find('[data-test="approve"]');
-    (approve.element as HTMLInputElement).checked = true;
-    await approve.trigger('change');
+    await selectTemplate(wrapper, 'net_path');
+    await approveCheckbox(wrapper);
     await findButton(wrapper, '发起诊断')!.trigger('click');
-    expect(MessagePlugin.warning).toHaveBeenCalledWith(expect.stringContaining('超级管理员'));
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('超级管理员'));
     expect(apiMocks.diagnosisApi.create).not.toHaveBeenCalled();
   });
 });
 
 // 填表：选模板 → 设时长 → 勾审批确认（高危/中低风险共用）。
 async function fillForm(
-  wrapper: ReturnType<typeof mountDialog>,
+  wrapper: DialogWrapper,
   opts: { template?: string; duration?: number } = {},
 ) {
   if (opts.template) {
-    await wrapper.find('[data-test="tpl-select"]').setValue(opts.template);
+    await selectTemplate(wrapper, opts.template);
   }
   if (opts.duration !== undefined) {
-    const duration = wrapper.find('[data-test="duration"]');
-    (duration.element as HTMLInputElement).value = String(opts.duration);
-    await duration.trigger('input');
+    await setDuration(wrapper, opts.duration);
   }
-  const approve = wrapper.find('[data-test="approve"]');
-  (approve.element as HTMLInputElement).checked = true;
-  await approve.trigger('change');
+  await approveCheckbox(wrapper);
 }
 
 describe('高危审批凭证流（manage-service#48：grant → approval_token）', () => {
@@ -249,7 +226,7 @@ describe('高危审批凭证流（manage-service#48：grant → approval_token�
     expect(grantOrder).toBeLessThan(createOrder);
     // 创建响应即展示任务面板
     expect(wrapper.text()).toContain('待下发');
-    expect(wrapper.find('.stub-alert').exists()).toBe(false);
+    expect(wrapper.find('.diag-dialog__alert').exists()).toBe(false);
   });
 
   it('中低风险模板：不走 grant，单次创建携带 approved=true（旧行为不变）', async () => {
@@ -284,7 +261,7 @@ describe('高危审批凭证流（manage-service#48：grant → approval_token�
     await flushPromises();
 
     expect(apiMocks.diagnosisApi.create).not.toHaveBeenCalled();
-    const alert = wrapper.find('.stub-alert');
+    const alert = wrapper.find('.diag-dialog__alert');
     expect(alert.exists()).toBe(true);
     // reason 码 + 中文说明 + 后端原文，三者都在（不吞回执）。
     expect(alert.text()).toContain('params_mismatch');
@@ -307,7 +284,7 @@ describe('高危审批凭证流（manage-service#48：grant → approval_token�
 
     // grant 已发出且成功，create 携带其 token 后被消费处拒绝。
     expect(apiMocks.diagnosisApi.grantApproval).toHaveBeenCalledOnce();
-    const alert = wrapper.find('.stub-alert');
+    const alert = wrapper.find('.diag-dialog__alert');
     expect(alert.exists()).toBe(true);
     expect(alert.text()).toContain('consumed');
     expect(alert.text()).toContain('审批凭证已被使用');
@@ -323,7 +300,7 @@ describe('高危审批凭证流（manage-service#48：grant → approval_token�
     await findButton(wrapper, '发起诊断')!.trigger('click');
     await flushPromises();
 
-    const alert = wrapper.find('.stub-alert');
+    const alert = wrapper.find('.diag-dialog__alert');
     expect(alert.exists()).toBe(true);
     expect(alert.text()).toContain('HTTP 500');
   });
@@ -338,11 +315,11 @@ describe('高危审批凭证流（manage-service#48：grant → approval_token�
     await fillForm(wrapper, { template: 'net_path', duration: 30 });
     await findButton(wrapper, '发起诊断')!.trigger('click');
     await flushPromises();
-    expect(wrapper.find('.stub-alert').exists()).toBe(true);
+    expect(wrapper.find('.diag-dialog__alert').exists()).toBe(true);
 
-    await wrapper.find('[data-test="tpl-select"]').setValue('cpu_profile');
+    await selectTemplate(wrapper, 'cpu_profile');
     await flushPromises();
-    expect(wrapper.find('.stub-alert').exists()).toBe(false);
+    expect(wrapper.find('.diag-dialog__alert').exists()).toBe(false);
   });
 });
 
@@ -353,12 +330,8 @@ describe('创建 → 轮询 → 回看 → 导出案例', () => {
     await flushPromises();
 
     // 自定义时长 30s
-    const duration = wrapper.find('[data-test="duration"]');
-    (duration.element as HTMLInputElement).value = '30';
-    await duration.trigger('input');
-    const approve = wrapper.find('[data-test="approve"]');
-    (approve.element as HTMLInputElement).checked = true;
-    await approve.trigger('change');
+    await setDuration(wrapper, 30);
+    await approveCheckbox(wrapper);
 
     await findButton(wrapper, '发起诊断')!.trigger('click');
     await flushPromises();
@@ -410,7 +383,7 @@ describe('创建 → 轮询 → 回看 → 导出案例', () => {
     await findButton(wrapper, '导出故障案例')!.trigger('click');
     await flushPromises();
     expect(apiMocks.diagnosisApi.exportCase).toHaveBeenCalledWith(5, { project_id: 7 });
-    expect(MessagePlugin.success).toHaveBeenCalledWith('故障案例已导出');
+    expect(ElMessage.success).toHaveBeenCalledWith('故障案例已导出');
   });
 
   it('失败任务展示节点回传的 message（拒绝原因可见，不止状态标签）', async () => {
@@ -423,9 +396,7 @@ describe('创建 → 轮询 → 回看 → 导出案例', () => {
         unload_confirmed: true,
       }),
     });
-    const approve = wrapper.find('[data-test="approve"]');
-    (approve.element as HTMLInputElement).checked = true;
-    await approve.trigger('change');
+    await approveCheckbox(wrapper);
     await findButton(wrapper, '发起诊断')!.trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('失败');
@@ -435,9 +406,7 @@ describe('创建 → 轮询 → 回看 → 导出案例', () => {
   it('非终态任务可取消（cancel 端点 + 状态刷新）', async () => {
     const wrapper = mountDialog();
     await flushPromises();
-    const approve = wrapper.find('[data-test="approve"]');
-    (approve.element as HTMLInputElement).checked = true;
-    await approve.trigger('change');
+    await approveCheckbox(wrapper);
     await findButton(wrapper, '发起诊断')!.trigger('click');
     await flushPromises();
 
