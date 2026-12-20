@@ -1,11 +1,11 @@
 <template>
   <!-- 节点准入：套用 OCM 列表页模式（统计行 + search-box + 着色状态 + 链接操作），
-       保留 15s 自动刷新与封禁/解禁/踢下线逻辑。
+       保留 15s 自动刷新与封禁/解禁逻辑。
        issue #13 增补 agent 版本漂移视图：版本分布（按版本计数）+ 漂移高亮
        （推荐 vs 落后）+ 低版本命令通道告警 + 升级入口；列表改为整机群
        客户端筛选（版本分布与版本筛选都要全量视图，服务端没有版本参数）。 -->
   <div class="page-container">
-    <ToolBox tips="封禁后节点心跳与任务下发都会被拒绝；踢下线仅断开旧 TCP 连接，节点会自动重连。">
+    <ToolBox tips="封禁后节点心跳与任务下发都会被拒绝。">
       <template #left>
         <t-button variant="outline" @click="load({ withRelease: true })">
           <template #icon><t-icon name="refresh" /></template>
@@ -129,7 +129,6 @@
         <t-space size="8px" separator="|">
           <t-link v-if="row.status === 'allowed'" theme="danger" @click="changeStatus(row, 'blocked')">封禁</t-link>
           <t-link v-else theme="primary" @click="changeStatus(row, 'allowed')">解禁</t-link>
-          <t-link v-if="row.online === 'online'" theme="warning" @click="kick(row)">踢下线</t-link>
         </t-space>
       </template>
     </t-table>
@@ -369,16 +368,6 @@ async function changeStatus(row: Agent, next: 'allowed' | 'blocked') {
     await load({ silent: true });
   } catch (error: any) {
     notifyError(error, '操作失败');
-  }
-}
-
-async function kick(row: Agent) {
-  try {
-    await manageApi.kickAgent(row.id);
-    MessagePlugin.success('已断开旧 TCP 连接');
-    await load({ silent: true });
-  } catch (error: any) {
-    notifyError(error, '踢下线失败（仅超管可用）');
   }
 }
 

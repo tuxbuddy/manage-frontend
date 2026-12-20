@@ -108,8 +108,6 @@ export const manageApi = {
     get<PageData<Agent>>('/api/v1/agents', params as Record<string, unknown>),
   updateAgentStatus: (id: number, status: 'allowed' | 'blocked') =>
     patch<{ agent: Agent }>(`/api/v1/agents/${id}/status`, { status }),
-  agentConnection: (id: number) => get<{ connected: boolean }>(`/api/v1/agents/${id}/connection`),
-  kickAgent: (id: number) => post<{ ok: boolean }>(`/api/v1/agents/${id}/kick`),
   // 升级通道状态（清单最新版本 / fleet 升级事件）：版本漂移视图的推荐版本来源。
   releaseStatus: () => get<AgentReleaseStatus>('/api/v1/agent-releases/status'),
 };
