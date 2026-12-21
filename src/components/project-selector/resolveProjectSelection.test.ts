@@ -51,4 +51,18 @@ describe('resolveProjectSelection', () => {
       name: '全部项目',
     });
   });
+
+  it('falls back to the default selection for an unknown cur_project_id', () => {
+    expect(resolveProjectSelection({ cur_project_id: 'deleted-project' }, projects)).toEqual({
+      id: 'all',
+      name: '全部项目',
+    });
+  });
+
+  it('falls back to the default selection for an unknown search query project', () => {
+    expect(resolveProjectSelection({ searchQuery: '{"project_id":"missing"}' }, projects)).toEqual({
+      id: 'all',
+      name: '全部项目',
+    });
+  });
 });

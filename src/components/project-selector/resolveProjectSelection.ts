@@ -37,11 +37,13 @@ const resolveProjectSelection = (
   }
 
   if (!currentProjectId) return defaultSelection;
+  // 失效/不可见项目 id（项目被删、无权访问或本地缓存过期）必须回退到
+  // 默认选择：此前会返回「生效 id + 全部项目名称」，界面显示全部项目却
+  // 带着旧 id 过滤，列表恒为空且用户难以察觉。
+  const matched = projects.find((project) => project.id === currentProjectId);
+  if (!matched) return defaultSelection;
 
-  return {
-    id: currentProjectId,
-    name: projects.find(project => project.id === currentProjectId)?.name || defaultSelection.name,
-  };
+  return { id: matched.id, name: matched.name };
 };
 
 export default resolveProjectSelection;
