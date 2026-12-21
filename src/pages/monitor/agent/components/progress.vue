@@ -16,7 +16,7 @@
         </template>
         返回最新
       </t-tag>
-      <div v-loading="loading" class="monitorMarkDownText" :id="id"></div>
+      <div ref="markDownTextRef" v-loading="loading" class="monitorMarkDownText"></div>
     </div>
   </div>
 </template>
@@ -45,7 +45,7 @@ const props = defineProps({
   },
 });
 const emit = defineEmits(['share', 'backNew']);
-const id = ref('markDownText');
+const markDownTextRef = ref<HTMLElement | null>(null);
 const loading = ref(false);
 const markDownText = ref('');
 watch(
@@ -67,19 +67,23 @@ watch(
 
 const initPage = (content) => {
   loading.value = true;
-  markDownText.value = renderProgressMarkdown(content);
-  const input: any = document.querySelector(`#${id.value}`);
-  const shadowRoot = input?.shadowRoot;
-
-  const htmlContent = `<style>${markdownStyles}</style><div class="markdown-content">${markDownText.value}</div>`;
-
-  if (!shadowRoot) {
-    const inputRoot = input.attachShadow({mode: 'open'});
-    inputRoot.innerHTML = htmlContent;
-  } else {
-    shadowRoot.innerHTML = htmlContent;
+  try {
+    markDownText.value = renderProgressMarkdown(content || '');
+    // 通过组件自身 ref 定位节点：此前用全局固定 id + document.querySelector，
+    // 同页多个进展组件会命中第一个节点（Shadow DOM 串实例）或空引用崩溃。
+    const input = markDownTextRef.value;
+    if (!input) return;
+    const htmlContent = `<style>${markdownStyles}</style><div class="markdown-content">${markDownText.value}</div>`;
+    const shadowRoot = input.shadowRoot;
+    if (!shadowRoot) {
+      const inputRoot = input.attachShadow({ mode: 'open' });
+      inputRoot.innerHTML = htmlContent;
+    } else {
+      shadowRoot.innerHTML = htmlContent;
+    }
+  } finally {
+    loading.value = false;
   }
-  loading.value = false;
 };
 
 
