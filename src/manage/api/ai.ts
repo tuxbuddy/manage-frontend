@@ -36,6 +36,63 @@ export interface LegacyAIMessage {
   attachments?: LegacyAIAttachment[];
 }
 
+type SSEParser = {
+  feed: (chunk: string) => void;
+  finish: () => void;
+};
+
+/**
+ * 增量 SSE 解析器：跨网络分片缓存行、按空行派发事件、支持多行 data，
+ * 流结束时冲刷末尾无换行事件。此前每个 data: 行立即解析，丢掉末尾
+ * 无换行事件且无法处理标准多行 data。
+ */
+function createSSEParser(onEvent: (event: string, data: string) => void): SSEParser {
+  let buffer = '';
+  let event = '';
+  let dataLines: string[] = [];
+
+  const dispatch = () => {
+    if (dataLines.length > 0) {
+      onEvent(event, dataLines.join('\n'));
+    }
+    event = '';
+    dataLines = [];
+  };
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '') {
+      dispatch();
+      return;
+    }
+    if (line.startsWith(':')) return; // 心跳注释行
+    if (line.startsWith('event:')) {
+      event = line.slice(6).trim();
+      return;
+    }
+    if (line.startsWith('data:')) {
+      const value = line.slice(5);
+      dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
+    }
+  };
+
+  return {
+    feed(chunk: string) {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      lines.forEach(processLine);
+    },
+    finish() {
+      if (buffer) {
+        processLine(buffer);
+        buffer = '';
+      }
+      dispatch();
+    },
+  };
+}
+
 export const aiLegacyApi = {
   config: () => get<{ configured: boolean; model: string }>('/api/v1/ai/config'),
   listSessions: () => get<{ list: LegacyAISession[] }>('/api/v1/ai/sessions'),
@@ -98,37 +155,28 @@ export const aiLegacyApi = {
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = '';
-    let event = '';
+    const parser = createSSEParser((event, data) => {
+      if (data.trim() === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(data);
+        if (event === 'session' && parsed.session_id) {
+          handlers.onSession?.(parsed.session_id);
+        } else if (event === 'error') {
+          handlers.onError?.(parsed.error || 'AI 调用失败');
+        } else if (parsed.delta) {
+          handlers.onDelta(parsed.delta);
+        }
+      } catch {
+        // ignore malformed keep-alive lines
+      }
+    });
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const rawLine of lines) {
-        const line = rawLine.trimEnd();
-        if (line.startsWith('event:')) {
-          event = line.slice(6).trim();
-          continue;
-        }
-        if (!line.startsWith('data:')) continue;
-        const data = line.slice(5).trim();
-        if (data === '[DONE]') return;
-        try {
-          const parsed = JSON.parse(data);
-          if (event === 'session' && parsed.session_id) {
-            handlers.onSession?.(parsed.session_id);
-          } else if (event === 'error') {
-            handlers.onError?.(parsed.error || 'AI 调用失败');
-          } else if (parsed.delta) {
-            handlers.onDelta(parsed.delta);
-          }
-        } catch {
-          // ignore malformed keep-alive lines
-        }
-      }
+      parser.feed(decoder.decode(value, { stream: true }));
     }
+    parser.feed(decoder.decode());
+    parser.finish();
   },
 };
 
@@ -219,57 +267,54 @@ export const aiApi = {
   ): Promise<void> =>
     new Promise<void>((resolve) => {
       void (async () => {
-        const response = await fetch(`${AI_BASE}/chat`, {
-          ...authFetchOptions({
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-          }),
-          body: JSON.stringify(payload),
-        });
-        if (!response.ok || !response.body) {
-          const text = await response.text();
-          handlers.onError?.(text || `HTTP ${response.status}`);
+        try {
+          const response = await fetch(`${AI_BASE}/chat`, {
+            ...authFetchOptions({
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+            }),
+            body: JSON.stringify(payload),
+          });
+          if (!response.ok || !response.body) {
+            const text = await response.text();
+            handlers.onError?.(text || `HTTP ${response.status}`);
+            return;
+          }
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          const parser = createSSEParser((event, data) => {
+            let parsed: Record<string, unknown> = {};
+            try {
+              parsed = JSON.parse(data) as Record<string, unknown>;
+            } catch {
+              return;
+            }
+            if (event === 'data' && typeof parsed.session_id === 'string') {
+              handlers.onSession?.(parsed.session_id);
+            } else if (event === 'text' && typeof parsed.delta === 'string') {
+              handlers.onDelta(parsed.delta);
+            } else if (event === 'thinking' && typeof parsed.delta === 'string') {
+              handlers.onThinking?.(parsed.delta);
+            } else if (event === 'tool_call' && typeof parsed.tool_name === 'string') {
+              handlers.onTool?.(parsed.tool_name);
+            } else if (event === 'error') {
+              handlers.onError?.(String(parsed.message ?? '对话失败'));
+            }
+          });
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parser.feed(decoder.decode(value, { stream: true }));
+          }
+          parser.feed(decoder.decode());
+          parser.finish();
+        } catch (error) {
+          // 网络异常 / 读取中断 / 中止：必须回调 onError 并 resolve，
+          // 此前异步 IIFE 未捕获拒绝，Promise 永不结束导致界面一直加载。
+          handlers.onError?.(error instanceof Error ? error.message : String(error));
+        } finally {
           resolve();
-          return;
         }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let event = '';
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const rawLine of lines) {
-          const line = rawLine.trimEnd();
-          if (line.startsWith('event:')) {
-            event = line.slice(6).trim();
-            continue;
-          }
-          if (!line.startsWith('data:')) continue;
-          const data = line.slice(5).trim();
-          let parsed: Record<string, unknown> = {};
-          try {
-            parsed = JSON.parse(data) as Record<string, unknown>;
-          } catch {
-            continue;
-          }
-          if (event === 'data' && typeof parsed.session_id === 'string') {
-            handlers.onSession?.(parsed.session_id);
-          } else if (event === 'text' && typeof parsed.delta === 'string') {
-            handlers.onDelta(parsed.delta);
-          } else if (event === 'thinking' && typeof parsed.delta === 'string') {
-            handlers.onThinking?.(parsed.delta);
-          } else if (event === 'tool_call' && typeof parsed.tool_name === 'string') {
-            handlers.onTool?.(parsed.tool_name);
-          } else if (event === 'error') {
-            handlers.onError?.(String(parsed.message ?? '对话失败'));
-          }
-        }
-      }
-      resolve();
-        })();
-  }),
+      })();
+    }),
 };
