@@ -98,7 +98,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
 import { formatTime } from '@/manage/format';
@@ -212,6 +212,11 @@ async function loadSummary() {
   } catch (error: any) {
     notifyError(error, '加载基线概览失败');
   }
+  // 首次加载/手动触发后若扫描仍在进行，补上轮询（此前只在 onMounted 调
+  // schedulePoll，而当时 summary 尚未返回，导致进行中的任务永远不刷新）。
+  if (!pollDisposed && summary.value?.last_run?.status === 'running' && !pollTimer) {
+    schedulePoll();
+  }
 }
 
 async function loadAgents() {
@@ -300,26 +305,39 @@ async function onTriggerScan() {
 
 // 扫描进行中时低频轮询刷新横幅与列表（20s，无则一次定时器都不留）。
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollDisposed = false;
+
+function clearPollTimer() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
 function schedulePoll() {
-  if (summary.value?.last_run?.status !== 'running') return;
+  if (pollDisposed || summary.value?.last_run?.status !== 'running') return;
   pollTimer = setTimeout(() => {
+    pollTimer = null;
     loadSummary().finally(() => {
-      if (summary.value?.last_run?.status !== 'running' && pollTimer) {
+      // 卸载后不再续期，也不触发收尾刷新（否则会在页面销毁后继续发请求）。
+      if (pollDisposed) return;
+      if (summary.value?.last_run?.status !== 'running') {
         reloadFindings();
         reloadScans();
-        pollTimer = null;
-        return;
       }
-      schedulePoll();
     });
   }, 20000);
 }
+
+onBeforeUnmount(() => {
+  pollDisposed = true;
+  clearPollTimer();
+});
 
 onMounted(() => {
   bindScope();
   loadAgents();
   reloadAll();
-  schedulePoll();
 });
 </script>
 
