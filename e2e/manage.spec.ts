@@ -168,8 +168,9 @@ test('主机详情三页签展示资产、清单、插件与监控数据', async
 
   // 命令助手页签：执行记录 + 运维任务
   await page.locator('.el-tabs__item', { hasText: '命令助手' }).click();
-  await expect(page.locator('main').getByText('执行记录').first()).toBeVisible();
-  await expect(page.locator('main').getByText('运维任务').first()).toBeVisible();
+  const commands = page.getByRole('tabpanel', { name: '命令助手' });
+  await expect(commands.getByText('执行记录', { exact: true })).toBeVisible();
+  await expect(commands.getByText('运维任务', { exact: true })).toBeVisible();
 });
 
 test('插件页聚合展示节点插件并暴露控制入口', async ({ page, request }) => {
@@ -361,7 +362,7 @@ test('中继管理页支持新建、下发与清单预览（关闭指标无轮�
   await page.locator('main').getByText('YAML', { exact: true }).first().click();
   await expect(page.locator('.relay-yaml')).toContainText('name: relay');
   await expect(page.locator('.relay-yaml')).toContainText(`node_id: ${nodeId}`);
-  await page.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
 
   // 下发：生成 plugin_action configure 运维任务。
   await page.locator('main').getByText('下发', { exact: true }).first().click();
@@ -590,14 +591,14 @@ test('中继管理页开启指标后展示运行态、下发失败原因与 YAML
   await expect(page.getByText('待下发（+1 / -1）')).toBeVisible();
   await expect(page.locator('.relay-diff-line.is-del')).toContainText('push_interval: 30s');
   await expect(page.locator('.relay-diff-line.is-add')).toContainText('push_interval: 10s');
-  await page.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(page.getByText('待下发（+1 / -1）')).toBeHidden();
 
   appliedYaml = currentYaml;
   await rootTableRow2.getByText('YAML', { exact: true }).click();
   await expect(page.getByText('一致', { exact: true })).toBeVisible();
   await expect(page.getByText('当前配置与最近成功下发内容一致。', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
 });
 
 test('中继管理页控制面签发证书来源、状态展示与一键签发', async ({ page, request }) => {
