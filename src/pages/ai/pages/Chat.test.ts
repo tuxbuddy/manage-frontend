@@ -97,6 +97,39 @@ describe('AI chat stream cleanup', () => {
     expect(wrapper.emitted('session-finished')).toBeUndefined();
   });
 
+  it('processes a final SSE event without a trailing newline at EOF', async () => {
+    const encoder = new TextEncoder();
+    let readOnce = false;
+    const reader = {
+      cancel: vi.fn().mockResolvedValue(undefined),
+      read: vi.fn(async () => {
+        if (readOnce) return { done: true, value: undefined };
+        readOnce = true;
+        return { done: false, value: encoder.encode('event: data\ndata: {"session_id":"s-stream-1"}') };
+      }),
+    };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = shallowMount(Chat, {
+      global: {
+        stubs: {
+          TButton: true,
+          TChatList: { template: '<div><slot name="footer" /></div>' },
+          TChatSender: TChatSenderStub,
+          TOption: true,
+          TSelect: true,
+        },
+      },
+    });
+    wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'hello');
+
+    await vi.waitFor(() => {
+      expect(wrapper.emitted('session-finished')).toEqual([[{ sessionId: 's-stream-1' }]]);
+    });
+    wrapper.unmount();
+  });
+
   it('stops only the stream that belongs to the visible session', async () => {
     const createPendingReader = () => ({
       cancel: vi.fn().mockResolvedValue(undefined),

@@ -2205,14 +2205,15 @@ const handleData = async (
       const { done, value } = await reader.read();
       if (done) {
         isStreamFinished = true;
-        break readLoop;
+        // 冲刷 TextDecoder 与末尾无换行的半行，避免最后一个事件（如 done）被丢弃。
+        buffer += decoder.decode();
+        if (buffer && !buffer.endsWith('\n')) buffer += '\n';
+      } else {
+        if (controller.signal.aborted) {
+          break readLoop;
+        }
+        buffer += decoder.decode(value, { stream: true });
       }
-      if (controller.signal.aborted) {
-        break readLoop;
-      }
-
-      const textChunk = decoder.decode(value, { stream: true });
-      buffer += textChunk;
 
       // 按行分割处理 SSE：每段为 event: <类型> 下一行 data: {"content": "..."}
       const lines = buffer.split('\n');
@@ -2491,6 +2492,7 @@ const handleData = async (
           scheduleAutoFollow();
         }
       }
+      if (done) break readLoop;
     }
 
     if (controller.signal.aborted || isUnmounted) return;
