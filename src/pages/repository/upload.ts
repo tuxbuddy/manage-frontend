@@ -121,21 +121,56 @@ export function serializeUploadQueue(items: RepositoryUploadQueueItem[]): Persis
     }));
 }
 
-/** parsePersistedUploadQueue：封装本页面复用的数据转换或交互步骤。 */
+// 持久化队列允许恢复的状态：CANCELLED 与已取消会话不入队，UPLOADING/QUEUED
+// 恢复时由页面降级为 PAUSED。
+const PERSISTED_UPLOAD_STATUSES: readonly RepositoryUploadQueueStatus[] = [
+  'QUEUED',
+  'UPLOADING',
+  'PAUSED',
+  'COMPLETED',
+  'FAILED',
+];
+
+/** parsePersistedUploadQueue：严格校验本地缓存的会话元数据，过滤损坏条目。 */
 export function parsePersistedUploadQueue(value: string | null): PersistedRepositoryUpload[] {
   if (!value) return [];
   try {
-    const parsed = JSON.parse(value);
+    const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item) =>
-        item &&
-        typeof item.key === 'string' &&
-        typeof item.fingerprint === 'string' &&
-        typeof item.fileName === 'string' &&
-        typeof item.uploadId === 'string' &&
-        Number.isFinite(Number(item.totalBytes)),
-    );
+    const items: PersistedRepositoryUpload[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const raw = entry as Record<string, unknown>;
+      if (typeof raw.key !== 'string' || raw.key === '') continue;
+      if (typeof raw.fingerprint !== 'string' || raw.fingerprint === '') continue;
+      if (typeof raw.fileName !== 'string' || raw.fileName === '') continue;
+      if (typeof raw.uploadId !== 'string' || raw.uploadId === '') continue;
+      if (
+        typeof raw.status !== 'string' ||
+        !PERSISTED_UPLOAD_STATUSES.includes(raw.status as RepositoryUploadQueueStatus)
+      ) {
+        continue;
+      }
+      const totalBytes = raw.totalBytes;
+      const uploadedBytes = raw.uploadedBytes === undefined ? 0 : raw.uploadedBytes;
+      if (typeof totalBytes !== 'number' || !Number.isFinite(totalBytes) || totalBytes < 0) continue;
+      if (typeof uploadedBytes !== 'number' || !Number.isFinite(uploadedBytes) || uploadedBytes < 0) {
+        continue;
+      }
+      if (uploadedBytes > totalBytes) continue;
+      items.push({
+        key: raw.key,
+        fingerprint: raw.fingerprint,
+        fileName: raw.fileName,
+        totalBytes,
+        uploadedBytes,
+        status: raw.status as RepositoryUploadQueueStatus,
+        uploadId: raw.uploadId,
+        taskId: typeof raw.taskId === 'string' ? raw.taskId : '',
+        sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '',
+      });
+    }
+    return items;
   } catch {
     return [];
   }

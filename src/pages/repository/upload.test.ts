@@ -102,7 +102,70 @@ function registerRepositoryContractGroup2() {
   });
 }
 
+/** 在原 describe 上下文中登记一组契约，保留测试名称、顺序和全部断言。 */
+function registerRepositoryContractGroup3() {
+  const valid = {
+    key: 'k',
+    fingerprint: 'f',
+    fileName: 'a.rpm',
+    totalBytes: 10,
+    uploadedBytes: 4,
+    status: 'PAUSED',
+    uploadId: 'u',
+    taskId: '',
+    sha256: '',
+  };
+
+  it('rejects persisted upload entries with invalid status or byte counters', () => {
+    const parsed = parsePersistedUploadQueue(
+      JSON.stringify([
+        valid,
+        { ...valid, key: 'bad-status', status: 'UNKNOWN' },
+        { ...valid, key: 'cancelled', status: 'CANCELLED' },
+        { ...valid, key: 'negative-total', totalBytes: -1 },
+        { ...valid, key: 'negative-uploaded', uploadedBytes: -1 },
+        { ...valid, key: 'over-total', uploadedBytes: 11 },
+        { ...valid, key: 'string-total', totalBytes: '10' },
+        { ...valid, key: 'empty-upload', uploadId: '' },
+        null,
+        'not-an-object',
+      ]),
+    );
+    expect(parsed.map((item) => item.key)).toEqual(['k']);
+  });
+
+  it('normalizes optional persisted fields and drops unknown properties', () => {
+    const parsed = parsePersistedUploadQueue(
+      JSON.stringify([
+        {
+          key: 'k',
+          fingerprint: 'f',
+          fileName: 'a.rpm',
+          totalBytes: 10,
+          status: 'QUEUED',
+          uploadId: 'u',
+          file: { name: 'secret' },
+        },
+      ]),
+    );
+    expect(parsed).toEqual([
+      {
+        key: 'k',
+        fingerprint: 'f',
+        fileName: 'a.rpm',
+        totalBytes: 10,
+        uploadedBytes: 0,
+        status: 'QUEUED',
+        uploadId: 'u',
+        taskId: '',
+        sha256: '',
+      },
+    ]);
+  });
+}
+
 describe('repository upload helpers', () => {
   registerRepositoryContractGroup1();
   registerRepositoryContractGroup2();
+  registerRepositoryContractGroup3();
 });
