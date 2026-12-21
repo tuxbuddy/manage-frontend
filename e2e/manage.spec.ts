@@ -126,16 +126,20 @@ async function loginAsSeededUser(page: import('@playwright/test').Page, seed: Se
   );
 }
 
-test('admin 登录后可以访问主机、插件与整机监控页面', async ({ page }) => {
+test('admin 登录到工作台，兼容旧主机书签并可访问插件与整机监控', async ({ page }) => {
   await page.goto('/#/manage/login');
   await expect(page.getByPlaceholder('请输入登录密码')).toBeVisible();
   await page.getByPlaceholder('请输入账号').fill('admin');
   await page.getByPlaceholder('请输入登录密码').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: '登录' }).click();
-  await expect(page).toHaveURL(/#\/manage\/dashboard/);
+  await expect(page).toHaveURL(/#\/manage\/workbench/);
+  await expect(page.getByText('触发中告警', { exact: true })).toBeVisible();
 
-  // 部门总览 = 主机列表（与原版同组件）；主机/插件/监控三页直达
-  await expect(page.getByText('主机总数')).toBeVisible();
+  await page.goto('/#/overview/dashboard?keyword=web');
+  await expect(page).toHaveURL(/#\/manage\/instances\?.*keyword=web/);
+  await expect(page.getByText('主机总数', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'TuxBuddy 控制台，返回工作台' }).click();
+  await expect(page).toHaveURL(/#\/manage\/workbench/);
 
   await page.goto('/#/manage/plugins');
   await expect(page.locator('.plugins-title').first()).toBeVisible();

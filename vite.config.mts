@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import vue from '@vitejs/plugin-vue';
 import vueJsx from '@vitejs/plugin-vue-jsx';
@@ -9,6 +10,17 @@ import { TDesignResolver, ElementPlusResolver } from 'unplugin-vue-components/re
 import resolveDevProxyTargets from './src/config/devProxy';
 
 const CWD = process.cwd();
+
+// ElementPlusResolver 在转换 Vue 模板时才注入样式。提前索引这些入口，避免首次登录
+// 加载异步页面时 Vite 重新预构建，导致尚在请求的模块返回 504 Outdated Optimize Dep。
+function elementStyleEntries() {
+  const base = 'element-plus/es/components';
+  const dir = path.join(CWD, 'node_modules', base);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => existsSync(path.join(dir, name, 'style/css.mjs')))
+    .map((name) => `${base}/${name}/style/css`);
+}
 
 const isolateChatThirdPartyCss = () => ({
   name: '旧系统:isolate-chat-third-party-css',
@@ -55,6 +67,9 @@ export default ({ mode }) => {
   const { footstone, sysdiagnose, service } = resolveDevProxyTargets(env);
   return {
     base: VITE_BASE_URL,
+    optimizeDeps: {
+      include: mode === 'development' ? ['element-plus/es', ...elementStyleEntries()] : [],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

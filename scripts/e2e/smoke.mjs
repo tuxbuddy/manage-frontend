@@ -18,7 +18,9 @@ const user = process.env.SMOKE_USER || '';
 const password = process.env.SMOKE_PASSWORD || '';
 
 const pages = [
+  ['workbench', '/manage/workbench'],
   ['dashboard', '/manage/dashboard'],
+  ['ownership', '/manage/instances?view=ownership'],
   ['instances', '/manage/instances'],
   ['clusters', '/manage/clusters'],
   ['commands', '/manage/commands'],
