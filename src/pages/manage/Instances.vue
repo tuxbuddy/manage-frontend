@@ -1,5 +1,5 @@
 <template>
-  <!-- 主机列表：与部门总览共用同一视图（复刻原版 overview = instance/list 同组件）。 -->
+  <!-- 主机和业务归属共享同一列表及其筛选条件。 -->
   <HostList />
 </template>
 

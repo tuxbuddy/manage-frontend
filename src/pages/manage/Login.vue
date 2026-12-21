@@ -111,7 +111,7 @@ async function onSubmit() {
     // 换账号登录必须丢弃上一个身份的部门列表/作用域缓存。
     resetProjectScope();
     MessagePlugin.success('登录成功');
-    await router.replace(redirect.value || '/manage/dashboard');
+    await router.replace(redirect.value || '/manage/workbench');
   } catch (error: any) {
     notifyError(error, '登录失败');
   } finally {

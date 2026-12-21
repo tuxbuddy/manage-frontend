@@ -51,7 +51,7 @@ export function oidcLoginUrl(returnTo?: unknown): string {
 export const SSO_REDIRECT_PATH = '/manage/sso/redirect';
 export const SSO_CALLBACK_PATH = '/manage/sso/callback';
 /** 默认登录落地页。 */
-export const DEFAULT_LOGIN_TARGET = '/manage/dashboard';
+export const DEFAULT_LOGIN_TARGET = '/manage/workbench';
 
 /** 回调成功后要进入的站内目标（非法值回落默认落地）。 */
 export function safePostLoginTarget(raw: unknown): string {

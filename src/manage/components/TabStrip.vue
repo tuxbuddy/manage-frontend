@@ -57,12 +57,12 @@ function syncRoute() {
   if (route.path === '/manage/login' || route.path === '/manage/403') return;
   if (!tabs.value.length) tabs.value = restore();
   const home = tabs.value[0];
-  if (!home || home.path !== '/manage/dashboard') {
-    tabs.value.unshift({ path: '/manage/dashboard', title: '首页' });
+  if (!home || home.path !== '/manage/workbench') {
+    tabs.value.unshift({ path: '/manage/workbench', title: '首页' });
   }
   if (!tabs.value.some((tab) => tab.path === route.path)) {
     tabs.value.push({ path: route.path, title: currentTitle() });
-  } else if (route.path !== '/manage/dashboard') {
+  } else if (route.path !== '/manage/workbench') {
     const found = tabs.value.find((tab) => tab.path === route.path);
     if (found) found.title = currentTitle();
   }

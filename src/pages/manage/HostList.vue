@@ -24,7 +24,7 @@
       />
     </div>
 
-    <ToolBox tips="将主机 IP 关联到指定环境。本步骤不会自动安装 Agent，仅维护资产归属关系。" @create="openLinkHost">
+    <ToolBox v-if="!ownership" tips="将主机 IP 关联到指定环境。本步骤不会自动安装 Agent，仅维护资产归属关系。" @create="openLinkHost">
       <template #left>
         <el-button plain @click="openLinkHost">关联主机</el-button>
         <el-button plain @click="openImport">导入资产</el-button>
@@ -71,25 +71,38 @@
       </el-form-item>
     </SearchBox>
 
+    <div v-if="ownership" class="ownership-summary">
+      <strong>业务归属</strong>
+      <span>本页 {{ rows.length }} 台主机，已关联 {{ linked.length }} 台</span>
+      <span v-if="assetPending">正在读取归属…</span>
+      <span v-else>应用待确认 {{ missingApps }}</span>
+      <span v-if="!assetPending">主机负责人待确认 {{ missingOwners }}</span>
+      <el-checkbox v-model="pendingOnly" :disabled="assetPending">只看本页待确认</el-checkbox>
+      <el-button link type="primary" @click="router.replace({ query: { ...route.query, view: undefined } })">返回主机列表</el-button>
+    </div>
     <MTable
       row-key="id"
       hover
       stripe
       table-layout="fixed"
-      :data="tableRows"
+      :data="ownership && pendingOnly ? pendingRows : tableRows"
       :columns="columns"
       :loading="loading"
-      :selected-row-keys="selected"
+      :selected-row-keys="ownership ? undefined : selected"
       :ellipsis="true"
       @select-change="(keys: number[]) => (selected = keys)">
       <template #ip="{ row }">
         <el-link underline="never" type="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</el-link>
       </template>
+      <template #applications="{ row }">{{ ownershipInfo(row).applications }}</template>
+      <template #hostOwners="{ row }">{{ ownershipInfo(row).owners }}</template>
+      <template #appOwners="{ row }">{{ ownershipInfo(row).appOwners }}</template>
+      <template #synced="{ row }">{{ ownershipInfo(row).synced }}</template>
       <template #ark="{ row }">
         <el-button v-if="assets[row.id]" link type="primary" class="ark-trigger" @click="focusAsset = row">
-          {{ assetLabel(assets[row.id]) }}
+          {{ ownership ? stateText[assets[row.id].state] : assetLabel(assets[row.id]) }}
         </el-button>
-        <span v-else>{{ assetPending ? '查询中…' : '—' }}</span>
+        <span v-else>{{ assetPending ? '查询中…' : '台账暂不可用' }}</span>
       </template>
       <template #status="{ row }">
         <StatusText :status="agentStatusOf(row)" />
@@ -240,7 +253,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, inject, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { readAssets, stateText, ownerNames, type AssetContext } from '@/manage/api/assetContext';
 import { manageSession } from '@/manage/auth';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
@@ -279,6 +292,27 @@ const rows = ref<Agent[]>([]);
 const assets = ref<Record<string, AssetContext>>({});
 const focusAsset = ref<Agent | null>(null);
 const assetPending = ref(false);
+const reportOwnership = inject<(id: number, enabled: boolean) => void>('reportOwnershipStatus');
+const ownership = computed(() => route.query.view === 'ownership');
+const pendingOnly = ref(false);
+watch(ownership, () => {
+  pendingOnly.value = false;
+  focusAsset.value = null;
+  selected.value = [];
+});
+function ownershipInfo(row: Agent) {
+  const item = assets.value[row.id];
+  if (item?.state !== 'linked') return { applications: '—', owners: '—', appOwners: '—', synced: '—' };
+  return {
+    applications: item.applications?.map(app => app.name).join('、') || '待确认',
+    owners: item.host_owners?.join('、') || '待确认',
+    appOwners: [...new Set(item.applications?.flatMap(app => app.owners || []))].join('、') || '待确认',
+    synced: item.last_successful_sync_at ? formatTime(item.last_successful_sync_at, 'm') : '—',
+  };
+}
+const linked = computed(() => rows.value.map(row => assets.value[row.id]).filter(item => item?.state === 'linked'));
+const missingApps = computed(() => linked.value.filter(item => !item.applications?.length).length);
+const missingOwners = computed(() => linked.value.filter(item => !item.host_owners?.length).length);
 let requestGeneration = 0;
 
 function assetLabel(item: AssetContext) {
@@ -304,6 +338,13 @@ async function loadAssets(project: number, current: Agent[], generation: number)
     const data = await readAssets(project, current.map((a) => a.id));
     if (generation !== requestGeneration || projectId.value !== project) return;
     assets.value = data;
+    if (Object.keys(data).length) {
+      const enabled = Object.values(data).some(item => item.state !== 'disabled');
+      reportOwnership?.(project, enabled);
+      if (!enabled && ownership.value) {
+        router.replace({ query: { ...route.query, view: undefined } });
+      }
+    }
   } catch {
     if (generation === requestGeneration) assets.value = {};
   } finally {
@@ -316,10 +357,10 @@ const pageSize = ref(50);
 // 未指定环境时保持 undefined：0 会被 t-select 当成一个不存在的选项渲染成「环境 0」。
 const clusterFilter = ref<number | undefined>(route.query.cluster_id ? Number(route.query.cluster_id) : undefined);
 const assetFilter = ref('');
-const statusFilter = ref('');
+const statusFilter = ref(route.query.status === 'offline' ? 'offline' : '');
 // 设备类型是独立筛选维度（对应后端 server_sub_type），不能混进 keyword。
 const typeFilter = ref('');
-const keyword = ref('');
+const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '');
 const osFilter = ref('');
 const kernelFilter = ref('');
 const loading = ref(false);
@@ -399,7 +440,16 @@ const columnVisible = ref(false);
 const columnOptions = ALL_COLUMNS.filter((column) => !FIXED_COLUMN_KEYS.includes(column.colKey)).map(
   (column) => ({ label: column.title, value: column.colKey }),
 );
-const columns = computed(() =>
+const ownershipColumns = [
+  { colKey: 'ip', title: '主机', width: 140 },
+  { colKey: 'cluster_name', title: TERMS.CLUSTER, width: 120 },
+  { colKey: 'ark', title: '关联状态', width: 130 },
+  { colKey: 'applications', title: '应用', minWidth: 140 },
+  { colKey: 'hostOwners', title: '主机负责人', minWidth: 130 },
+  { colKey: 'appOwners', title: '应用负责人', minWidth: 130 },
+  { colKey: 'synced', title: '最后成功同步', width: 170 },
+];
+const columns = computed(() => ownership.value ? ownershipColumns :
   ALL_COLUMNS.filter(
     (column) => (column.colKey !== 'ark' || Object.values(assets.value).some((a) => a.state !== 'disabled')) &&
       (FIXED_COLUMN_KEYS.includes(column.colKey) || visibleColumns.value.includes(column.colKey)),
@@ -423,6 +473,10 @@ const kernelOptions = computed(() =>
   Array.from(new Set(rows.value.map((item) => item.os_kernel || '').filter(Boolean))).map((v) => ({ value: v, label: v })),
 );
 
+const pendingRows = computed(() => tableRows.value.filter(row => {
+  const asset = assets.value[row.id];
+  return asset?.state === 'linked' && (!asset.applications?.length || !asset.host_owners?.length);
+}));
 const tableRows = computed(() =>
   rows.value.map((item) => ({
     ...item,
@@ -798,6 +852,16 @@ onMounted(async () => {
 </script>
 
 <style lang="less" scoped>
+.ownership-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+}
 @import '@/manage/style/page';
 
 .host-list-page {

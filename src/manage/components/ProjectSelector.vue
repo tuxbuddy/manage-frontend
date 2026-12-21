@@ -68,7 +68,7 @@ onMounted(async () => {
 
 function onPick(item: Project) {
   visible.value = false;
-  if (item.id === projectId.value && router.currentRoute.value.path === '/manage/dashboard') return;
+  if (item.id === projectId.value && router.currentRoute.value.path === '/manage/workbench') return;
   switchProject(item.id);
 }
 </script>

@@ -32,7 +32,7 @@ function toRepoDetail(to) {
 const defaultRouterList = [
   {
     path: '/home',
-    redirect: '/manage/projects',
+    redirect: '/manage/workbench',
   },
   // manage-service 独立控制台：与旧控制面的登录/菜单体系隔离
   {
@@ -56,20 +56,23 @@ const defaultRouterList = [
   {
     path: '/manage',
     component: () => import('@/pages/manage/ManageLayout.vue'),
-    redirect: '/manage/dashboard',
+    redirect: '/manage/workbench',
     children: [
       {
         // 任务与事件工作台（issue #6）：统一任务视图 + 操作记录 + 内核事件区。
         path: 'workbench',
         name: 'ManageWorkbench',
-        meta: { title: '任务与事件工作台' },
+        meta: { title: '工作台' },
         component: () => import('@/pages/manage/Workbench.vue'),
       },
       {
         path: 'dashboard',
         name: 'ManageDashboard',
-        meta: { title: '部门总览' },
-        component: () => import('@/pages/manage/Dashboard.vue'),
+        redirect: to => ({ path: '/manage/instances', query: to.query, hash: to.hash }),
+      },
+      {
+        path: 'ownership',
+        redirect: to => ({ path: '/manage/instances', query: { ...to.query, view: 'ownership' }, hash: to.hash }),
       },
       {
         path: 'instances',
@@ -311,7 +314,7 @@ const defaultRouterList = [
   { path: '/result', redirect: '/manage/projects' },
   {
     path: '/',
-    redirect: '/manage/projects',
+    redirect: '/manage/workbench',
   },
   {
     path: '/:pathMatch(.*)*',
@@ -351,13 +354,13 @@ router.beforeEach((to) => {
 // 页面上下文：AI 对话要知道"你刚才在看哪个页面"，登录页/AI 页自身不记录。
 // 同时按路由 title 生成浏览器标题（原版是"OCManager-OCAI 智能助手"，
 // 旧 permission.js 里的"旧系统-"已是迁移遗留且未被引用）。
-export const APP_TITLE = 'TuxBuddy';
+export const APP_TITLE = 'TuxBuddy 控制台';
 
 router.afterEach((to) => {
   recordPageContext(to);
   if (typeof document === 'undefined') return;
-  const pageTitle = typeof to.meta?.title === 'string' ? to.meta.title : '';
-  document.title = pageTitle ? `${APP_TITLE}-${pageTitle}` : `${APP_TITLE} 管理控制台`;
+  const pageTitle = to.path === '/manage/instances' && to.query.view === 'ownership' ? '业务归属' : typeof to.meta?.title === 'string' ? to.meta.title : '';
+  document.title = pageTitle ? `${APP_TITLE}-${pageTitle}` : APP_TITLE;
 });
 
 export function resetRouter() {

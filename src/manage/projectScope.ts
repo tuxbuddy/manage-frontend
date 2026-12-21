@@ -1,6 +1,6 @@
 // 项目(部门)作用域：复刻原版侧栏项目选择器 + LAST_PROJECT_ID 记忆。
 // 所有项目域页面统一从路由 query.project_id 解析作用域，缺省时回填 query，
-// 切换项目 = 记忆 LAST_PROJECT_ID 并跳转部门总览（与原版「切项目回第一个菜单」一致）。
+// 切换项目 = 记忆 LAST_PROJECT_ID 并跳转工作台（与原版「切项目回第一个菜单」一致）。
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { manageApi, manageSession, type Project } from '@/manage/api';
@@ -51,18 +51,20 @@ export function useProjectScope() {
     // 空列表不缓存：新部门创建后下次拉取能拿到。
     if (loaded.value && projects.value.length > 0) return projects.value;
     if (!loadPromise) {
+      const owner = cacheOwner;
       // 服务端分页上限 100（issue #24）：按 100/页循环取全量，
       // 不再 page_size:200 静默截断（超 100 部门时选择器缺部门）。
       loadPromise = fetchAllPages<Project>((page, pageSize) =>
         manageApi.listProjects({ page, page_size: pageSize }),
       )
         .then((result) => {
+          if (owner !== cacheOwner) return [];
           projects.value = result.items;
           loaded.value = true;
           return projects.value;
         })
         .finally(() => {
-          loadPromise = null;
+          if (owner === cacheOwner) loadPromise = null;
         });
     }
     return loadPromise;
@@ -101,10 +103,10 @@ export function useProjectScope() {
   }
 
   function switchProject(id: number) {
-    if (!id) return;
+    if (!projects.value.some((item) => item.id === id)) return;
     localStorage.setItem(LAST_PROJECT_KEY, String(id));
-    // 原版语义：切项目后清页签并跳第一个菜单（部门总览）。
-    router.push({ path: '/manage/dashboard', query: { project_id: id } });
+    // 原版语义：切项目后清页签并跳第一个菜单（工作台）。
+    router.push({ path: '/manage/workbench', query: { project_id: id } });
   }
 
   return { projects, projectId, projectName, ensureProjects, bindScope, switchProject };

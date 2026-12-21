@@ -349,6 +349,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRoute } from 'vue-router';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import { DialogPlugin } from '@/manage/confirm';
@@ -383,7 +384,7 @@ const alertRows = ref<AlertInstance[]>([]);
 const alertTotal = ref(0);
 const alertPage = ref(1);
 const alertPageSize = ref(20);
-const alertState = ref('');
+const alertState = ref(useRoute().query.state === 'firing' ? 'firing' : '');
 const alertColumns = [
   { colKey: 'severity', title: '级别', width: 90 },
   { colKey: 'summary', title: '摘要', ellipsis: true },

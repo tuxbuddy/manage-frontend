@@ -1,19 +1,23 @@
-# manage-frontend · TuxBuddy 管理控制台前端
+# manage-frontend · TuxBuddy 控制台
 
 简体中文 | [English](./README.md)
 
-`tuxbuddy` 三件套的 Web 前端：`manage-service`（控制面后端）+ `manage-agent`（受管节点 agent）+ 本仓（Vue 3 + Vite + TDesign 单页应用）。
+`tuxbuddy` 三件套的 Web 前端：`manage-service`（控制面后端）+ `manage-agent`（受管节点 agent）+ 本仓（Vue 3 + Vite + Element Plus 单页应用）。
 
 > **迁移现状（2026-12）**：旧控制面（tRPC / footstone / sysdiagnose 体系）页面已全部下线，路由表中所有旧路径（`/login`、`/instance`、`/repository` 等）仅做重定向。当前唯一在用的入口是 `/manage/*` 控制台，直接调用 `manage-service` API；AI 助手页经 `/api/v2/ai` 代理调用 ai-service。旧域源码仍在 `src/pages/` 下等待清理（见 issue #7）。
 
-## manage-service 控制台（/manage/*，已接入新 API）
+## 控制台入口
+
+登录后从工作台进入主机与资产、观测与诊断、安全、运维或系统管理。顶栏只列出账号可访问的部门，切换后回到新部门的工作台。有合法登录回跳地址时优先返回原页面。全库资产维护由 [Ark CMDB](https://github.com/tuxbuddy/ark) 提供。安装与接入参见 [TuxBuddy Deploy](https://github.com/tuxbuddy/deploy)。
 
 独立令牌（localStorage `manage_token`）、独立 API 客户端（`src/manage/api.ts`，`VITE_SERVICE_API` 指向后端）、独立布局（`ManageLayout.vue`）。
 
 | 路由 | 页面 |
 |---|---|
 | `/manage/login` | 登录（`/api/v1/auth/login`） |
-| `/manage/dashboard` | 部门总览 |
+| `/manage/workbench` | 默认工作台，展示当前部门的告警、离线主机、任务与事件 |
+| `/manage/dashboard`、`/overview/dashboard` | 旧书签转到主机列表，保留部门和筛选 |
+| `/manage/instances?view=ownership` | 主机与资产下的业务归属，按当前页显示应用、负责人、最近成功同步时间和待确认项 |
 | `/manage/instances`、`/manage/instances/by-ip/:ip`、`/manage/instances/:id` | 主机列表与详情 |
 | `/manage/clusters` | 环境 |
 | `/manage/plugins` | 插件管理 |

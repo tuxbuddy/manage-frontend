@@ -64,6 +64,6 @@ describe('OIDC helpers', () => {
     expect(ssoRedirectLocation('')).toEqual({ path: '/manage/sso/redirect', query: {} });
     expect(safePostLoginTarget('/manage/instances/1')).toBe('/manage/instances/1');
     expect(safePostLoginTarget('//evil.example')).toBe(DEFAULT_LOGIN_TARGET);
-    expect(safePostLoginTarget(undefined)).toBe('/manage/dashboard');
+    expect(safePostLoginTarget(undefined)).toBe('/manage/workbench');
   });
 });

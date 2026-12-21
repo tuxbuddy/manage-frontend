@@ -4,9 +4,13 @@
   <div class="manage-console">
   <el-config-provider :locale="zhCn">
     <div class="framework-top-nav">
-      <div class="console-logo" title="点击回到首页" @click="gotoIndex" />
+      <button type="button" class="console-logo" aria-label="TuxBuddy 控制台，返回工作台" @click="gotoIndex" />
+      <el-select v-if="sessionReady && projects.length" class="scope-picker" filterable
+        :model-value="projectId" aria-label="切换部门" placeholder="选择部门" @change="switchProject">
+        <el-option v-for="item in projects" :key="item.id" :label="item.name" :value="item.id" />
+      </el-select>
       <div class="menu-container">
-        <GlobalSearch />
+        <GlobalSearch v-if="sessionReady" :key="projectId" />
       </div>
       <el-popover
         placement="bottom-end"
@@ -70,9 +74,12 @@
                 <MIcon :name="entry.icon" />
                 <span>{{ entry.title }}</span>
               </template>
-              <el-menu-item v-for="child in entry.children" :key="child.path" :index="child.path">
-                {{ child.title }}
-              </el-menu-item>
+              <template v-for="(child, i) in entry.children" :key="child.path">
+                <div v-if="child.section && child.section !== entry.children[i - 1]?.section" class="nav-section">
+                  {{ child.section }}
+                </div>
+                <el-menu-item :index="child.path">{{ child.title }}</el-menu-item>
+              </template>
             </el-sub-menu>
           </template>
           <div class="console-menu__foot">
@@ -86,7 +93,7 @@
       <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
         <div class="console-content__inner">
           <ConsoleBreadcrumb />
-          <router-view :key="`${route.path}-${reloadKey}`" />
+          <router-view :key="`${route.path}-${projectId}`" />
           <!-- target 所在容器须先于 backtop 挂载（EP 在 mounted 时同步查 target，早挂会 throw） -->
           <el-backtop target=".console-content" :visibility-height="360" :right="20" :bottom="144" />
         </div>
@@ -112,13 +119,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
-import { resetProjectScope } from '@/manage/projectScope';
+import { resetProjectScope, useProjectScope } from '@/manage/projectScope';
 import { activeNavPath, visibleNavEntries, type NavEntry, type NavGroup } from '@/manage/nav';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
@@ -128,11 +135,16 @@ const router = useRouter();
 const user = computed(() => manageSession.user());
 const username = computed(() => user.value?.username || '');
 // 侧栏结构（issue #10 + epic #17）：观测域分组（四层观测导航）+ 系统管理收敛，超管项按身份过滤。
-const navEntries = computed<NavEntry[]>(() => visibleNavEntries(user.value?.is_super_admin === true));
+const navEntries = computed<NavEntry[]>(() => visibleNavEntries(user.value?.is_super_admin === true, ownershipEnabled.value));
 const passwordVisible = ref(false);
 const passwordSaving = ref(false);
 const passwordForm = reactive({ old_password: '', new_password: '' });
-const reloadKey = ref(0);
+const { projects, projectId, ensureProjects, switchProject } = useProjectScope();
+const ownershipEnabled = ref(true);
+provide('reportOwnershipStatus', (id: number, enabled: boolean) => {
+  if (id === projectId.value) ownershipEnabled.value = enabled;
+});
+watch(projectId, () => { ownershipEnabled.value = true; });
 const collapsed = ref(false);
 // cookie 模式会话恢复异步完成：恢复前不挂载子页面，避免页面 setup 把用户判成未登录。
 const sessionReady = ref(false);
@@ -146,7 +158,7 @@ function getScrollParent() {
 }
 
 // 菜单 active：按菜单叶子最长前缀匹配，详情页也保持所属菜单高亮（见 nav.ts activeNavPath）。
-const activeMenu = computed(() => activeNavPath(route.path, navEntries.value));
+const activeMenu = computed(() => activeNavPath(route.path, navEntries.value, route.query.view));
 
 // el-menu 分组展开：EP 的 default-openeds 非响应式，改为「当前路由所属分组
 // 始终展开」——路由变化（含刷新/直达子路由）经 menuRef.open() 强制展开，
@@ -192,6 +204,7 @@ onMounted(async () => {
     if (!manageSession.isAuthenticated()) {
       await restoreSession();
     }
+    if (manageSession.isAuthenticated()) await ensureProjects().catch(() => []);
   } finally {
     sessionReady.value = true;
   }
@@ -211,13 +224,16 @@ function toggleCollapsed() {
 
 // 跳转保留当前部门：AI/主机/仓库共用 project_id，丢掉 query 会落到"默认部门"。
 function go(path: string) {
-  const raw = route.query.project_id;
-  const projectId = Array.isArray(raw) ? raw[0] : raw;
-  router.push(projectId ? { path, query: { project_id: projectId } } : path);
+  const query = projectId.value ? { project_id: projectId.value } : {};
+  if (route.path === '/manage/instances' && (path === '/manage/ownership' || path === '/manage/instances')) {
+    router.push({ path: route.path, query: { ...route.query, ...query, view: path === '/manage/ownership' ? 'ownership' : undefined } });
+    return;
+  }
+  router.push({ path, query });
 }
 
 function gotoIndex() {
-  router.push('/manage/dashboard');
+  go('/manage/workbench');
 }
 
 async function submitPassword() {
@@ -278,7 +294,15 @@ function ssoLogout() {
     padding-right: 16px;
     background-color: @nav-bg-color;
 
+    .scope-picker {
+      width: clamp(120px, 16vw, 220px);
+      margin: 0 16px;
+      flex-shrink: 0;
+    }
+
     .console-logo {
+      border: 0;
+      padding: 0;
       width: 180px;
       height: 36px;
       flex-shrink: 0;
@@ -467,6 +491,27 @@ function ssoLogout() {
 
 <style lang="less" scoped>
 /* ===== premium 点缀层（纯附加，不影响既有壳层规则）===== */
+.console-menu :deep(.el-sub-menu__title > svg),
+.console-menu :deep(.el-menu-item > svg) {
+  margin-right: 8px;
+}
+@media (max-width: 760px) {
+  .manage-console .framework-top-nav {
+    .console-logo {
+      width: 32px;
+      margin-left: 8px;
+      background-size: auto 32px;
+    }
+    .scope-picker { margin: 0 8px; }
+    .menu-container { min-width: 0; }
+    .menu-container :deep(.global-search-input-wrap) { width: 100%; min-width: 0; }
+  }
+}
+.nav-section {
+  padding: 12px 12px 4px 42px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
 .console-logo {
   transition: filter 0.2s ease, transform 0.2s ease;
 }

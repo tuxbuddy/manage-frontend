@@ -18,6 +18,14 @@
       </template>
     </ToolBox>
 
+    <div class="department-overview">
+      <StatCard title="触发中告警" :num="firing ?? '—'" :alert="!!firing" clickable
+        tips="进入告警中心" @click="router.push({ path: '/manage/alerts', query: { project_id: projectId, state: 'firing' } })" />
+      <StatCard title="离线主机" :num="offline ?? '—'" :alert="!!offline" clickable
+        tips="查看离线主机" @click="router.push({ path: '/manage/instances', query: { project_id: projectId, status: 'offline' } })" />
+      <StatCard title="主机总数" :num="machines ?? '—'" clickable tips="查看部门主机" @click="goPage('/manage/instances')" />
+    </div>
+
     <!-- agent 版本漂移提示（issue #13 判据 4）：低版本不领取命令任务，是「失败待处理」的隐性来源 -->
     <el-alert v-if="agentSummary.lagging > 0" type="warning" class="workbench-agent-alert">
       <template #message>
@@ -287,6 +295,8 @@ import { useRouter } from 'vue-router';
 import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import {
+  alertApi,
+  instanceApi,
   auditApi,
   bpfApi,
   commandApi,
@@ -617,7 +627,26 @@ async function load(silent = false) {
   }
 }
 
+const firing = ref<number>();
+const offline = ref<number>();
+const machines = ref<number>();
+let summaryRevision = 0;
+async function loadDepartment() {
+  const pid = projectId.value;
+  if (!pid) return;
+  const revision = ++summaryRevision;
+  const [alerts, overview] = await Promise.allSettled([
+    alertApi.listAlerts(pid, { state: 'firing', page: 1, page_size: 1 }),
+    instanceApi.overview(pid),
+  ]);
+  if (revision !== summaryRevision || projectId.value !== pid) return;
+  firing.value = alerts.status === 'fulfilled' ? alerts.value.total : undefined;
+  machines.value = overview.status === 'fulfilled' ? overview.value.machine_count : undefined;
+  offline.value = overview.status === 'fulfilled' ? overview.value.offline_count ?? overview.value.status_count?.offline ?? 0 : undefined;
+}
+
 function reload() {
+  loadDepartment();
   page.value = 1;
   load(false);
   loadKernelEvents();
@@ -939,6 +968,7 @@ async function loadAudit() {
 // document.hidden 暂停（隐藏标签页零请求）、恢复可见立即补拉。
 const workbenchPoller = usePolling(
   async () => {
+    loadDepartment();
     await load(true);
     loadAudit();
     // 内核事件与页面同一节奏静默轮询，不打断筛选与抽屉。
@@ -950,7 +980,7 @@ const workbenchPoller = usePolling(
 onMounted(async () => {
   try {
     await bindScope();
-    await Promise.all([load(false), loadAudit(), loadKernelEvents()]);
+    await Promise.all([loadDepartment(), load(false), loadAudit(), loadKernelEvents()]);
     // 任务领取/执行由 agent 异步完成，与运维任务页一致的 15s 静默刷新。
     workbenchPoller.start();
   } catch (error: any) {
@@ -960,6 +990,12 @@ onMounted(async () => {
 </script>
 
 <style lang="less" scoped>
+.department-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
 .workbench-subtitle {
   color: var(--td-text-color-secondary);
   font-size: 13px;

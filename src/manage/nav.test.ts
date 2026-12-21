@@ -1,7 +1,7 @@
 // 主导航结构测试（issue #10 + epic TuxBuddy#17 验收①）：观测域分组 + 管理域收敛进「系统管理」。
 //
 // 锁四件事：
-//   1. 只重组不删改——旧菜单的全部页面路径都在，且全部在路由表里注册（不 404）；
+//   1. 每个菜单页都已注册，旧总览书签通过重定向保留；
 //   2. 管理域入口（含软件仓库 4 页）只出现在「系统管理」分组下，超管项语义与旧菜单一致；
 //   3. 面包屑根节点由 nav.ts 推导，菜单与面包屑不会各说各话；
 //   4. epic #17 §十 四层观测导航形态：系统健康总览 → 系统瓶颈分布 → 内核异常时间线 → AI 系统诊断。
@@ -16,10 +16,10 @@ import {
   type NavGroup,
 } from './nav';
 
-// 重组前 ManageLayout.vue 的全部菜单页面（issue #10 取证清单，缺一即回归）。
+// 工作台作为首页，原仪表盘通过兼容路由进入主机。
 const LEGACY_MENU_PATHS = [
   '/manage/workbench',
-  '/manage/dashboard',
+  '/manage/ownership',
   '/manage/clusters',
   '/manage/instances',
   '/manage/commands',
@@ -46,15 +46,15 @@ const LEGACY_MENU_PATHS = [
 const ADMIN_PATHS = [
   '/manage/projects',
   '/manage/organization',
+  '/manage/users',
+  '/manage/agents',
   '/manage/plugins',
   '/manage/relay',
-  '/manage/agents',
   '/manage/artifacts',
   '/manage/repositories',
   '/manage/repository-tasks',
   '/manage/repository-nodes',
   '/manage/repository-sources',
-  '/manage/users',
   '/manage/audit',
 ];
 
@@ -67,8 +67,7 @@ const REPOSITORY_PATHS = [
 ];
 
 const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline', '/manage/alerts'];
-// TuxBuddy#32 分期 1：漏洞管理页挂「观测与诊断」组（告警中心之后）。
-// TuxBuddy#35 一期：安全基线页挂「观测与诊断」组（漏洞管理之后）。
+// 安全分组独立保留原入口。
 const OBSERVATION_LAYER_PATHS2 = ['/manage/security', '/manage/security-baseline'];
 const ALL_MENU_PATHS = [...LEGACY_MENU_PATHS, ...OBSERVATION_LAYER_PATHS, ...OBSERVATION_LAYER_PATHS2];
 
@@ -77,7 +76,7 @@ function groups(): NavGroup[] {
 }
 
 describe('导航结构（issue #10 + epic #17）', () => {
-  it('旧菜单全部页面路径保留且不重复，分区直达路由恰好各出现一次', () => {
+  it('当前菜单路径无重复，分区直达路由恰好各出现一次', () => {
     const paths = navLeafPaths();
     const broken = [...LEGACY_MENU_PATHS, ...OBSERVATION_LAYER_PATHS].filter(
       (path) => paths.filter((item) => item === path).length !== 1,
@@ -102,7 +101,7 @@ describe('导航结构（issue #10 + epic #17）', () => {
       if (!basename || basename === 'login') return false;
       if (detailPrefixes.some((prefix) => basename.startsWith(prefix))) return false;
       // repository-ops 是旧收敛页（无菜单入口，路由与面包屑别名保留）。
-      if (basename === 'repository-ops') return false;
+      if (basename === 'repository-ops' || basename === 'dashboard') return false;
       return !leafBasenames.has(basename);
     });
     expect(unlinked, '路由页必须有菜单入口').toEqual([]);
@@ -111,9 +110,10 @@ describe('导航结构（issue #10 + epic #17）', () => {
   it('观测域分组居前，管理域收敛在最后的「系统管理」', () => {
     expect(NAV_ENTRIES[0]).toMatchObject({ type: 'leaf', path: '/manage/workbench' });
     expect(groups().map((group) => group.title)).toEqual([
-      '主机与集群',
+      '主机与资产',
       '观测与诊断',
-      '命令与运维',
+      '安全',
+      '运维',
       '系统管理',
     ]);
     const last = NAV_ENTRIES[NAV_ENTRIES.length - 1] as NavGroup;
@@ -167,8 +167,6 @@ describe('epic #17 §十 四层观测导航', () => {
       ['/manage/monitoring/bottleneck', '系统瓶颈分布'],
       ['/manage/monitoring/kernel-timeline', '内核异常时间线'],
       ['/manage/alerts', '告警中心'],
-      ['/manage/security', '漏洞管理'],
-      ['/manage/security-baseline', '安全基线'],
       ['/manage/ai', 'AI 系统诊断'],
     ]);
   });
@@ -208,11 +206,11 @@ describe('侧栏菜单高亮（activeNavPath）', () => {
 
 describe('面包屑根节点与菜单同源（navRootOf）', () => {
   it('分组页取分组标题与分组首页', () => {
-    expect(navRootOf('instances')).toEqual({ title: '主机与集群', to: '/manage/dashboard' });
-    expect(navRootOf('dashboard')).toEqual({ title: '主机与集群', to: '/manage/dashboard' });
+    expect(navRootOf('instances')).toEqual({ title: '主机与资产', to: '/manage/instances' });
+    expect(navRootOf('dashboard')).toEqual({ title: '主机与资产', to: '/manage/instances' });
     expect(navRootOf('monitoring')).toEqual({ title: '观测与诊断', to: '/manage/monitoring' });
-    expect(navRootOf('commands')).toEqual({ title: '命令与运维', to: '/manage/commands' });
-    expect(navRootOf('operations')).toEqual({ title: '命令与运维', to: '/manage/commands' });
+    expect(navRootOf('commands')).toEqual({ title: '运维', to: '/manage/commands' });
+    expect(navRootOf('operations')).toEqual({ title: '运维', to: '/manage/commands' });
     expect(navRootOf('repositories')).toEqual({ title: '系统管理', to: '/manage/projects' });
     expect(navRootOf('audit')).toEqual({ title: '系统管理', to: '/manage/projects' });
   });
@@ -220,5 +218,29 @@ describe('面包屑根节点与菜单同源（navRootOf）', () => {
   it('旧收敛页经别名归组；无分组页返回 undefined（面包屑只显示自身）', () => {
     expect(navRootOf('repository-ops')).toEqual({ title: '系统管理', to: '/manage/projects' });
     expect(navRootOf('workbench')).toBeUndefined();
+  });
+});
+
+describe('控制台工作台与归属视图', () => {
+  it('按查询参数高亮归属入口，停用时退回主机', () => {
+    expect(activeNavPath('/manage/instances', visibleNavEntries(false), 'ownership')).toBe('/manage/ownership');
+    expect(activeNavPath('/manage/instances', visibleNavEntries(true, false), 'ownership')).toBe('/manage/instances');
+    expect(navRootOf('security')).toEqual({ title: '安全', to: '/manage/security' });
+    expect(navRootOf('security-baseline')).toEqual(navRootOf('security'));
+  });
+
+  it('工作台作为缺省入口，旧主机总览保留部门、筛选和锚点', () => {
+    const manage = router.options.routes.find(r => r.path === '/manage');
+    expect(manage?.redirect).toBe('/manage/workbench');
+    const dashboard = manage?.children?.find(r => r.path === 'dashboard');
+    const ownership = manage?.children?.find(r => r.path === 'ownership');
+    const location = { query: { project_id: '7', keyword: 'web' }, hash: '#list' };
+    expect(dashboard?.redirect).toBeTypeOf('function');
+    expect(ownership?.redirect).toBeTypeOf('function');
+    if (typeof dashboard?.redirect === 'function' && typeof ownership?.redirect === 'function') {
+      const resolved = router.resolve({ path: '/manage/dashboard', ...location });
+      expect(dashboard.redirect(resolved, router.currentRoute.value)).toMatchObject({ path: '/manage/instances', ...location });
+      expect(ownership.redirect(resolved, router.currentRoute.value)).toMatchObject({ path: '/manage/instances', query: { ...location.query, view: 'ownership' } });
+    }
   });
 });

@@ -1,10 +1,10 @@
 <template>
-  <!-- 复刻原版面包屑：根节点取 nav.ts 的观测域分组（主机与集群/观测与诊断/
-       命令与运维/系统管理），单组页与无分组页只显示自身标题；
+  <!-- 复刻原版面包屑：根节点取 nav.ts 的观测域分组（主机与资产/观测与诊断/
+       安全/运维/系统管理），单组页与无分组页只显示自身标题；
        分区直达路由（monitoring/bottleneck 等）按「分组 > 页面 > 分区」三级渲染；
        noBreadcrumb 页面（AI）不渲染。 -->
   <el-breadcrumb v-if="crumbs.length" separator-icon="ArrowRight" class="console-breadcrumb">
-    <el-breadcrumb-item v-for="(item, i) in crumbs" :key="`${item.to}-${i}`" :to="item.to">
+    <el-breadcrumb-item v-for="(item, i) in crumbs" :key="`${item.to}-${i}`" :to="item.to === route.path ? route.fullPath : { path: item.to, query: { project_id: route.query.project_id } }">
       {{ item.title }}
     </el-breadcrumb-item>
   </el-breadcrumb>
@@ -55,7 +55,7 @@ const crumbs = computed<Crumb[]>(() => {
   const metaTitle = (route.meta?.title as string | undefined) || '';
   // /manage/projects/list 是部门列表，与 /manage/projects（部门信息）区分标题。
   const isProjectList = page === 'projects' && segments[2] === 'list';
-  const title = isProjectList ? '全部部门' : TITLES[page] || metaTitle || decodeURIComponent(page);
+  const title = route.path === '/manage/instances' && route.query.view === 'ownership' ? '业务归属' : isProjectList ? '全部部门' : TITLES[page] || metaTitle || decodeURIComponent(page);
   // 分组根节点由 nav.ts 推导（issue #10）：菜单重组后面包屑自动跟随。
   const root = navRootOf(page);
   // 列表页自身就是终点，不再追加「详情」级（此前会渲染出「全部部门 > 全部部门」）。
