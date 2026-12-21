@@ -143,6 +143,29 @@ describe('usePolling', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
+  it('stop 后在途请求失败不再回写失败态或触发 onExhausted', async () => {
+    let rejectFn!: (err: Error) => void;
+    const fn = vi.fn().mockImplementation(
+      () => new Promise<void>((_, reject) => { rejectFn = reject; }),
+    );
+    const onExhausted = vi.fn();
+    const poller = usePolling(fn, { interval: 100, maxFailures: 1, onExhausted });
+    poller.start();
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    poller.stop();
+    rejectFn(new Error('late failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poller.failures.value).toBe(0);
+    expect(poller.retrying.value).toBe(false);
+    expect(poller.exhausted.value).toBe(false);
+    expect(onExhausted).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+    poller.dispose();
+  });
+
   it('dispose 后 start 为 no-op 且不再响应可见性变化', async () => {
     const fn = vi.fn().mockResolvedValue(undefined);
     const poller = usePolling(fn, { interval: 100 });

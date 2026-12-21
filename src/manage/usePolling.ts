@@ -58,6 +58,9 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
   let running = false;
   let pausedByHidden = false;
   let disposed = false;
+  // 每次 start/stop 递增；在途请求返回后若代际已变则丢弃结果，避免停止后
+  // 仍回写失败态甚至触发 onExhausted。
+  let generation = 0;
 
   function clearTimer() {
     if (timer !== undefined) {
@@ -92,19 +95,23 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
       return;
     }
     inFlight = true;
+    const run = generation;
     let stopRequested = false;
     try {
-      if ((await fn()) === false) stopRequested = true;
+      const result = await fn();
+      if (run !== generation) return;
+      if (result === false) stopRequested = true;
       failures.value = 0;
       retrying.value = false;
     } catch {
+      if (run !== generation) return;
       // 错误上报由轮询体自行决定；这里只负责退避重试
       failures.value += 1;
       retrying.value = true;
     } finally {
       inFlight = false;
     }
-    if (disposed) return;
+    if (disposed || !running || run !== generation) return;
     if (stopRequested) {
       stop();
       return;
@@ -126,6 +133,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
   function start() {
     if (disposed || running) return;
     running = true;
+    generation += 1;
     pausedByHidden = false;
     failures.value = 0;
     retrying.value = false;
@@ -141,6 +149,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
 
   function stop() {
     running = false;
+    generation += 1;
     pausedByHidden = false;
     clearTimer();
     document.removeEventListener('visibilitychange', handleVisibility);
