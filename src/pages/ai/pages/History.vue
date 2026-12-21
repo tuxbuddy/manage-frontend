@@ -69,7 +69,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, nextTick } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 
 import { DeleteIcon, DownloadIcon, EditIcon, StarFilledIcon, StarIcon } from 'tdesign-icons-vue-next';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -220,16 +220,28 @@ function onListScroll() {
 const KEYWORD_DEBOUNCE_MS = 300;
 let keywordDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+function clearKeywordDebounce() {
+  if (keywordDebounceTimer) {
+    clearTimeout(keywordDebounceTimer);
+    keywordDebounceTimer = null;
+  }
+}
+
 watch(
   () => props.keyword,
   () => {
-    if (keywordDebounceTimer) clearTimeout(keywordDebounceTimer);
+    clearKeywordDebounce();
     keywordDebounceTimer = setTimeout(() => {
       keywordDebounceTimer = null;
       void getSessionList();
     }, KEYWORD_DEBOUNCE_MS);
   },
 );
+
+// 组件卸载后撤销未触发的搜索防抖，避免销毁后仍补发一次列表请求。
+onBeforeUnmount(() => {
+  clearKeywordDebounce();
+});
 
 onMounted(() => {
   void getSessionList();
