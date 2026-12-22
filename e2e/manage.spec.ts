@@ -163,9 +163,9 @@ test('首次登录区分部门加载失败与未分配，刷新后只加载授�
       return route.fulfill({ status: 503, headers, json: { code: 1, message: 'unavailable' } });
     }
     const list = state === 'member' ? [{ id: 13, name: '开发部门', my_role: 'read' }] : [];
-    const data = url.pathname === '/api/v1/projects'
-      ? { list, total: list.length }
-      : url.pathname === '/api/v1/auth/oidc/status' ? { enabled: true } : { list: [], total: 0 };
+    let data: unknown = { list: [], total: 0 };
+    if (url.pathname === '/api/v1/projects') data = { list, total: list.length };
+    if (url.pathname === '/api/v1/auth/oidc/status') data = { enabled: true };
     return route.fulfill({ headers, json: { code: 0, data } });
   });
   await page.goto('/#/manage/workbench?project_id=888');
@@ -811,4 +811,142 @@ test('AI 智能助手聊天窗渲染欢迎页', async ({ page, request }) => {
   await expect(page.getByText('欢迎使用 AI 智能助手', { exact: false }).first()).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('历史记录')).toBeVisible();
   await expect(page.getByText('新增会话')).toBeVisible();
+});
+
+test('业务归属只统计当前页，翻页更新批次，异常可重试且停用后回到主机', async ({ page }) => {
+  await loginAsSeededUser(page, {
+    token: 'fixture-only', user: { id: 711, username: 'member' }, projectId: 21, agentId: 1,
+  });
+  let mode: 'enabled' | 'disabled' | 'unavailable' = 'enabled';
+  let listFailed = false;
+  const pages: number[] = [];
+  const batches: number[][] = [];
+  let overviews = 0;
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const send = (data: unknown) => route.fulfill({ headers, json: { code: 0, data } });
+    if (url.pathname === '/api/v1/projects') return send({ list: [{ id: 21, name: '部门 A', my_role: 'read' }], total: 1 });
+    if (url.pathname.endsWith('/overview')) overviews += 1;
+    if (url.pathname.endsWith('/clusters')) return send({ list: [{ id: 1, name: '开发' }] });
+    if (url.pathname.endsWith('/instances')) {
+      const n = Number(url.searchParams.get('page'));
+      pages.push(n);
+      if (listFailed) return route.fulfill({ headers, status: 503, json: { code: 1, message: 'unavailable' } });
+      const first = (n - 1) * 50;
+      const list = Array.from({ length: n === 1 ? 50 : 1 }, (_, i) => ({
+        id: first + i + 1, ip: `192.0.2.${first + i + 1}`, project_id: 21, cluster_id: 1,
+      }));
+      return send({ list, total: 51 });
+    }
+    if (url.pathname.endsWith('/asset-context/batch')) {
+      const ids = route.request().postDataJSON().agent_ids as number[];
+      batches.push(ids);
+      if (mode === 'unavailable') return route.fulfill({ headers, status: 503, json: { code: 1, message: 'unavailable' } });
+      const states: Record<number, string> = { 2: 'stale', 3: 'restricted' };
+      const list = ids.map(id => ({
+        agent_id: String(id), state: mode === 'disabled' ? 'disabled' : states[id] || 'linked',
+        host_owners: id === 1 ? [] : ['负责人'], applications: id === 1 ? [] : [{ name: `应用-${id}`, owners: ['应用负责人'] }],
+      }));
+      return send({ list });
+    }
+    return send({ list: [], total: 0 });
+  });
+  await page.goto('/#/manage/instances?project_id=21&view=ownership');
+  const summary = page.locator('.ownership-summary');
+  const pending = summary.getByRole('button', { name: /资料待确认/ });
+  const all = summary.getByRole('button', { name: /本页主机/ });
+  await expect(all).toContainText('已关联 48 台');
+  await expect(pending.locator('b')).toHaveText('1');
+  await expect(page.getByText('应用-3', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.host-stats')).toHaveCount(0);
+  await pending.click();
+  await expect(page.locator('tbody tr:visible')).toHaveCount(1);
+  await all.click();
+  await page.locator('.el-pagination .btn-next').click();
+  await expect(page.getByText('192.0.2.51', { exact: true })).toBeVisible({ timeout: 4500 });
+  await expect(all).toContainText('已关联 1 台');
+  expect(pages).toEqual([1, 2]);
+  expect(batches.map(ids => ids.length)).toEqual([50, 1]);
+  expect(batches[1]).toEqual([51]);
+  expect(overviews).toBe(0);
+  mode = 'unavailable';
+  await page.getByRole('button', { name: '刷新归属' }).click();
+  await expect(summary.getByRole('alert')).toContainText('暂时无法读取台账');
+  await expect(page.getByText('应用-51', { exact: true })).toHaveCount(0);
+  await expect(pending.locator('b')).toHaveText('0');
+  mode = 'enabled';
+  await page.getByRole('button', { name: '刷新归属' }).click();
+  await expect(page.getByText('应用-51', { exact: true })).toBeVisible();
+  expect(pages).toEqual([1, 2]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('应用-51', { exact: true })).toBeInViewport();
+  expect(await page.locator('.console-content').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: '筛选主机' }).click();
+  await page.getByRole('button', { name: '更多筛选' }).click();
+  await expect(page.getByPlaceholder('固资编号')).toBeVisible();
+  listFailed = true;
+  await page.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(summary.getByRole('alert')).toContainText('主机列表加载失败');
+  await expect(page.getByText('应用-51', { exact: true })).toHaveCount(0);
+  listFailed = false;
+  await summary.getByRole('button', { name: '重试' }).click();
+  await expect(all).toContainText('已关联 48 台');
+  expect(pages).toEqual([1, 2, 1, 1]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  mode = 'disabled';
+  await page.getByRole('button', { name: '刷新归属' }).click();
+  await expect(page).toHaveURL(/#\/manage\/instances\?project_id=21$/);
+  await expect(page.locator('.host-stats')).toBeVisible();
+  await expect(summary).toHaveCount(0);
+  await expect.poll(() => overviews).toBe(1);
+});
+
+test('主机列表切换每页条数并按选中顺序处理准入，单台失败不影响下一台', async ({ page }) => {
+  await loginAsSeededUser(page, {
+    token: 'fixture-only', user: { id: 712, username: 'test-admin', is_super_admin: true }, projectId: 22, agentId: 1,
+  });
+  const requests: string[] = [];
+  const sizes: number[] = [];
+  let outstanding = 0;
+  let maxOutstanding = 0;
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    const headers = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const send = (data: unknown) => route.fulfill({ headers, json: { code: 0, data } });
+    if (url.pathname === '/api/v1/projects') return send({ list: [{ id: 22, name: '测试', my_role: 'admin' }], total: 1 });
+    if (url.pathname.endsWith('/instances')) {
+      sizes.push(Number(url.searchParams.get('page_size')));
+      const list = [1, 2].map(id => ({ id, ip: `192.0.2.${id}`, project_id: 22, cluster_id: 1 }));
+      return send({ list, total: 2 });
+    }
+    if (route.request().method() === 'PATCH') {
+      outstanding += 1;
+      maxOutstanding = Math.max(maxOutstanding, outstanding);
+      requests.push(url.pathname);
+      if (requests.length === 1) await new Promise(resolve => { setTimeout(resolve, 80); });
+      outstanding -= 1;
+      if (requests.length === 1) return route.fulfill({ headers, status: 403, json: { code: 1, message: '拒绝' } });
+      return send({});
+    }
+    return send({ list: [], total: 0 });
+  });
+  await page.goto('/#/manage/instances?project_id=22');
+  await page.locator('.el-pagination .el-select').click();
+  await page.getByRole('option', { name: /^20\s*条/ }).click();
+  await expect.poll(() => sizes).toEqual([50, 20]);
+  const boxes = page.locator('tbody .el-checkbox');
+  await boxes.nth(0).click();
+  await boxes.nth(1).click();
+  await page.getByRole('button', { name: /批量准入（2）/ }).click();
+  await page.getByRole('button', { name: '确认准入', exact: true }).click();
+  await expect(page.getByText(/成功 1 台，失败 1 台/)).toBeVisible();
+  expect(requests).toEqual(['/api/v1/agents/1/status', '/api/v1/agents/2/status']);
+  expect(maxOutstanding).toBe(1);
 });

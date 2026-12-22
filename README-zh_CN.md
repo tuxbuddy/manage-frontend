@@ -19,7 +19,7 @@
 | `/manage/login` | 登录（`/api/v1/auth/login`） |
 | `/manage/workbench` | 默认工作台，展示当前部门的告警、离线主机、任务与事件 |
 | `/manage/dashboard`、`/overview/dashboard` | 旧书签转到主机列表，保留部门和筛选 |
-| `/manage/instances?view=ownership` | 主机与资产下的业务归属，按当前页显示应用、负责人、最近成功同步时间和待确认项 |
+| `/manage/instances?view=ownership` | 按当前页查看业务归属，可单独筛选资料待确认、同步待处理、受限或不可用的主机 |
 | `/manage/instances`、`/manage/instances/by-ip/:ip`、`/manage/instances/:id` | 主机列表与详情 |
 | `/manage/clusters` | 环境 |
 | `/manage/plugins` | 插件管理 |
@@ -46,7 +46,9 @@ Ark 是 TuxBuddy 组织独立维护的轻量 CMDB（`tuxbuddy/ark`）。告警�
 
 [主机详情](src/pages/manage/InstanceDetail.vue) 的「资产信息」继续编辑 Manage 的固资、主备维护人、业务线等字段。[页面术语](src/manage/terms.ts) 把项目称为部门，把集群称为环境。现有 `:id` 是 Manage 的 Agent 编号。
 
-主机列表按页批量查询「业务归属」，点击可查看详情。主机详情和告警抽屉显示已确认的应用、负责人、近期变更和上次同步时间。数据仅通过 manage-service 按当前部门查询，未配置、过期或不可用时保留监控和运维功能。选择「带入 AI 诊断」后，可在发送提问前移除附件。发送时按当前权限重新读取摘要，不会自动提问。部署约定见组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md`。
+主机列表按页批量查询「业务归属」，点击关联状态可查看详情。在「主机与资产 → 业务归属」中，顶部数字只统计当前页，点击可筛选。已关联台账但缺少应用、主机负责人或任一应用负责人的主机计入「资料待确认」，每台只计一次。未关联、同步过期、受限和读取失败分别展示，不计入待确认。翻页会查询新一页的主机，点击「刷新归属」只重读当前页。手机端按主机展示明细。
+
+主机详情和告警抽屉显示已确认的应用、负责人、近期变更和上次同步时间。数据仅通过 manage-service 按当前部门查询，未配置、过期或不可用时保留监控和运维功能。选择「带入 AI 诊断」后，可在发送提问前移除附件。发送时按当前权限重新读取摘要，不会自动提问。部署约定见组织仓 `TuxBuddy/docs/RFCs/RFC-0002-manage-ark.md`。
 
 ## `src/pages/` 各域现状
 

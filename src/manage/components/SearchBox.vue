@@ -22,7 +22,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-defineProps({
+const props = defineProps({
+  collapsible: { type: Boolean, default: true },
   showQuery: { type: Boolean, default: true },
   showReset: { type: Boolean, default: false },
 });
@@ -35,7 +36,7 @@ const collapsed = ref(false);
 const rowCount = ref(1);
 
 // 统计子项换行行数：按 offsetTop 分组。
-const canCollapse = computed(() => rowCount.value > 1);
+const canCollapse = computed(() => props.collapsible && rowCount.value > 1);
 const overflowCount = computed(() => {
   if (!itemsRef.value || rowCount.value <= 1) return 0;
   const tops = new Map<number, number>();

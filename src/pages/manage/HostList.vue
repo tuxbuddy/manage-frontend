@@ -1,19 +1,21 @@
 <template>
   <!-- 主机列表：复刻原版 instance/instance（统计卡 + tool-box + search-box + 主机表 +
        关联主机/导入资产/映射导入弹窗 + 导出）。 -->
-  <div class="page-container host-list-page">
+  <div class="page-container host-list-page" :class="{ 'ownership-view': ownership }">
+    <ownership-summary v-if="ownership" v-model="ownershipFilter" :summary="summary"
+      :busy="assetPending || loading" :failed="listFailed" @refresh="refreshOwnership" @back="showHosts"/>
     <!-- 统计卡片行（复刻原版 4 卡 + 状态圆点条） -->
-    <div class="host-stats">
-      <StatCard title="主机总数" :num="overview?.machine_count ?? 0" :tips="coverageTips" clickable @click="clearFilters()">
+    <div v-else class="host-stats">
+      <stat-card title="主机总数" :num="overview?.machine_count ?? 0" :tips="coverageTips" clickable @click="clearFilters()">
         <div class="dot-line">
           <span><i class="dot" style="background: #0052d9" />初始化 {{ overview?.status_count?.init ?? 0 }}</span>
           <span><i class="dot" style="background: #008858" />在线 {{ overview?.status_count?.online ?? 0 }}</span>
           <span><i class="dot" style="background: #f5222d" />离线 {{ overview?.status_count?.offline ?? 0 }}</span>
         </div>
-      </StatCard>
-      <StatCard title="物理机" :num="overview?.physical_machine_count ?? 0" :tips="physicalTips" clickable @click="filterByType('physical')" />
-      <StatCard title="虚拟机" :num="overview?.virtual_machine_count ?? 0" :tips="virtualTips" clickable @click="filterByType('virtual')" />
-      <StatCard
+      </stat-card>
+      <stat-card title="物理机" :num="overview?.physical_machine_count ?? 0" :tips="physicalTips" clickable @click="filterByType('physical')" />
+      <stat-card title="虚拟机" :num="overview?.virtual_machine_count ?? 0" :tips="virtualTips" clickable @click="filterByType('virtual')" />
+      <stat-card
         title="Agent 离线主机"
         :num="overview?.offline_count ?? 0"
         :tips="offlineTips"
@@ -24,7 +26,7 @@
       />
     </div>
 
-    <ToolBox v-if="!ownership" tips="将主机 IP 关联到指定环境。本步骤不会自动安装 Agent，仅维护资产归属关系。" @create="openLinkHost">
+    <tool-box v-if="!ownership" tips="将主机 IP 关联到指定环境。本步骤不会自动安装 Agent，仅维护资产归属关系。" @create="openLinkHost">
       <template #left>
         <el-button plain @click="openLinkHost">关联主机</el-button>
         <el-button plain @click="openImport">导入资产</el-button>
@@ -45,67 +47,68 @@
           批量删除（{{ selected.length }}）
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters()">
+    <el-button v-if="mobileOwnership" link type="primary" class="ownership-search-toggle"
+      :aria-expanded="mobileSearch" @click="mobileSearch = !mobileSearch">
+      {{ mobileSearch ? '收起查询条件' : '筛选主机' }}{{ filterCount ? '（' + filterCount + '）' : '' }}
+    </el-button>
+    <search-box v-if="!mobileOwnership || mobileSearch" :collapsible="!ownership" show-reset @query="reload" @reset="clearFilters()">
       <el-form-item label="环境">
         <el-select v-model="clusterFilter" clearable filterable :options="clusterOptions" style="width: 180px" @change="reload"/>
       </el-form-item>
-      <el-form-item label="固资">
-        <el-input v-model="assetFilter" clearable placeholder="固资编号" @enter="reload" @clear="reload"/>
+      <el-form-item v-if="!ownership || advanced" label="固资">
+        <el-input v-model="assetFilter" clearable placeholder="固资编号" @keyup.enter="reload" @clear="reload"/>
       </el-form-item>
-      <el-form-item label="Agent 状态">
+      <el-form-item v-if="!ownership || advanced" label="Agent 状态">
         <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 150px" @change="reload"/>
       </el-form-item>
-      <el-form-item label="设备类型">
+      <el-form-item v-if="!ownership || advanced" label="设备类型">
         <el-select v-model="typeFilter" clearable :options="typeOptions" style="width: 150px" @change="reload"/>
       </el-form-item>
       <el-form-item label="IP / 关键字">
-        <el-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @enter="reload" @clear="reload"/>
+        <el-input v-model="keyword" clearable placeholder="IP / 主机名 / MAC" @keyup.enter="reload" @clear="reload"/>
       </el-form-item>
-      <el-form-item label="发行版">
+      <el-form-item v-if="!ownership || advanced" label="发行版">
         <el-select v-model="osFilter" clearable filterable :options="osOptions" placeholder="请选择发行版" style="width: 180px" @change="reload"/>
       </el-form-item>
-      <el-form-item label="内核版本">
+      <el-form-item v-if="!ownership || advanced" label="内核版本">
         <el-select v-model="kernelFilter" clearable filterable :options="kernelOptions" placeholder="请选择内核版本" style="width: 180px" @change="reload"/>
       </el-form-item>
-    </SearchBox>
+      <el-button v-if="ownership" link type="primary" :aria-expanded="advanced" @click="advanced = !advanced">
+        {{ advanced ? '收起筛选' : extraFilters ? `更多筛选（${extraFilters}）` : '更多筛选' }}
+      </el-button>
+    </search-box>
 
-    <div v-if="ownership" class="ownership-summary">
-      <strong>业务归属</strong>
-      <span>本页 {{ rows.length }} 台主机，已关联 {{ linked.length }} 台</span>
-      <span v-if="assetPending">正在读取归属…</span>
-      <span v-else>应用待确认 {{ missingApps }}</span>
-      <span v-if="!assetPending">主机负责人待确认 {{ missingOwners }}</span>
-      <el-checkbox v-model="pendingOnly" :disabled="assetPending">只看本页待确认</el-checkbox>
-      <el-button link type="primary" @click="router.replace({ query: { ...route.query, view: undefined } })">返回主机列表</el-button>
-    </div>
-    <MTable
+    <ownership-mobile v-if="mobileOwnership" :rows="summary.groups[ownershipFilter]" :assets="assets"
+      :busy="loading || assetPending" :empty="ownershipEmpty" @asset="focusAsset = $event" @host="openDetail" />
+    <MTable v-else
       row-key="id"
       hover
       stripe
       table-layout="fixed"
-      :data="ownership && pendingOnly ? pendingRows : tableRows"
+      :data="ownership ? summary.groups[ownershipFilter] : tableRows"
+      :empty="ownershipEmpty"
       :columns="columns"
-      :loading="loading"
+      :loading="loading || (ownership && assetPending)"
       :selected-row-keys="ownership ? undefined : selected"
       :ellipsis="true"
       @select-change="(keys: number[]) => (selected = keys)">
       <template #ip="{ row }">
         <el-link underline="never" type="primary" @click="openDetail(row)">{{ row.ip || row.hostname }}</el-link>
       </template>
-      <template #applications="{ row }">{{ ownershipInfo(row).applications }}</template>
-      <template #hostOwners="{ row }">{{ ownershipInfo(row).owners }}</template>
-      <template #appOwners="{ row }">{{ ownershipInfo(row).appOwners }}</template>
-      <template #synced="{ row }">{{ ownershipInfo(row).synced }}</template>
+      <template #applications="{ row }">{{ ownershipInfo(assets[row.id]).applications }}</template>
+      <template #hostOwners="{ row }">{{ ownershipInfo(assets[row.id]).owners }}</template>
+      <template #appOwners="{ row }">{{ ownershipInfo(assets[row.id]).appOwners }}</template>
+      <template #synced="{ row }">{{ ownershipInfo(assets[row.id]).synced }}</template>
       <template #ark="{ row }">
         <el-button v-if="assets[row.id]" link type="primary" class="ark-trigger" @click="focusAsset = row">
-          {{ ownership ? stateText[assets[row.id].state] : assetLabel(assets[row.id]) }}
+          {{ ownership ? stateText[assets[row.id].state] || '台账未启用' : assetLabel(assets[row.id]) }}
         </el-button>
         <span v-else>{{ assetPending ? '查询中…' : '台账暂不可用' }}</span>
       </template>
       <template #status="{ row }">
-        <StatusText :status="agentStatusOf(row)" />
+        <status-text :status="agentStatusOf(row)" />
       </template>
       <template #agent_installed="{ row }">
         <el-tag :type="agentInstalledTag(row.agent_installed).theme" light effect="plain">
@@ -124,13 +127,15 @@
       </template>
     </MTable>
     <el-pagination
-      v-model="page"
-      v-model:page-size="pageSize"
+      :current-page="page"
+      :page-size="pageSize"
       :total="total"
-      :page-size-options="[20, 50, 100]"
-      show-jumper
+      :page-sizes="[20, 50, 100]"
+      :layout="mobileOwnership ? 'prev, pager, next, total' : 'total, sizes, prev, pager, next, jumper'"
+      :pager-count="5"
       style="margin-top: 12px; justify-content: flex-end"
-      @change="loadInstances"/>
+      @update:current-page="changePage"
+      @update:page-size="changePageSize"/>
 
     <!-- 列配置：复刻原版 tool-box 的列控制器（勾选显示列，本地记忆） -->
     <el-dialog v-model="columnVisible" title="列配置"  width="560px" :close-on-click-modal="false">
@@ -171,7 +176,7 @@
             :empty="'默认环境暂无已上报主机'"
             @select-change="(keys: number[]) => (linkSelected = keys)">
             <template #status="{ row }">
-              <StatusText :status="agentStatusOf(row)" />
+              <status-text :status="agentStatusOf(row)" />
             </template>
             <template #clusters="{ row }">
               <el-tag v-for="cid in row.cluster_ids" :key="cid" size="small" effect="plain">
@@ -245,7 +250,7 @@
     </el-dialog>
     <el-drawer :model-value="!!focusAsset" title="资产台账" size="min(590px, 100vw)"
       destroy-on-close @close="focusAsset = null">
-      <AssetContextPanel v-if="focusAsset && focusAsset.project_id === projectId" :agent="focusAsset.id"
+      <asset-context-panel v-if="focusAsset && focusAsset.project_id === projectId" :agent="focusAsset.id"
         :project="focusAsset.project_id" :host="focusAsset.hostname || focusAsset.ip" :resource="focusAsset.agent_uuid" />
       <el-button v-if="focusAsset" plain @click="openDetail(focusAsset)">打开主机详情</el-button>
     </el-drawer>
@@ -253,10 +258,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { readAssets, stateText, ownerNames, type AssetContext } from '@/manage/api/assetContext';
 import { manageSession } from '@/manage/auth';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
+import OwnershipSummary from './components/OwnershipSummary.vue';
+import OwnershipMobile from './components/OwnershipMobile.vue';
+import { ownershipInfo, ownershipPage, ownershipFilters, type OwnershipFilter } from './utils/ownership';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from '@/manage/confirm';
@@ -264,7 +272,6 @@ import { ElMessage as MessagePlugin } from 'element-plus';
 import {
   downloadFile,
   instanceApi,
-  instanceStatsApi,
   manageApi,
   type Agent,
   type Cluster,
@@ -292,65 +299,6 @@ const rows = ref<Agent[]>([]);
 const assets = ref<Record<string, AssetContext>>({});
 const focusAsset = ref<Agent | null>(null);
 const assetPending = ref(false);
-const reportOwnership = inject<(id: number, enabled: boolean) => void>('reportOwnershipStatus');
-const ownership = computed(() => route.query.view === 'ownership');
-const pendingOnly = ref(false);
-watch(ownership, () => {
-  pendingOnly.value = false;
-  focusAsset.value = null;
-  selected.value = [];
-});
-function ownershipInfo(row: Agent) {
-  const item = assets.value[row.id];
-  if (item?.state !== 'linked') return { applications: '—', owners: '—', appOwners: '—', synced: '—' };
-  return {
-    applications: item.applications?.map(app => app.name).join('、') || '待确认',
-    owners: item.host_owners?.join('、') || '待确认',
-    appOwners: [...new Set(item.applications?.flatMap(app => app.owners || []))].join('、') || '待确认',
-    synced: item.last_successful_sync_at ? formatTime(item.last_successful_sync_at, 'm') : '—',
-  };
-}
-const linked = computed(() => rows.value.map(row => assets.value[row.id]).filter(item => item?.state === 'linked'));
-const missingApps = computed(() => linked.value.filter(item => !item.applications?.length).length);
-const missingOwners = computed(() => linked.value.filter(item => !item.host_owners?.length).length);
-let requestGeneration = 0;
-
-function assetLabel(item: AssetContext) {
-  if (item.state !== 'linked') return stateText[item.state];
-  const names = item.applications?.map((app) => app.name).join('、');
-  const people = ownerNames(item).join('、');
-  if (!people && !names) return '已关联 · 待认领';
-  return [names || '待确认应用', people || '待确认负责人'].join(' · ');
-}
-
-watch([projectId, () => manageSession.user()?.id], () => {
-  requestGeneration++;
-  assets.value = {};
-  rows.value = [];
-  focusAsset.value = null;
-  assetPending.value = loading.value = false;
-}, { flush: 'sync' });
-
-async function loadAssets(project: number, current: Agent[], generation: number) {
-  if (!current.length) return;
-  assetPending.value = true;
-  try {
-    const data = await readAssets(project, current.map((a) => a.id));
-    if (generation !== requestGeneration || projectId.value !== project) return;
-    assets.value = data;
-    if (Object.keys(data).length) {
-      const enabled = Object.values(data).some(item => item.state !== 'disabled');
-      reportOwnership?.(project, enabled);
-      if (!enabled && ownership.value) {
-        router.replace({ query: { ...route.query, view: undefined } });
-      }
-    }
-  } catch {
-    if (generation === requestGeneration) assets.value = {};
-  } finally {
-    if (generation === requestGeneration) assetPending.value = false;
-  }
-}
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
@@ -366,6 +314,79 @@ const kernelFilter = ref('');
 const loading = ref(false);
 const selected = ref<number[]>([]);
 
+const reportOwnership = inject<(id: number, enabled: boolean) => void>('reportOwnershipStatus');
+const ownership = computed(() => route.query.view === 'ownership');
+const listFailed = ref(false);
+const ownershipFilter = ref<OwnershipFilter>('all');
+const advanced = ref(false);
+const narrow = ref(false);
+const mobileSearch = ref(false);
+const mobileOwnership = computed(() => ownership.value && narrow.value);
+const media = window.matchMedia('(max-width: 780px)');
+function updateWidth() { narrow.value = media.matches; }
+const extraFilters = computed(() => [assetFilter.value, statusFilter.value, typeFilter.value,
+  osFilter.value, kernelFilter.value].filter(Boolean).length);
+const filterCount = computed(() => extraFilters.value + Number(!!clusterFilter.value) + Number(!!keyword.value));
+const tableRows = computed(() =>
+  rows.value.map((item) => ({
+    ...item,
+    cluster_name: clusters.value.find((c) => c.id === item.cluster_id)?.name || '-',
+    os_name: [item.os_name, item.os_version_id].filter(Boolean).join(' ') || item.os_family || '-',
+  })),
+);
+
+const summary = computed(() => ownershipPage(tableRows.value, assets.value));
+const ownershipEmpty = computed(() => {
+  if (!ownership.value) return undefined;
+  if (listFailed.value) return '主机列表加载失败';
+  if (loading.value || assetPending.value) return '正在读取归属…';
+  if (!rows.value.length) return '未找到符合条件的主机';
+  return `本页没有「${ownershipFilters[ownershipFilter.value]}」的主机`;
+});
+function showHosts() {
+  router.replace({ query: { ...route.query, view: undefined } });
+}
+let requestGeneration = 0;
+
+function assetLabel(item: AssetContext) {
+  if (item.state !== 'linked') return stateText[item.state];
+  const names = item.applications?.map((app) => app.name).join('、');
+  const people = ownerNames(item).join('、');
+  if (!people && !names) return '已关联 · 待认领';
+  return [names || '待确认应用', people || '待确认负责人'].join(' · ');
+}
+
+watch([projectId, () => manageSession.user()?.id], () => {
+  requestGeneration += 1;
+  assets.value = {};
+  rows.value = [];
+  clusters.value = [];
+  overview.value = null;
+  listFailed.value = false;
+  ownershipFilter.value = 'all';
+  focusAsset.value = null;
+  assetPending.value = false;
+  loading.value = false;
+}, { flush: 'sync' });
+
+async function loadAssets(project: number, current: Agent[], generation: number) {
+  if (!current.length) return;
+  assetPending.value = true;
+  try {
+    const data = await readAssets(project, current.map((a) => a.id));
+    if (generation !== requestGeneration || projectId.value !== project) return;
+    assets.value = data;
+    if (Object.keys(data).length) {
+      const enabled = current.some(row => data[row.id]?.state !== 'disabled');
+      reportOwnership?.(project, enabled);
+      if (!enabled && ownership.value) showHosts();
+    }
+  } catch {
+    if (generation === requestGeneration) assets.value = {};
+  } finally {
+    if (generation === requestGeneration) assetPending.value = false;
+  }
+}
 // 页面上下文：AI 对话据此知道"当前看的是主机列表/哪些筛选/选中了几台"。
 watchEffect(() => {
   publishPageSelection(
@@ -473,18 +494,6 @@ const kernelOptions = computed(() =>
   Array.from(new Set(rows.value.map((item) => item.os_kernel || '').filter(Boolean))).map((v) => ({ value: v, label: v })),
 );
 
-const pendingRows = computed(() => tableRows.value.filter(row => {
-  const asset = assets.value[row.id];
-  return asset?.state === 'linked' && (!asset.applications?.length || !asset.host_owners?.length);
-}));
-const tableRows = computed(() =>
-  rows.value.map((item) => ({
-    ...item,
-    cluster_name: clusters.value.find((c) => c.id === item.cluster_id)?.name || '-',
-    os_name: [item.os_name, item.os_version_id].filter(Boolean).join(' ') || item.os_family || '-',
-  })),
-);
-
 function clusterNameById(id: number) {
   return clusters.value.find((item) => item.id === id)?.name || String(id);
 }
@@ -515,6 +524,102 @@ const offlineTips = computed(() => {
 });
 const tipColor = computed(() => ((overview.value?.offline_count ?? 0) > 0 ? '#f5222d' : '#008858'));
 
+// ---------- 数据加载 ----------
+async function loadClusters() {
+  const project = projectId.value;
+  if (!project) return;
+  try {
+    const data = await instanceApi.listClusters(project);
+    if (project === projectId.value) clusters.value = data.list || [];
+  } catch (error) {
+    if (project === projectId.value) notifyError(error, '加载环境失败');
+  }
+}
+async function loadOverview() {
+  const project = projectId.value;
+  if (!project) return;
+  try {
+    const data = await instanceApi.overview(project);
+    if (project === projectId.value) overview.value = data;
+  } catch (error) {
+    if (project === projectId.value) notifyError(error, '加载主机统计失败');
+  }
+}
+async function loadInstances() {
+  const project = projectId.value;
+  if (!project) return;
+  focusAsset.value = null;
+  requestGeneration += 1;
+  const generation = requestGeneration;
+  listFailed.value = false;
+  assets.value = {};
+  assetPending.value = false;
+  loading.value = true;
+  try {
+    const data = await instanceApi.listInstances(projectId.value, buildInstanceQuery({
+      page: page.value,
+      page_size: pageSize.value,
+      status: statusFilter.value,
+      type: typeFilter.value,
+      keyword: keyword.value,
+      assetId: assetFilter.value,
+      clusterId: clusterFilter.value,
+      osName: osFilter.value,
+      osKernel: kernelFilter.value,
+    }));
+    if (generation !== requestGeneration || projectId.value !== project) return;
+    rows.value = data.list || [];
+    loadAssets(project, rows.value, generation);
+    total.value = data.total || 0;
+  } catch (error: any) {
+    if (generation !== requestGeneration || projectId.value !== project) return;
+    listFailed.value = true;
+    rows.value = [];
+    selected.value = [];
+    total.value = 0;
+    focusAsset.value = null;
+    notifyError(error, `加载${TERMS.INSTANCE}失败`);
+  } finally {
+    if (generation === requestGeneration) loading.value = false;
+  }
+}
+function reload() {
+  page.value = 1;
+  loadInstances();
+}
+function changePage(value: number) {
+  if (value === page.value || listFailed.value) return;
+  page.value = value;
+  loadInstances();
+}
+function changePageSize(value: number) {
+  if (value === pageSize.value) return;
+  pageSize.value = value;
+  reload();
+}
+async function reloadAll() {
+  page.value = 1;
+  await Promise.all([loadClusters(), ownership.value ? undefined : loadOverview(), loadInstances()]);
+}
+
+watch(ownership, (enabled) => {
+  ownershipFilter.value = 'all';
+  advanced.value = false;
+  mobileSearch.value = false;
+  focusAsset.value = null;
+  selected.value = [];
+  if (!enabled && !overview.value) loadOverview();
+});
+
+function refreshOwnership() {
+  if (!projectId.value || loading.value || assetPending.value) return;
+  if (listFailed.value || !rows.value.length) return loadInstances();
+  focusAsset.value = null;
+  assets.value = {};
+  requestGeneration += 1;
+  return loadAssets(projectId.value, rows.value, requestGeneration);
+}
+
 // 统计卡点击 = 切换独立筛选维度：设备类型走 server_sub_type，Agent 离线走 online_state。
 // 此前两者都被塞进 keyword/status：后端 keyword 只匹配主机名/IP/MAC（必然 0 条），
 // 而 status 只接受 allowed/blocked（准入状态），传 offline 会直接 400。
@@ -533,6 +638,7 @@ function filterByOffline() {
   reload();
 }
 function clearFilters(refresh = true) {
+  ownershipFilter.value = 'all';
   clusterFilter.value = undefined;
   assetFilter.value = '';
   statusFilter.value = '';
@@ -541,54 +647,6 @@ function clearFilters(refresh = true) {
   osFilter.value = '';
   kernelFilter.value = '';
   if (refresh) reload();
-}
-
-// ---------- 数据加载 ----------
-async function loadClusters() {
-  if (!projectId.value) return;
-  const data = await instanceApi.listClusters(projectId.value);
-  clusters.value = data.list || [];
-}
-async function loadOverview() {
-  if (!projectId.value) return;
-  overview.value = await instanceApi.overview(projectId.value);
-}
-async function loadInstances() {
-  const project = projectId.value;
-  if (!project) return;
-  const generation = ++requestGeneration;
-  assets.value = {};
-  assetPending.value = false;
-  loading.value = true;
-  try {
-    const data = await instanceApi.listInstances(projectId.value, buildInstanceQuery({
-      page: page.value,
-      page_size: pageSize.value,
-      status: statusFilter.value,
-      type: typeFilter.value,
-      keyword: keyword.value,
-      assetId: assetFilter.value,
-      clusterId: clusterFilter.value,
-      osName: osFilter.value,
-      osKernel: kernelFilter.value,
-    }));
-    if (generation !== requestGeneration || projectId.value !== project) return;
-    rows.value = data.list || [];
-    void loadAssets(project, rows.value, generation);
-    total.value = data.total || 0;
-  } catch (error: any) {
-    notifyError(error, `加载${TERMS.INSTANCE}失败`);
-  } finally {
-    if (generation === requestGeneration) loading.value = false;
-  }
-}
-function reload() {
-  page.value = 1;
-  loadInstances();
-}
-async function reloadAll() {
-  await Promise.all([loadClusters(), loadOverview()]);
-  reload();
 }
 
 // ---------- 导出 ----------
@@ -808,14 +866,16 @@ async function batchSetStatus(status: 'allowed' | 'blocked') {
       dialog.hide();
       let okCount = 0;
       const failures: string[] = [];
-      for (const id of ids) {
+      // 保持逐台提交的顺序，单台失败仍继续处理剩余主机。
+      await ids.reduce(async (previous, id) => {
+        await previous;
         try {
           await manageApi.updateAgentStatus(id, status);
           okCount += 1;
         } catch (error: any) {
           failures.push(`#${id}: ${error?.message || '失败'}`);
         }
-      }
+      }, Promise.resolve());
       if (failures.length === 0) {
         MessagePlugin.success(`已批量${label} ${okCount} 台主机`);
       } else {
@@ -846,26 +906,38 @@ async function batchRemove() {
 }
 
 onMounted(async () => {
+  updateWidth();
+  media.addEventListener('change', updateWidth);
   await bindScope();
   await reloadAll();
+});
+onBeforeUnmount(() => {
+  media.removeEventListener('change', updateWidth);
+  requestGeneration += 1;
 });
 </script>
 
 <style lang="less" scoped>
-.ownership-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  padding: 10px 16px;
-  margin-bottom: 12px;
-  background: var(--el-fill-color-light);
-  border-radius: 6px;
-}
 @import '@/manage/style/page';
 
 .host-list-page {
   padding: 20px 32px;
+}
+
+.ownership-view {
+  .ownership-search-toggle { margin: 0 0 8px; }
+  :deep(.manage-search-box) { padding: 12px 16px 6px; }
+  :deep(.manage-search-box__items) { align-items: baseline; }
+  :deep(.manage-search-box__items > .el-button) { align-self: flex-start; min-height: 32px; }
+  @media (max-width: 780px) {
+    padding: 14px;
+    :deep(.manage-search-box) { flex-direction: column; gap: 4px; padding: 12px; }
+    :deep(.manage-search-box__items) { width: 100%; }
+    :deep(.manage-search-box .el-form-item) { width: 100%; min-width: 0; }
+    :deep(.manage-search-box .el-form-item__label) { min-width: 88px; justify-content: flex-start; }
+    :deep(.manage-search-box .el-select) { max-width: 100%; }
+    :deep(.el-pagination) { flex-wrap: wrap; }
+  }
 }
 
 .host-stats {
