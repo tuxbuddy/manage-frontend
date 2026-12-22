@@ -216,7 +216,9 @@ const pathType = computed(() => {
   return 'ipDetail';
 });
 const queryIp = computed(() => (route.query.ip as string) || '');
-const calcHeight = computed(() => (pathType.value as string) === 'instance' ? 'calc(100vh - 210px)' : (pathType.value === 'osportrait' ? 'calc(100vh - 120px)' : 'calc(100vh - 200px)'));
+const calcHeight = computed(() => (
+  pathType.value === 'osportrait' ? 'calc(100vh - 120px)' : 'calc(100vh - 200px)'
+));
 
 // 分组定义：与 metric_description.group_name 对齐
 const groupDefs = [
@@ -643,6 +645,7 @@ const handlerFull = (data) => {
   }
   showTableModal.value = true;
 };
+/** 切换指标的排序选项，按新的标签重新读取当前时段数据。 */
 const handlerSwitchTop = async (itemData, type) => {
   try {
     const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
@@ -676,6 +679,7 @@ const handlerSwitchTop = async (itemData, type) => {
     loading.value = false;
   }
 }
+/** 按当前查询条件刷新主机画像。 */
 const handlerRefresh = async (itemData) => {
   try {
     const { name, topType } = itemData;
@@ -848,6 +852,7 @@ const fetchMetrics = async () => {
 };
 // 获取用户收藏指标
 let persistedCollectLabels: any[] = [];
+/** 读取用户收藏的指标列表，保留上次成功保存的版本供失败回退。 */
 const fetchCollect = async () => {
   try {
     const { favorites = [] } = await portraitApi.fetchListFavorites({});
@@ -863,6 +868,7 @@ const fetchCollect = async () => {
 // 切换指标
 let collectSaveQueue = Promise.resolve();
 let collectOperationId = 0;
+/** 按操作顺序保存收藏指标，避免较慢的旧请求覆盖用户的新选择。 */
 const handlerCollect = (name: any) => {
   const val = collectLabels.value.includes(name);
   if (val) {
@@ -890,6 +896,7 @@ const handlerCollect = (name: any) => {
   collectSaveQueue = save;
   return save;
 };
+/** 按选中的标签更新页面内容。 */
 const handlerChangeTags = async (val) => {
   try {
     const { tag, sync } = val;
@@ -952,6 +959,7 @@ const handlerChangeTags = async (val) => {
     MessagePlugin.error(resolveErrorMessage(error));
   }
 };
+/** 查询主机 IP 候选项，供下拉框选择。 */
 const fetchIPList = async (search) => {
   try {
     const { project_id } = route.query;
@@ -966,6 +974,7 @@ const fetchIPList = async (search) => {
     MessagePlugin.error(resolveErrorMessage(error));
   }
 };
+/** 把远程搜索框的输入交给主机查询。 */
 const remoteMethod = async (search) => {
   try {
     const { project_id } = route.query;
@@ -986,6 +995,7 @@ const remoteMethod = async (search) => {
   }
 };
 
+/** 跳转前校验当前主机标识并保留页面上下文。 */
 const jumpLink = () => {
   let url: string;
   if (pathType.value === 'osportrait') {

@@ -216,6 +216,7 @@ describe('single-read chunk encoding', () => {
 
   it('uses the browser native base64 encoder when present', () => {
     const native = vi.fn(() => 'YWJj');
+    /** 只在本例模拟原生编码能力，不修改内建对象的原型。 */
     class TestBytes extends Uint8Array {
       toBase64 = native;
     }

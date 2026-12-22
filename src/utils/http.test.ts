@@ -42,6 +42,7 @@ const source = readFileSync('src/utils/http.ts', 'utf8');
 // 已注册，这里在模块求值期捕获已注册的处理函数，避免用例中拿到 undefined。
 const registeredResponseInterceptor = responseUse.mock.calls[0]?.[0];
 
+/** 读取测试替身捕获的响应拦截器，复用真实的响应处理逻辑。 */
 function responseHandler() {
   return registeredResponseInterceptor;
 }

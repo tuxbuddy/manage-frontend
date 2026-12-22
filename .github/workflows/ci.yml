@@ -30,5 +30,9 @@ jobs:
           npm run typecheck
           npm run typecheck:manage
           npm run typecheck:repository
+      - name: Repository quality and stylesheet checks
+        run: |
+          npm run lint:repository:quality
+          npm run stylelint
       - name: README consistency
         run: npm run check:docs
