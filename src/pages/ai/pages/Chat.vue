@@ -306,7 +306,13 @@ import TChatList from '@/pages/ai/components/AiChatList.vue';
 import TChatSender from '@/pages/ai/components/AiChatSender.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
-import { applyToolResult, normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
+import { normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
+import { createStreamWriter } from '@/pages/ai/utils/streamBlocks';
+import {
+  convertAssistantPartsToContent,
+  mergeToolMessagesIntoAssistant,
+  type SessionHistoryPart,
+} from '@/pages/ai/utils/historyParts';
 import { diagnosticAsset } from '@/manage/api/assetContext';
 import { chatPageContext } from '@/manage/pageContext';
 import '@/pages/ai/style/highlight.css';
@@ -316,6 +322,7 @@ import { AiHttpError, formatAiChatError } from '@/pages/ai/utils/aiErrors';
 // setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
 // 单测/非路由上下文下 useRoute() 可能返回 undefined，取值统一走这个 helper。
 const route = useRoute();
+/** 事件处理阶段直接读取已捕获的路由，避免在组件初始化之后调用路由钩子。 */
 function currentProjectIdFromQuery(): number {
   return Number(route?.query?.project_id || 0);
 }
@@ -451,6 +458,7 @@ function forceScrollListToBottomNative() {
 const followBottom = ref(true);
 let autoFollowRaf = 0;
 
+/** 用户主动回到底部时恢复跟随流式消息。 */
 function resumeFollowBottom() {
   followBottom.value = true;
 }
@@ -486,10 +494,12 @@ function syncScrollButtonAfterLayout() {
 let lastUserScrollIntentAt = 0;
 let scrollIntentBound: HTMLElement | null = null;
 
+/** 区分用户滚动和渲染内容增高导致的位置变化。 */
 function noteUserScrollIntent() {
   lastUserScrollIntentAt = performance.now();
 }
 
+/** 监听聊天区内的滚动操作，以免用户回看历史时被拉回底部。 */
 function bindScrollIntent(list: HTMLElement | null) {
   if (!list || scrollIntentBound === list) return;
   const opts = { passive: true } as AddEventListenerOptions;
@@ -500,6 +510,7 @@ function bindScrollIntent(list: HTMLElement | null) {
   scrollIntentBound = list;
 }
 
+/** 跟踪消息内容高度变化，仅在跟随模式下调整滚动位置。 */
 function bindChatListResizeObserver() {
   chatListResizeObserver?.disconnect();
   const list = getChatListScrollEl();
@@ -529,6 +540,7 @@ function readLocalFlag(key: string, fallback = true): boolean {
   }
 }
 
+/** 尝试保存界面开关，浏览器禁用持久化时仍可使用本次会话。 */
 function writeLocalFlag(key: string, on: boolean) {
   try {
     localStorage.setItem(key, on ? 'on' : 'off');
@@ -548,6 +560,7 @@ interface CitationSource {
 }
 const citationSource = ref<CitationSource | null>(null);
 
+/** 就地查看指定引用的原文和片段位置，不打断当前对话。 */
 async function openCitationSource(payload: {
   doc: string;
   index: number;
@@ -589,6 +602,7 @@ async function openCitationSource(payload: {
   }
 }
 
+/** 清除引用预览，让下一次打开从新的片段开始。 */
 function closeCitationSource() {
   citationSource.value = null;
 }
@@ -627,10 +641,12 @@ const toolsLoading = ref(false);
 /** 后端是否提供 /tools（老版本没有该接口，面板要说明原因而不是显示"0 个工具"）。 */
 const toolsAvailable = ref(true);
 
+/** 从工具栏唤起文件选择器。 */
 function pickAttachment() {
   fileInputRef.value?.click();
 }
 
+/** 读取选中的文件并上传，聊天请求只携带成功返回的附件标识。 */
 async function onFilesPicked(event: Event) {
   const input = event.target as HTMLInputElement;
   const files = Array.from(input.files || []);
@@ -682,11 +698,13 @@ function attachmentKindLabel(kind: string): string {
   }
 }
 
+/** 从待发送列表移除附件，不更改已发送的历史记录。 */
 function removeAttachment(id: string) {
   attachments.value = attachments.value.filter((item) => item.id !== id);
   void aiApi.deleteAttachment(id).catch(() => undefined);
 }
 
+/** 第一次打开工具目录时加载数据，避免并发请求同一份目录。 */
 async function loadToolCatalog() {
   if (toolsLoading.value || toolCatalog.value.length > 0) return;
   toolsLoading.value = true;
@@ -705,6 +723,7 @@ async function loadToolCatalog() {
   }
 }
 
+/** 更新当前对话可使用的工具选择。 */
 function toggleMcpTool(name: string) {
   mcpToolsTouched.value = true;
   const next = new Set(enabledMcpTools.value);
@@ -880,6 +899,7 @@ function toggleTurnExpanded(messageIndex: number, contentIndex: number) {
   }
 }
 
+/** 根据滚动距离控制跟随状态及返回底部按钮。 */
 const handleChatScroll = function () {
   const el = getChatListScrollEl();
   if (el) {
@@ -927,21 +947,6 @@ const clearConfirm = function () {
   scrollChatListToBottom();
 };
 
-/** getSession 返回中单条消息的 part（与 SSE 语义对齐） */
-interface SessionHistoryPart {
-  type: string;
-  content?: string;
-  tool_call_id?: string;
-  name?: string;
-  arguments?: unknown;
-  args?: unknown;
-  input?: unknown;
-  result?: unknown;
-  success?: boolean;
-  error?: unknown;
-  [key: string]: unknown;
-}
-
 /** 从会话详情 body 中取消息列表：优先 history（新），其次 messages（旧） */
 function extractSessionHistoryMessages(data: unknown): unknown[] {
   if (!data || typeof data !== 'object') return [];
@@ -949,148 +954,6 @@ function extractSessionHistoryMessages(data: unknown): unknown[] {
   if (Array.isArray(d.history)) return d.history;
   if (Array.isArray(d.messages)) return d.messages;
   return [];
-}
-
-function appendAssistantMarkdown(blocks: Array<Record<string, unknown>>, text: string) {
-  if (!text) return;
-  const last = blocks[blocks.length - 1];
-  if (last?.type === 'markdown') {
-    last.data = String(last.data ?? '') + text;
-  } else {
-    blocks.push({ type: 'markdown', data: text });
-  }
-}
-
-function normalizeHistoryToolCallData(part: SessionHistoryPart) {
-  return {
-    // 无 type 的旧片段用 id 作为调用标识，才能与 tool_result 配对。
-    tool_call_id: part.tool_call_id ?? (part as { id?: string }).id,
-    name: part.name,
-    arguments: part.arguments ?? part.args ?? part.input ?? {},
-  };
-}
-
-function mergeHistoryToolResult(blocks: Array<Record<string, unknown>>, part: SessionHistoryPart) {
-  const id = part.tool_call_id;
-  const prev = [...blocks]
-    .reverse()
-    .find((c) => c.type === 'tool_call' && (c.data as Record<string, unknown>)?.tool_call_id === id);
-  const resultBody =
-    part.result !== undefined && part.result !== null
-      ? typeof part.result === 'string'
-        ? part.result
-        : JSON.stringify(part.result)
-      : typeof part.content === 'string'
-        ? part.content
-        : '';
-  if (prev && prev.data && typeof prev.data === 'object') {
-    const d = prev.data as Record<string, unknown>;
-    d.result = {
-      success: part.success !== false && part.error == null,
-      result: resultBody,
-      error: part.error,
-    };
-  } else {
-    blocks.push({
-      type: 'tool_result',
-      data: {
-        tool_call_id: id,
-        name: part.name,
-        success: part.success,
-        result: resultBody,
-        error: part.error,
-      },
-    });
-  }
-}
-
-/** 将 assistant 的 parts[] 转为与 SSE 流式一致的 content 块；每条 thinking 单独成段、顺序与数组一致 */
-function convertAssistantPartsToContent(
-  parts: SessionHistoryPart[],
-  agentLabel?: string,
-): Array<Record<string, unknown>> {
-  const content: Array<Record<string, unknown>> = [];
-
-  for (const part of parts) {
-    // 早期 tool_call 片段落库时没有 type 字段（只有 id/name/arguments），
-    // 不归一会整段被丢弃，最后回落成一张空白卡片。
-    const raw = part as Record<string, unknown> | undefined;
-    const pt = part?.type || (raw?.name && raw?.arguments !== undefined ? 'tool_call' : undefined);
-    if (pt === 'token_usage' || pt === 'metrics') continue;
-    if (pt === 'thinking') {
-      const txt = typeof part.content === 'string' ? part.content : '';
-      content.push({
-        type: 'thinking',
-        status: 'complete',
-        collapsed: true,
-        data: { title: '思考过程', text: txt },
-      });
-      continue;
-    }
-
-    if (pt === 'turn_start') {
-      const pr = part as Record<string, unknown>;
-      const nested =
-        pr.data && typeof pr.data === 'object' && !Array.isArray(pr.data) ? (pr.data as Record<string, unknown>) : {};
-      const tr = pr.turn ?? nested.turn;
-      const prev = content.filter((x) => x.type === 'turn_start').length;
-      const turn = typeof tr === 'number' && !Number.isNaN(tr) ? tr : Number(tr) || prev + 1;
-      const turnData: Record<string, unknown> = { turn };
-      const an = pr.agent_name ?? nested.agent_name ?? agentLabel;
-      if (typeof an === 'string' && an.trim()) {
-        turnData.agent_name = an.trim();
-      }
-      content.push({
-        type: 'turn_start',
-        data: turnData,
-        expanded: true,
-      });
-      continue;
-    }
-
-    if (pt === 'text') {
-      appendAssistantMarkdown(content, typeof part.content === 'string' ? part.content : '');
-    } else if (pt === 'user_confirm') {
-      const data: Record<string, unknown> = { ...(part as Record<string, unknown>) };
-      delete data.type;
-      // 已批准/拒绝的确认：历史里直接显示结果并锁住按钮，避免重复点击落到 410。
-      if (data.approved === true) {
-        data.confirm_submitted = true;
-        data.selected_display = '允许执行';
-      } else if (data.approved === false) {
-        data.confirm_submitted = true;
-        data.selected_display = '取消';
-      }
-      content.push({ type: 'user_confirm', data });
-    } else if (pt === 'tool_call') {
-      content.push({
-        type: 'tool_call',
-        data: normalizeHistoryToolCallData(part),
-      });
-    } else if (pt === 'tool_result') {
-      mergeHistoryToolResult(content, part);
-    } else if (
-      pt === 'retrieval' ||
-      pt === 'plan' ||
-      pt === 'todo_update' ||
-      pt === 'citation' ||
-      pt === 'tool_confirm' ||
-      pt === 'sse_error'
-    ) {
-      const raw = { ...(part as Record<string, unknown>) };
-      delete raw.type;
-      content.push({
-        type: pt,
-        data: raw,
-        ...(pt === 'retrieval' ? { expanded: false } : {}),
-        ...(pt === 'plan' ? { expanded: true } : {}),
-      });
-    } else if (pt) {
-      const fallback = typeof part.content === 'string' ? part.content : `\`\`\`json\n${JSON.stringify(part)}\n\`\`\``;
-      appendAssistantMarkdown(content, fallback);
-    }
-  }
-  return content.length ? content : [{ type: 'markdown', data: '' }];
 }
 
 /** 会话历史中 role=cancel 的展示文案（兼容 parts / 顶层字符串字段） */
@@ -1134,64 +997,6 @@ function getCancelTailText(item: Record<string, unknown>): string {
  * 后端把 cancel 拆成独立 message，会与上一条 assistant 之间多出整行列表间距。
  * 将紧邻的 assistant + cancel 合并为一条 assistant，cancel 仅作尾部提示文案。
  */
-/**
- * 把 role=tool 的结果消息并回上一条 assistant 的 tool_call 卡片。
- * 后端把工具结果单独存成 role=tool 消息（extra 里带 tool_call_id/name），
- * 不并回的话历史里工具卡一直「执行中」，结果还会以原始 JSON 文本单独出现。
- */
-function mergeToolMessagesIntoAssistant(apiMessages: any[]): any[] {
-  const out: any[] = [];
-  for (const item of apiMessages) {
-    const role = String(item?.role || '').toLowerCase();
-    if (role !== 'tool') {
-      out.push(item);
-      continue;
-    }
-    let extra: Record<string, unknown>;
-    const rawExtra = (item as Record<string, unknown>).extra;
-    try {
-      extra = typeof rawExtra === 'string' ? JSON.parse(rawExtra) : ((rawExtra as Record<string, unknown>) || {});
-    } catch {
-      extra = {};
-    }
-    const name = extra.name;
-    const callId = extra.tool_call_id;
-    // 结果消息不一定紧跟在调用消息后面（确认流中间还夹着一条 user_confirm），
-    // 所以往前逐个 assistant 消息找真正持有该 tool_call 的那条。
-    let target: any = null;
-    let call: Record<string, unknown> | undefined;
-    for (let i = out.length - 1; i >= 0 && !target; i -= 1) {
-      const m = out[i];
-      if (String(m?.role || '').toLowerCase() !== 'assistant' || !Array.isArray(m.parts)) continue;
-      const calls = (m.parts as Array<Record<string, unknown>>).filter(
-        (p) => p?.type === 'tool_call' || (!p?.type && p?.name),
-      );
-      if (!calls.length) continue;
-      const byId = callId ? calls.find((p) => p.tool_call_id === callId || p.id === callId) : undefined;
-      const byName = name ? [...calls].reverse().find((p) => p?.name === name) : undefined;
-      const hit = byId || byName;
-      if (hit) {
-        target = m;
-        call = hit;
-      }
-    }
-    // 找不到对应调用就保持原样，不吞掉结果。
-    if (!target) {
-      out.push(item);
-      continue;
-    }
-    target.parts.push({
-      type: 'tool_result',
-      tool_call_id: callId || call?.id || call?.tool_call_id || '',
-      name: name || call?.name || 'tool',
-      result: (item as Record<string, unknown>).content,
-      // 用户拒绝的执行：卡片标为未执行并给出明确文案（否则会显示成「调用失败」）。
-      ...(extra.approved === false ? { success: false, error: '用户拒绝执行' } : {}),
-    });
-  }
-  return out;
-}
-
 function mergeAdjacentAssistantCancelForHistory(apiMessages: any[]): any[] {
   const out: any[] = [];
   for (let i = 0; i < apiMessages.length; i++) {
@@ -1319,96 +1124,45 @@ function terminateIncompleteAssistantBlocksForCancel(content: Array<Record<strin
   return anyChanged;
 }
 
+/** 历史 API 的旧格式把思考和正文放在消息顶层。 */
+function assistantHistoryBlocks(item: Record<string, any>, parts: SessionHistoryPart[]) {
+  if (parts.length) {
+    const label = item.agent?.display_name ?? item.agent?.name;
+    return convertAssistantPartsToContent(parts, typeof label === 'string' ? label : undefined);
+  }
+  const content: Array<Record<string, unknown>> = [];
+  const reasoning = typeof item.reasoning === 'string' ? item.reasoning.trim() : '';
+  if (reasoning) {
+    content.push({
+      type: 'thinking',
+      status: 'complete',
+      collapsed: true,
+      data: { title: '思考过程', text: reasoning },
+    });
+  }
+  content.push({ type: 'markdown', data: item.readingContent ?? item.content ?? '' });
+  return content;
+}
+
+/** 历史记录保留用户发言、取消提示和助手卡片的顺序。 */
 const convertApiToTDesignFormat = (apiMessages: any[]) => {
   const merged = mergeToolMessagesIntoAssistant(mergeAdjacentAssistantCancelForHistory(apiMessages));
   const converted = merged.map((item) => {
-    const roleLc = String(item.role || '').toLowerCase();
-    if (roleLc === 'cancel') {
-      return {
-        role: 'cancel',
-        variant: 'text',
-        content: [],
-        cancelText: extractCancelMessageTextFromApi(item),
-      };
+    const role = String(item.role || '').toLowerCase();
+    if (role === 'cancel') {
+      return { role, variant: 'text', content: [], cancelText: extractCancelMessageTextFromApi(item) };
     }
-
-    const parts: SessionHistoryPart[] | undefined = Array.isArray(item.parts) ? item.parts : undefined;
-
-    if (parts && parts.length > 0) {
-      if (String(item.role || '').toLowerCase() === 'user') {
-        let userText = '';
-        for (const p of parts) {
-          if (p?.type === 'text' && typeof p.content === 'string') {
-            userText += p.content;
-          }
-        }
-        return {
-          role: 'user',
-          variant: 'base',
-          content: [{ type: 'text', data: userText }],
-        };
-      }
-      const agentObj = item.agent;
-      const agentLabel =
-        agentObj && typeof agentObj === 'object'
-          ? ((agentObj as Record<string, unknown>).display_name ?? (agentObj as Record<string, unknown>).name)
-          : undefined;
-      const assistantContent = convertAssistantPartsToContent(
-        parts,
-        typeof agentLabel === 'string' ? agentLabel : undefined,
-      );
-      if (item._mergedCancelText) {
-        terminateIncompleteAssistantBlocksForCancel(assistantContent);
-      }
-      return {
-        role: 'assistant',
-        variant: 'text',
-        content: assistantContent,
-        ...pickCancelTailFromMerged(item),
-      };
+    const parts = Array.isArray(item.parts) ? item.parts : [];
+    if (role === 'user') {
+      const text = parts.length
+        ? parts.filter((part) => part?.type === 'text' && typeof part.content === 'string')
+          .map((part) => part.content).join('')
+        : item.content || '';
+      return { role, variant: 'base', content: [{ type: 'text', data: text }] };
     }
-
-    if (String(item.role || '').toLowerCase() === 'user') {
-      return {
-        role: 'user',
-        variant: 'base',
-        content: [
-          {
-            type: 'text',
-            data: item.content || '',
-          },
-        ],
-      };
-    }
-    const content: Array<Record<string, unknown>> = [];
-    const reasoning = typeof item.reasoning === 'string' ? item.reasoning.trim() : '';
-    const textData = item.readingContent ?? item.content ?? '';
-
-    if (reasoning) {
-      content.push({
-        type: 'thinking',
-        status: 'complete',
-        collapsed: true,
-        data: {
-          title: '思考过程',
-          text: reasoning,
-        },
-      });
-    }
-    content.push({
-      type: 'markdown',
-      data: textData,
-    });
-
-    if (item._mergedCancelText) {
-      terminateIncompleteAssistantBlocksForCancel(content);
-    }
-    return {
-      role: 'assistant',
-      variant: 'text',
-      content,
-      ...pickCancelTailFromMerged(item),
-    };
+    const content = assistantHistoryBlocks(item, parts);
+    if (item._mergedCancelText) terminateIncompleteAssistantBlocksForCancel(content);
+    return { role: 'assistant', variant: 'text', content, ...pickCancelTailFromMerged(item) };
   });
   // 过期确认：把对应工具卡的「执行中」收敛为未执行（pending 已被 TTL 清掉，不会再有结果）。
   expireStaleConfirmCalls(converted);
@@ -1581,6 +1335,7 @@ function applyCachedSuggestionsToWelcomeFirstMessage() {
   chatList.value = [...chatList.value];
 }
 
+/** 读取欢迎页推荐问题，不阻塞对话发送。 */
 async function fetchSuggestedQuestions() {
   try {
     const json = (await aiApi.getSuggestedQuestions()) as Record<string, unknown>;
@@ -1629,6 +1384,7 @@ watch(
   },
 );
 
+/** 停止当前会话的回答并关闭尚未结束的展示块。 */
 const onStop = function () {
   // 先中止浏览器端 fetch/SSE，避免等待 cancel 接口导致流继续写入
   const visibleKeys = new Set([
@@ -1876,15 +1632,7 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function findLastOpenThinkingIndex(content: { type?: string; status?: string }[]) {
-  for (let i = content.length - 1; i >= 0; i--) {
-    const c = content[i];
-    if (c?.type === 'thinking' && c.status === 'pending') return i;
-  }
-  return -1;
-}
-
-/** 在工具调用等节点前结束当前思考段，便于下一段 thinking 新开一块；完成后默认展开，由用户点击收起 */
+/** 在工具调用等节点前结束当前思考段，便于下一段 thinking 新开一块；完成后折叠，可手动展开 */
 function sealOpenThinkingBlocks(lastItem: { content: any[] }, streamStartTime: number) {
   const elapsed = Math.round((performance.now() - streamStartTime) / 1000);
   lastItem.content.forEach((c, i) => {
@@ -1910,6 +1658,7 @@ function ensureMarkdownBlock(lastItem: { content: any[] }) {
   return block;
 }
 
+/** 处理发送事件，跳过输入法仍在组合的按键。 */
 const inputEnter = function (inputValue: string) {
   if (isComposing.value) return;
   if (isCurrentSessionStreaming.value) return;
@@ -2062,15 +1811,6 @@ const handleData = async (
   const streamChatListRef = chatList.value;
   /** 本轮是否已经自动打开过进展面板（只在第一个工具结果时开，避免每次调用都抢焦点）。 */
   let progressAutoOpened = false;
-  /**
-   * 当前视图是否就是这个流：chatList.value 每次事件都会换新数组，
-   * 直接用引用比较会恒为 false（进展面板因此从未自动打开）。
-   */
-  const isViewingThisStream = () => {
-    if (chatList.value === streamChatListRef) return true;
-    if (streamSessionId && sessionId.value === streamSessionId) return true;
-    return false;
-  };
   let streamSessionId = typeof sessionId.value === 'string' && sessionId.value ? sessionId.value : null;
   if (streamSessionId) {
     sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
@@ -2090,6 +1830,14 @@ const handleData = async (
     return;
   }
 
+  /**
+   * 当前视图是否属于此流。批量刷新会更换数组，
+   * 首个会话编号返回前，还需核对发起请求时的消息对象。
+   */
+  const isViewingThisStream = () => {
+    if (streamSessionId && sessionId.value === streamSessionId) return true;
+    return chatList.value === streamChatListRef || chatList.value.includes(lastItem);
+  };
   const sidForStream = typeof sessionId.value === 'string' && sessionId.value.trim() ? sessionId.value.trim() : '';
   const pkForStream = pendingHistoryClientKey.value?.trim() || '';
   if (!sidForStream && !pkForStream) {
@@ -2187,7 +1935,8 @@ const handleData = async (
     const decoder = new TextDecoder();
 
     let buffer = '';
-    let isThinkingComplete = false; // 标记思考是否已完成
+    const writeBlock = createStreamWriter(lastItem.content, () => sealOpenThinkingBlocks(lastItem, startTime));
+    let unboundKey = pkForStream;
     let receivedSessionId: string | null = null; // 接收到的 session_id
     let isStreamFinished = false; // 标记流是否正常结束
     // 后端每轮结束都会发 done（TerminalEvent）；EOF 却没收到 done = 网关/上游中途断开。
@@ -2218,6 +1967,7 @@ const handleData = async (
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
+      let changed = false;
       for (const line of lines) {
         if (controller.signal.aborted) {
           break readLoop;
@@ -2261,235 +2011,41 @@ const handleData = async (
                   streamTrackingKey = receivedSessionId;
                   streamHandle.key = receivedSessionId;
                 }
-                if (chatList.value === streamChatListRef) {
+                if (isViewingThisStream()) {
                   sessionId.value = receivedSessionId;
                   isNewChat.value = false;
                 }
-                const pk = pendingHistoryClientKey.value;
-                if (pk) {
-                  emit('session-bound', {
-                    clientKey: pk,
-                    sessionId: receivedSessionId,
-                  });
-                  pendingHistoryClientKey.value = null;
+                if (unboundKey && receivedSessionId) {
+                  emit('session-bound', { clientKey: unboundKey, sessionId: receivedSessionId });
+                  if (pendingHistoryClientKey.value === unboundKey) pendingHistoryClientKey.value = null;
+                  unboundKey = '';
                 }
               }
 
-              // turn_start：新轮次边界，整轮可折叠展示
-              if (currentEventType === 'turn_start') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                const tr = jsonData.turn;
-                const prevTurns = lastItem.content.filter((x: { type?: string }) => x.type === 'turn_start').length;
-                const turn = typeof tr === 'number' && !Number.isNaN(tr) ? tr : Number(tr) || prevTurns + 1;
-                lastItem.content.push({
-                  type: 'turn_start',
-                  data: { ...jsonData, turn },
-                  expanded: true,
-                });
-                chatList.value = [...chatList.value];
-              }
-
-              // thinking：有未闭合段则追加；否则新起一段（多轮思考互不合并）
-              // 兼容两种增量字段：ai-service 端 SSE 发的是 delta，历史 parts 用的是 content。
-              const thinkingChunk =
-                typeof jsonData.content === 'string' ? jsonData.content : jsonData.delta;
-              if (currentEventType === 'thinking' && typeof thinkingChunk === 'string') {
-                const idx = findLastOpenThinkingIndex(lastItem.content);
-                if (idx >= 0) {
-                  const thinkingBlock = lastItem.content[idx];
-                  const newText = (thinkingBlock.data?.text || '') + thinkingChunk;
-                  lastItem.content[idx] = {
-                    ...thinkingBlock,
-                    data: { ...thinkingBlock.data, text: newText },
-                  };
-                } else {
-                  lastItem.content.push({
-                    type: 'thinking',
-                    status: 'pending',
-                    collapsed: true,
-                    data: {
-                      title: '思考中...',
-                      text: thinkingChunk,
-                    },
-                  });
-                }
-                // 不在每个 token 后强制布局；Vue 会合并同一批 SSE 更新，避免长回答拖慢主线程。
-                chatList.value = [...chatList.value];
-              }
-
-              // text：仅更新对话区 markdown，不写入进展面板（进展只跟工具等需要侧栏展示的事件）
-              // 同上：ai-service 发 delta，这里兼容 content/delta 两种字段。
-              const textDelta = typeof jsonData.content === 'string' ? jsonData.content : jsonData.delta;
-              if (currentEventType === 'text' && typeof textDelta === 'string') {
-                const chunk = textDelta;
-                const hasAnswerContent = chunk.length > 0;
-                if (hasAnswerContent && !isThinkingComplete) {
-                  isThinkingComplete = true;
-                  sealOpenThinkingBlocks(lastItem, startTime);
-                  chatList.value = [...chatList.value];
-                }
-                if (chunk.length > 0) {
-                  const md = ensureMarkdownBlock(lastItem);
-                  md.data = (md.data || '') + chunk;
-                }
-                chatList.value = [...chatList.value];
-              }
-
-              // 其余 SSE：插入前闭合当前思考段，避免与后续 thinking 糊成一段
-              if (currentEventType === 'retrieval') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'retrieval',
-                  data: { ...jsonData },
-                  expanded: false,
-                });
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'tool_call') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'tool_call',
-                  data: { ...jsonData },
-                });
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'tool_result') {
-                // 契约归一（tool_call_id||id / result||content / success||!error）
-                // 收在 utils/toolResult 里，避免渲染层再猜字段。
-                if (!applyToolResult(lastItem.content, jsonData)) {
-                  lastItem.content.push({
-                    type: 'tool_result',
-                    data: { ...jsonData },
-                  });
-                }
-                // 仅当前正在查看的会话允许打开右侧进展面板，
-                // 避免切到其他会话后，后台流式事件把进展面板弹出来。
-                if (openProgressDetail && !progressAutoOpened && isViewingThisStream()) {
+              if (writeBlock(currentEventType, jsonData)) {
+                changed = true;
+                // 只有前台会话的第一条工具结果可以自动打开进展面板。
+                if (currentEventType === 'tool_result' && openProgressDetail &&
+                    !progressAutoOpened && isViewingThisStream()) {
                   progressAutoOpened = true;
-                  const outcome = normalizeToolOutcome(jsonData);
-                  const payload: Record<string, unknown> = {
-                    success: outcome.success,
-                    error: outcome.error,
-                    result: outcome.result,
-                  };
-                  const tname = typeof jsonData.name === 'string' && jsonData.name.trim() ? jsonData.name : '工具结果';
+                  const title = typeof jsonData.name === 'string' && jsonData.name.trim() ? jsonData.name : '工具结果';
                   openProgressDetail({
-                    title: tname,
-                    content: buildToolResultDetailContent(payload),
+                    title,
+                    content: buildToolResultDetailContent({ ...normalizeToolOutcome(jsonData) }),
                     format: 'plaintext',
                   });
                 }
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'plan') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'plan',
-                  data: {
-                    plan_id: jsonData.plan_id,
-                    title: jsonData.title,
-                    steps: Array.isArray(jsonData.steps) ? jsonData.steps.map((s: any) => ({ ...s })) : [],
-                  },
-                  expanded: true,
-                });
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'step_start') {
-                const planBlock = lastItem.content.find(
-                  (c: any) => c.type === 'plan' && c.data?.plan_id === jsonData.plan_id,
-                );
-                if (planBlock?.data?.steps) {
-                  let step = planBlock.data.steps.find((s: any) => s.id === jsonData.step_id);
-                  if (!step) {
-                    step = {
-                      id: jsonData.step_id,
-                      title: jsonData.title,
-                      status: 'running',
-                      description: '',
-                    };
-                    planBlock.data.steps.push(step);
-                  } else {
-                    step.status = jsonData.status || 'running';
-                    step.title = jsonData.title ?? step.title;
-                  }
-                  chatList.value = [...chatList.value];
-                }
-              }
-              if (currentEventType === 'step_update') {
-                const planBlock = lastItem.content.find(
-                  (c: any) => c.type === 'plan' && c.data?.plan_id === jsonData.plan_id,
-                );
-                const step = planBlock?.data?.steps?.find((s: any) => s.id === jsonData.step_id);
-                if (step) {
-                  step.status = jsonData.status ?? step.status;
-                  step.progress = jsonData.progress;
-                  step.message = jsonData.message;
-                  chatList.value = [...chatList.value];
-                }
-              }
-              if (currentEventType === 'step_done') {
-                const planBlock = lastItem.content.find(
-                  (c: any) => c.type === 'plan' && c.data?.plan_id === jsonData.plan_id,
-                );
-                const step = planBlock?.data?.steps?.find((s: any) => s.id === jsonData.step_id);
-                if (step) {
-                  step.status = jsonData.status || 'completed';
-                  step.result = jsonData.result;
-                  chatList.value = [...chatList.value];
-                }
-              }
-              if (currentEventType === 'citation') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'citation',
-                  data: { ...jsonData },
-                });
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'user_confirm') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'user_confirm',
-                  data: { ...jsonData },
-                });
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'tool_confirm') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'tool_confirm',
-                  data: { ...jsonData },
-                });
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'todo_update') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                const existing = lastItem.content.find((c: any) => c.type === 'todo_update');
-                if (existing) {
-                  existing.data = { ...jsonData };
-                } else {
-                  lastItem.content.push({
-                    type: 'todo_update',
-                    data: { ...jsonData },
-                  });
-                }
-                chatList.value = [...chatList.value];
-              }
-              if (currentEventType === 'error') {
-                sealOpenThinkingBlocks(lastItem, startTime);
-                lastItem.content.push({
-                  type: 'sse_error',
-                  data: { ...jsonData },
-                });
-                chatList.value = [...chatList.value];
               }
             }
-          } catch (e) {
-            console.error('JSON解析错误:', e, '原始数据:', line);
+          } catch {
+            console.warn('聊天事件无法解析或显示', currentEventType);
           }
-          // 一个事件处理完再决定是否跟到底：文本/思考/工具卡都在长高。
-          scheduleAutoFollow();
         }
+      }
+      // 一次网络读取可能同时包含数十个事件。只刷新前台会话一次。
+      if (changed && isViewingThisStream()) {
+        chatList.value = [...chatList.value];
+        scheduleAutoFollow();
       }
       if (done) break readLoop;
     }
@@ -2513,7 +2069,7 @@ const handleData = async (
         };
       }
     });
-    if (sealedEndThinking) {
+    if (sealedEndThinking && isViewingThisStream()) {
       chatList.value = [...chatList.value];
     }
 
@@ -2538,7 +2094,7 @@ const handleData = async (
           type: 'sse_error',
           data: { message: incompleteNote, retryable: true },
         });
-        chatList.value = [...chatList.value];
+        if (isViewingThisStream()) chatList.value = [...chatList.value];
       }
 
       // 回答完成后收起 retrieval / plan 的展开区域
@@ -2549,7 +2105,7 @@ const handleData = async (
       });
 
       // 更新 session_id
-      if (receivedSessionId && chatList.value === streamChatListRef) {
+      if (receivedSessionId && isViewingThisStream()) {
         sessionId.value = receivedSessionId;
         isNewChat.value = false;
       }

@@ -84,10 +84,21 @@ export function normalizeToolOutcome(data: ToolResultPayload): ToolOutcome {
  */
 export function applyToolResult(blocks: Block[], payload: ToolResultPayload): boolean {
   const key = toolCallKey(payload as Record<string, unknown>);
-  const calls = blocks.filter((block) => block?.type === 'tool_call');
-  let target = key ? calls.find((block) => toolCallKey(block.data) === key) : undefined;
-  if (!target) {
-    target = [...calls].reverse().find((block) => block.data && block.data.result == null);
+  const name = asId(payload.name);
+  let target: Block | undefined;
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i];
+    if (block?.type === 'tool_call' && block.data) {
+      const id = toolCallKey(block.data);
+      if (key && id === key) {
+        target = block;
+        break;
+      }
+      // 两端都有编号时不按名称猜测。旧事件只能回填尚未收到结果的同名调用。
+      const matchesName = !name || !block.data.name || name === block.data.name;
+      if (!target && matchesName && (!key || !id) && block.data.result == null) target = block;
+      if (target && !key) break;
+    }
   }
   if (!target) return false;
   target.data = { ...(target.data || {}), result: normalizeToolOutcome(payload) };

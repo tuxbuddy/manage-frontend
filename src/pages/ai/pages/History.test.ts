@@ -65,6 +65,23 @@ describe('history keyword debounce lifecycle', () => {
     vi.useRealTimers();
   });
 
+  it('binding a background response never selects it over the active placeholder', async () => {
+    const wrapper = mountHistory();
+    await flushPromises();
+    const history = wrapper.vm as unknown as {
+      addPlaceholderSession(key: string): void;
+      bindPlaceholderToRealId(key: string, id: string): void;
+      getCurrentSessionId(): string;
+    };
+    history.addPlaceholderSession('pending-one');
+    history.addPlaceholderSession('pending-two');
+    history.bindPlaceholderToRealId('pending-one', 'one');
+    expect(history.getCurrentSessionId()).toBe('pending-two');
+    history.bindPlaceholderToRealId('pending-two', 'two');
+    expect(history.getCurrentSessionId()).toBe('two');
+    wrapper.unmount();
+  });
+
   it('fires one debounced search after the keyword settles', async () => {
     const wrapper = mountHistory();
     await flushPromises();

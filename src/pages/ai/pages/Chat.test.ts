@@ -43,6 +43,53 @@ describe('AI chat stream cleanup', () => {
     vi.unstubAllGlobals();
   });
 
+  it('binds concurrent pending sessions to their original keys after switching away', async () => {
+    const pending = [Promise.withResolvers<ReadableStreamReadResult<Uint8Array>>(),
+      Promise.withResolvers<ReadableStreamReadResult<Uint8Array>>()];
+    const readers = pending.map((message) => ({
+      cancel: vi.fn().mockResolvedValue(undefined),
+      read: vi.fn().mockReturnValueOnce(message.promise).mockResolvedValue({ done: true, value: undefined }),
+    }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, body: { getReader: () => readers[0] } })
+      .mockResolvedValueOnce({ ok: true, body: { getReader: () => readers[1] } });
+    vi.stubGlobal('fetch', fetchMock);
+    const wrapper = shallowMount(Chat, {
+      global: {
+        stubs: {
+          TButton: true,
+          TChatList: { template: '<div><slot name="footer" /></div>' },
+          TChatSender: TChatSenderStub,
+          TOption: true,
+          TSelect: true,
+        },
+      },
+    });
+    try {
+      const chat = wrapper.vm as unknown as { doNewChat: () => void };
+      const send = async (text: string) => {
+        wrapper.findComponent(TChatSenderStub).vm.$emit('send', text);
+        await flushPromises();
+      };
+      await send('one');
+      chat.doNewChat();
+      await send('two');
+      const keys = wrapper.emitted<[{ clientKey: string }]>('session-placeholder')!.map(([item]) => item.clientKey);
+      expect(new Set(keys).size).toBe(2);
+      const first = 'event: data\ndata: {"session_id":"one"}\n\nevent: text\ndata: {"delta":"background"}\n\n';
+      const second = 'event: text\ndata: {"delta":"foreground"}\nevent: data\ndata: {"session_id":"two"}\n';
+      pending[0].resolve({ done: false, value: new TextEncoder().encode(first) });
+      await flushPromises();
+      pending[1].resolve({ done: false, value: new TextEncoder().encode(second) });
+      await vi.waitFor(() => expect(wrapper.emitted('session-bound')).toEqual([
+        [{ clientKey: keys[0], sessionId: 'one' }],
+        [{ clientKey: keys[1], sessionId: 'two' }],
+      ]));
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('aborts all active SSE requests and releases their readers when unmounted', async () => {
     const createPendingReader = () => {
       let resolveRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;

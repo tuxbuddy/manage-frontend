@@ -18,6 +18,7 @@ import { useProjectScope } from '@/manage/projectScope';
 // 否则对话请求不带项目，工具会跨部门取数。
 const router = useRouter();
 const route = useRoute();
+/** 移除路由中的资产引用，保留当前部门及其余页面参数。 */
 function detach() {
   const query = { ...route.query };
   delete query.asset_agent;

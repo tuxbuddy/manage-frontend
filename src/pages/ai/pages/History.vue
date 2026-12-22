@@ -77,6 +77,7 @@ import HistorySessionTitle from '@/pages/ai/components/HistorySessionTitle.vue';
 import aiApi from '@/service/ai';
 import { sessionDisplayTitle } from '@/pages/ai/utils/sessionTitle';
 
+/** 缓存历史会话的展示信息和本地交互状态。 */
 interface Session {
   session_id: string;
   title?: string;
@@ -125,6 +126,7 @@ function isSearchMode(): boolean {
   return trimmedKeyword().length > 0;
 }
 
+/** 按当前搜索条件重新读取第一页会话。 */
 const getSessionList = async () => {
   const seq = ++fetchSeq;
   loading.value = true;
@@ -171,6 +173,7 @@ const getSessionList = async () => {
   }
 };
 
+/** 滚动到列表末端时追加会话，避免重复加载同一页。 */
 const loadMoreSessions = async () => {
   if (isSearchMode()) return;
   if (!hasMore.value || loadingMore.value || loading.value) return;
@@ -220,6 +223,7 @@ function onListScroll() {
 const KEYWORD_DEBOUNCE_MS = 300;
 let keywordDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** 搜索条件变化或组件销毁时取消尚未发出的延迟查询。 */
 function clearKeywordDebounce() {
   if (keywordDebounceTimer) {
     clearTimeout(keywordDebounceTimer);
@@ -284,6 +288,7 @@ function bindPlaceholderToRealId(clientKey: string, realId: string) {
   }
 }
 
+/** 仅替换编号匹配的历史标题，避免切换对话时改错条目。 */
 function updateSessionTitle(sessionId: string, title: string) {
   const idx = sessions.value.findIndex((s) => s.session_id === sessionId);
   if (idx === -1) return;
@@ -319,6 +324,7 @@ defineExpose({
 const PINNED_KEY = 'AI_PINNED_SESSIONS';
 const pinnedIds = ref<string[]>(readPinned());
 
+/** 恢复本地置顶列表，缓存不可读时按空列表处理。 */
 function readPinned(): string[] {
   try {
     const raw = JSON.parse(localStorage.getItem(PINNED_KEY) || '[]');
@@ -328,6 +334,7 @@ function readPinned(): string[] {
   }
 }
 
+/** 更新置顶顺序并尝试在浏览器保存。 */
 function writePinned(next: string[]) {
   pinnedIds.value = next;
   try {
@@ -382,6 +389,7 @@ const orderedSessions = computed(() => {
 const renamingId = ref('');
 const renameValue = ref('');
 
+/** 以当前会话标题初始化重命名输入框。 */
 function startRename(session: Session) {
   renamingId.value = session.session_id;
   renameValue.value = sessionDisplayTitle(session);
@@ -392,6 +400,7 @@ function startRename(session: Session) {
   });
 }
 
+/** 提交当前编辑的标题并同步历史列表。 */
 async function commitRename() {
   const id = renamingId.value;
   const title = renameValue.value.trim();
@@ -406,6 +415,7 @@ async function commitRename() {
   }
 }
 
+/** 将会话响应中的消息整理为可导出的 Markdown 文档。 */
 function markdownFromMessages(sessionId: string, payload: unknown): string {
   const data = (payload || {}) as Record<string, unknown>;
   const list = Array.isArray(data.messages) ? data.messages : [];
@@ -420,6 +430,7 @@ function markdownFromMessages(sessionId: string, payload: unknown): string {
   return lines.join('\n');
 }
 
+/** 按会话编号获取完整记录并下载本地副本。 */
 async function exportSession(session: Session) {
   try {
     const payload = await aiApi.getSession(session.session_id);
@@ -436,10 +447,12 @@ async function exportSession(session: Session) {
   }
 }
 
+/** 将选中的对话及列表摘要传递给聊天窗口。 */
 const selectSession = (session: Session) => {
   currentSession.value = session.session_id;
   emit('select', session.session_id, session.title ?? '', session.summary ?? '');
 };
+/** 处理历史会话删除和列表更新。 */
 const deleteSession = async (id: string) => {
   if (id.startsWith('pending-')) {
     sessions.value = sessions.value.filter((s) => s.session_id !== id);

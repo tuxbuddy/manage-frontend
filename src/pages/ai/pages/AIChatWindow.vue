@@ -137,11 +137,13 @@ const { projects, projectId, bindScope } = useProjectScope();
 /** 页面上下文提示：进入 AI 页时读取上一条业务页面，用户可主动取消参考。 */
 const pageContextTip = ref(pageContextLabel());
 
+/** 同时清除选中的页面上下文和提示文字，后续提问不再携带这份上下文。 */
 function dismissPageContext() {
   clearPageSelection();
   pageContextTip.value = '';
 }
 
+/** 记住选中的部门并更新路由，使后续请求使用同一作用域。 */
 function onProjectChange(value: number) {
   localStorage.setItem('LAST_PROJECT_ID', String(value));
   void router.replace({ path: route.path, query: { ...route.query, project_id: String(value) } });
@@ -211,6 +213,7 @@ const onNewChat = () => {
   currentSummary.value = '';
 };
 
+/** 区分还没有服务端编号的临时对话与历史会话，切换时先收起旧详情。 */
 const onSelectSession = async (id: string, titleFromList?: string, summaryFromList?: string) => {
   closeSidePanel();
   if (id.startsWith('pending-')) {
@@ -256,6 +259,7 @@ function parseSummaryFromResponse(json: unknown): string {
   return '';
 }
 
+/** 兼容不同响应层次，缺少标题时返回空串以保留现有展示。 */
 function parseTitleFromResponse(json: unknown): string {
   if (!json || typeof json !== 'object') return '';
   const j = json as Record<string, unknown>;
@@ -267,6 +271,7 @@ function parseTitleFromResponse(json: unknown): string {
   return '';
 }
 
+/** 在服务端确认会话编号后刷新对应的历史条目。 */
 async function onSessionFinished(payload: { sessionId: string }) {
   const sid = payload.sessionId;
   if (!sid || sid.startsWith('pending-')) return;
