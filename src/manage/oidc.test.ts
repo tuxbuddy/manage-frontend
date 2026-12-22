@@ -5,6 +5,7 @@ import {
   OIDC_LOGOUT_URL,
   SSO_CALLBACK_PATH,
   SSO_REDIRECT_PATH,
+  arkConsoleLink,
   oidcErrorMessage,
   oidcLoginUrl,
   safePostLoginTarget,
@@ -30,6 +31,28 @@ describe('OIDC helpers', () => {
     });
     expect(oidcErrorMessage('unknown_code')).toBe(OIDC_ERROR_MESSAGES.internal_error);
     expect(oidcErrorMessage(undefined)).toBe(OIDC_ERROR_MESSAGES.internal_error);
+    expect(oidcErrorMessage('constructor')).toBe(OIDC_ERROR_MESSAGES.internal_error);
+  });
+
+  it('does not send the callback into another login or SSO flow', () => {
+    for (const target of ['/manage/sso/redirect?redirect=/manage/login', '/manage/SSO/callback/', '/login', '/manage/login#x']) {
+      expect(safePostLoginTarget(target)).toBe(DEFAULT_LOGIN_TARGET);
+    }
+    expect(safePostLoginTarget('/manage/instances?project_id=4&view=ownership')).toBe(
+      '/manage/instances?project_id=4&view=ownership',
+    );
+  });
+
+  it('opens only the configured Ark SSO entry for administrators with SSO enabled', () => {
+    const origin = 'https://ark.example.org:30743';
+    expect(arkConsoleLink(origin + '/', true, true)).toBe(origin + '/#/sso/redirect');
+    expect(arkConsoleLink(origin, false, true)).toBe('');
+    expect(arkConsoleLink(origin, true, false)).toBe('');
+    for (const value of [
+      undefined, '', '//ark.example.org', 'http://ark.example.org', 'https://x@ark.example.org',
+      'https://ark.example.org:65536', 'https://ark.example.org:0', origin + '/other',
+      origin + '?next=x', origin + '#x', origin + '\\x', origin + '/..', 'javascript:alert(1)',
+    ]) expect(arkConsoleLink(value, true, true)).toBe('');
   });
 
   it('sanitizes return_to to station-relative paths only', () => {

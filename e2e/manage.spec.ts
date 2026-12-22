@@ -126,6 +126,80 @@ async function loginAsSeededUser(page: import('@playwright/test').Page, seed: Se
   );
 }
 
+test('统一登录和本地登录在窄屏下均可用，空表单不会发出密码请求', async ({ page }) => {
+  let submitted = false;
+  await page.setViewportSize({ width: 375, height: 730 });
+  await page.route('**/api/v1/auth/oidc/status', (route) =>
+    route.fulfill({ json: { code: 0, data: { enabled: true } }, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
+  await page.route('**/api/v1/auth/login', (route) => {
+    submitted = true;
+    return route.abort();
+  });
+  await page.goto('/#/manage/login');
+  await expect(page.getByRole('button', { name: /统一身份登录/ })).toBeVisible();
+  await page.getByRole('button', { name: '本地账号登录' }).click();
+  await expect(page.getByText('请输入账号', { exact: true })).toBeVisible();
+  await expect(page.getByText('请输入登录密码', { exact: true })).toBeVisible();
+  expect(submitted).toBeFalsy();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('首次登录区分部门加载失败与未分配，刷新后只加载授权部门', async ({ page }) => {
+  await loginAsSeededUser(page, {
+    token: 'fixture-only',
+    user: { id: 777, username: 'ordinary-member' },
+    projectId: 0,
+    agentId: 0,
+  });
+  let state: 'failed' | 'empty' | 'member' = 'failed';
+  const seen: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    seen.push(url.pathname + url.search);
+    if (url.pathname === '/api/v1/projects' && state === 'failed') {
+      return route.fulfill({ status: 503, headers, json: { code: 1, message: 'unavailable' } });
+    }
+    const list = state === 'member' ? [{ id: 13, name: '开发部门', my_role: 'read' }] : [];
+    const data = url.pathname === '/api/v1/projects'
+      ? { list, total: list.length }
+      : url.pathname === '/api/v1/auth/oidc/status' ? { enabled: true } : { list: [], total: 0 };
+    return route.fulfill({ headers, json: { code: 0, data } });
+  });
+  await page.goto('/#/manage/workbench?project_id=888');
+  await expect(page.getByRole('heading', { name: '暂时无法读取部门' })).toBeVisible();
+  state = 'empty';
+  await page.getByRole('button', { name: '重新加载' }).click();
+  await expect(page.getByRole('heading', { name: '当前账号尚未加入部门' })).toBeVisible();
+  await expect(page.locator('.department-access')).toContainText('ordinary-member');
+  await expect(page.locator('.ark-console-link, .workbench-stats, .global-search-input-wrap')).toHaveCount(0);
+  expect(seen.every((path) => /^\/api\/v1\/(projects\?|auth\/oidc\/status)/.test(path))).toBeTruthy();
+  state = 'member';
+  await page.getByRole('button', { name: '刷新部门权限' }).click();
+  await expect(page).toHaveURL(/#\/manage\/workbench\?project_id=13/);
+  await expect(page.getByText('当前部门：开发部门')).toBeVisible();
+  await expect(page.getByText('触发中告警', { exact: true })).toBeVisible();
+  expect(seen.some((path) => path.includes('/audit/logs') || path.includes('888'))).toBeFalsy();
+});
+
+test('超管的 Ark 入口只携带固定的 SSO 路径', async ({ page, request }) => {
+  const seed = await seedConsole(request);
+  await loginAsSeededUser(page, seed);
+  await page.route('**/api/v1/auth/oidc/status', (route) => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    return route.fulfill({ headers, json: { code: 0, data: { enabled: true } } });
+  });
+  await page.goto(`/#/manage/workbench?project_id=${seed.projectId}`);
+  const link = page.getByRole('link', { name: /打开 Ark CMDB/ });
+  await expect(link).toHaveAttribute('href', 'https://ark.example.test:30743/#/sso/redirect');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(link).toBeInViewport();
+});
+
 test('admin 登录到工作台，兼容旧主机书签并可访问插件与整机监控', async ({ page }) => {
   await page.goto('/#/manage/login');
   await expect(page.getByPlaceholder('请输入登录密码')).toBeVisible();

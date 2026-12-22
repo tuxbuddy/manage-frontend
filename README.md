@@ -12,7 +12,9 @@
 
 登录后从工作台进入主机与资产、观测与诊断、安全、运维或系统管理。顶栏只列出账号可访问的部门，切换后回到新部门的工作台。有合法登录回跳地址时优先返回原页面。全库资产维护由 [Ark CMDB](https://github.com/tuxbuddy/ark) 提供。安装与接入参见 [TuxBuddy Deploy](https://github.com/tuxbuddy/deploy)。
 
-独立令牌（localStorage `manage_token`）、独立 API 客户端（`src/manage/api.ts`，`VITE_SERVICE_API` 指向后端）、独立布局（`ManageLayout.vue`）。
+发布构建使用 HttpOnly Cookie。启用 Zeus 后，从 `/#/manage/login` 选择「统一身份登录」，也可以直接打开 `/#/manage/sso/redirect`。服务端校验当前站点的协议、域名和端口。新用户仍需由管理员分配部门，工作台支持分配后直接刷新权限。普通「退出」只结束 Manage 会话。「退出统一身份」还会跳转 Zeus 结束统一身份会话。
+
+可在发布构建时设置 `VITE_ARK_CONSOLE_ORIGIN=https://ark.example.org:30743`。仅在当前站点启用 SSO 且当前用户为 Manage 超管时，顶栏显示「Ark CMDB」。链接在新窗口打开 Ark 的统一登录入口。Ark 独立检查维护权限，两个应用之间不传递会话或主机标识。省略变量即可隐藏入口。
 
 | 路由 | 页面 |
 |---|---|

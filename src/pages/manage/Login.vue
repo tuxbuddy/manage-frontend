@@ -1,56 +1,42 @@
 <template>
-  <!-- 登录页：对齐原版 login（左上 logo、左侧贴边表单、右侧 3D 插画、蓝色主按钮、左下版权） -->
   <div class="login-wrapper">
     <header class="login-header">
-      <img class="login-header__logo" src="/tuxbuddy-logo.svg" alt="TuxBuddy" />
+      <img src="/tuxbuddy-logo.svg" alt="TuxBuddy" />
     </header>
-
-    <div class="login-container">
-      <div class="login-title">
-        <img src="/tuxbuddy-logo.svg" alt="TuxBuddy" />
-      </div>
+    <main class="login-container">
+      <h1>登录控制台</h1>
+      <p class="login-caption">{{ ssoEnabled ? '使用企业统一身份账号登录' : '使用本地账号登录' }}</p>
 
       <div v-if="ssoError" class="login-error" role="alert">
-        <span>{{ ssoError }}</span>
-        <a v-if="ssoEnabled" class="login-error__retry" @click="startSSO">重新使用统一身份登录</a>
+        {{ ssoError }}
       </div>
-
       <div v-if="ssoEnabled" class="login-sso">
-        <el-button type="primary" block size="large" @click="startSSO">
-          <template #icon><MIcon name="secured"/></template>
-          统一身份登录（SSO）
+        <el-button type="primary" size="large" :disabled="loading" @click="startSSO">
+          <template #icon><MIcon name="secured" /></template>
+          {{ ssoError ? '重新使用统一身份登录' : '统一身份登录（SSO）' }}
         </el-button>
-        <p class="login-sso__sub">使用企业统一身份账号登录</p>
-        <p class="login-sso__hint">未开通统一身份时可继续使用本地账号</p>
       </div>
-      <div v-if="ssoEnabled" class="login-divider"><span>或使用本地账号</span></div>
+      <div v-if="ssoEnabled" class="login-divider">或使用本地账号</div>
 
-      <el-form ref="formRef" class="login-form" :model="form" :rules="rules" label-width="0" @submit.prevent="onSubmit">
-        <el-form-item name="username">
-          <el-input v-model="form.username" size="large" clearable placeholder="请输入账号" autocomplete="username">
-            <template #prefix-icon><MIcon name="user"/></template>
+      <el-form ref="formRef" class="login-form" :model="form" :rules="rules" @submit.prevent="onSubmit">
+        <el-form-item prop="username">
+          <el-input v-model="form.username" size="large" clearable aria-label="账号" name="username"
+            placeholder="请输入账号" autocomplete="username">
+            <template #prefix><MIcon name="user" /></template>
           </el-input>
         </el-form-item>
-        <el-form-item name="password">
-          <el-input
-            v-model="form.password"
-            size="large"
-            type="password"
-            clearable
-            placeholder="请输入登录密码"
-            autocomplete="current-password">
-            <template #prefix-icon><MIcon name="lock-on"/></template>
+        <el-form-item prop="password">
+          <el-input v-model="form.password" size="large" type="password" show-password aria-label="密码" name="password"
+            placeholder="请输入登录密码" autocomplete="current-password">
+            <template #prefix><MIcon name="lock-on" /></template>
           </el-input>
         </el-form-item>
-        <el-form-item>
-          <el-button :type="ssoEnabled ? 'default' : 'primary'" native-type="submit" block size="large" :loading="loading">
-            {{ loading ? '正在登录' : '登录' }}
-          </el-button>
-        </el-form-item>
+        <el-button :type="ssoEnabled ? 'default' : 'primary'" native-type="submit" size="large" :loading="loading">
+          {{ loading ? '正在登录' : ssoEnabled ? '本地账号登录' : '登录' }}
+        </el-button>
       </el-form>
-    </div>
-
-    <footer class="login-copyright">Copyright © {{ new Date().getFullYear() }} TuxBuddy. All Rights Reserved.</footer>
+    </main>
+    <footer>© {{ new Date().getFullYear() }} TuxBuddy</footer>
   </div>
 </template>
 
@@ -71,8 +57,8 @@ const ssoEnabled = ref(false);
 const ssoError = ref('');
 const form = reactive({ username: '', password: '' });
 const rules = {
-  username: [{ required: true, message: '账号必填', type: 'error' as const }],
-  password: [{ required: true, message: '密码必填', type: 'error' as const }],
+  username: [{ required: true, message: '请输入账号', whitespace: true, trigger: 'blur' }],
+  password: [{ required: true, message: '请输入登录密码', trigger: 'blur' }],
 };
 const redirect = computed(() => sanitizeReturnTo(route.query.redirect));
 
@@ -100,7 +86,8 @@ function startSSO() {
 }
 
 async function onSubmit() {
-  const valid = await formRef.value?.validate();
+  if (loading.value) return;
+  const valid = await formRef.value?.validate().catch(() => false);
   if (valid !== true) {
     return;
   }
@@ -121,117 +108,108 @@ async function onSubmit() {
 </script>
 
 <style lang="less" scoped>
-/* 原版登录版式：整屏 3D 底图（靠右），左上 logo，表单绝对定位在 22% / 5%。 */
 .login-wrapper {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  overflow: hidden;
-  background: url('@/assets/login-bg-tuxbuddy.jpg') no-repeat;
-  background-position: 100%;
-  background-size: cover;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: 0 clamp(32px, 8vw, 164px);
+  color: #172e52;
+  background: #f7faff url('@/assets/login-bg-tuxbuddy.jpg') no-repeat center right / cover;
 }
 
 .login-header {
-  display: flex;
-  align-items: center;
-  height: 56px;
-  padding: 0 24px;
-  backdrop-filter: blur(5px);
-}
+  padding: 34px 0;
 
-.login-header__logo {
-  width: 220px;
-  height: 44px;
-  object-fit: contain;
+  img {
+    display: block;
+    height: 44px;
+    width: auto;
+  }
 }
 
 .login-container {
-  position: absolute;
-  top: 22%;
-  left: 5%;
-  min-height: 500px;
-  line-height: 22px;
-}
+  width: min(386px, 100%);
+  margin: auto 0;
+  padding: 24px 0 52px;
 
-.login-title img {
-  display: block;
-  height: 56px;
-  width: auto;
-}
+  h1 {
+    margin: 0;
+    font-size: 32px;
+    line-height: 1.4;
+    font-weight: 650;
+  }
 
-.login-form {
-  width: 400px;
-  margin: 24px 0 0 16px;
+  .login-caption {
+    margin: 8px 0 26px;
+    color: #536782;
+    font-size: 15px;
+  }
+
+  .el-button {
+    width: 100%;
+    height: 46px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 500;
+  }
 }
 
 .login-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 400px;
-  margin: 32px 0 0 16px;
-  padding: 10px 14px;
-  border: 1px solid var(--td-error-color-3, #fbc4c4);
-  border-radius: 6px;
-  background: var(--td-error-color-1, #fff0ed);
-  color: var(--td-error-color-6, #d54941);
+  margin-bottom: 16px;
+  color: #b42318;
   font-size: 14px;
-  line-height: 20px;
-}
-
-.login-error__retry {
-  flex-shrink: 0;
-  color: var(--td-brand-color, #0052d9);
-  cursor: pointer;
-}
-
-.login-sso {
-  width: 400px;
-  margin: 32px 0 0 16px;
-}
-
-.login-sso__sub {
-  margin: 10px 0 0;
-  color: var(--td-text-color-secondary);
-  font-size: 13px;
-  line-height: 20px;
-  text-align: center;
-}
-
-.login-sso__hint {
-  margin: 4px 0 0;
-  color: var(--td-text-color-placeholder);
-  font-size: 12px;
-  line-height: 18px;
-  text-align: center;
 }
 
 .login-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 400px;
-  margin: 24px 0 0 16px;
-  color: var(--td-text-color-secondary);
-  font-size: 12px;
+  gap: 16px;
+  margin: 24px 0;
+  color: #62728b;
+  font-size: 13px;
 
   &::before,
   &::after {
+    content: '';
     flex: 1;
     height: 1px;
-    background: var(--td-border-level-2-color, #e7e7e7);
-    content: '';
+    background: #d7dfea;
   }
 }
 
-.login-copyright {
-  position: absolute;
-  left: 74px;
-  bottom: 24px;
-  color: var(--td-text-color-secondary);
-  font-size: 14px;
+.login-form {
+  :deep(.el-form-item) {
+    margin-bottom: 22px;
+  }
+
+  :deep(.el-input__wrapper) {
+    min-height: 46px;
+    border-radius: 8px;
+  }
+}
+
+footer {
+  padding: 24px 0 30px;
+  color: #5b6d84;
+  font-size: 13px;
+}
+
+@media (max-width: 960px), (max-aspect-ratio: 6/5) {
+  .login-wrapper {
+    align-items: center;
+    padding: 0 24px;
+    background: linear-gradient(165deg, #edf4ff, #fff 60%);
+  }
+
+  .login-header {
+    width: min(386px, 100%);
+    padding: 26px 0;
+  }
+
+  .login-container {
+    padding: 20px 0;
+  }
 }
 </style>

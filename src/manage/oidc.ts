@@ -18,7 +18,7 @@ export const OIDC_ERROR_MESSAGES: Record<string, string> = {
 
 /** 把 URL 里的 sso_error code 映射为中文文案；未知/空值回落 internal_error。 */
 export function oidcErrorMessage(code: unknown): string {
-  if (typeof code === 'string' && code && OIDC_ERROR_MESSAGES[code]) {
+  if (typeof code === 'string' && Object.prototype.hasOwnProperty.call(OIDC_ERROR_MESSAGES, code)) {
     return OIDC_ERROR_MESSAGES[code];
   }
   return OIDC_ERROR_MESSAGES.internal_error;
@@ -26,7 +26,7 @@ export function oidcErrorMessage(code: unknown): string {
 
 /**
  * 校验站内回跳路径（以 / 开头、非 //、无反斜杠/控制字符、长度 ≤512）；
- * 非法返回空串（调用方回落缺省落地页）。与后端 SanitizeReturnTo 同口径。
+ * 额外排除登录和过渡页，避免回调后重新发起授权。
  */
 export function sanitizeReturnTo(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -38,7 +38,23 @@ export function sanitizeReturnTo(raw: unknown): string {
     const c = v.charCodeAt(i);
     if (c < 0x20 || c === 0x7f) return '';
   }
+  const path = v.split(/[?#]/, 1)[0];
+  if (/^\/(?:login|manage\/(?:login|sso))(?:\/|$)/i.test(path)) return '';
   return v;
+}
+
+/** Ark 是全库维护端。只使用部署方指定的浏览器入口，不向外传递当前路由或身份。 */
+export function arkConsoleLink(origin: unknown, enabled: boolean, isAdmin: boolean): string {
+  if (!enabled || !isAdmin || typeof origin !== 'string' || !/^https:\/\/[^\s/@?#\\]+\/?$/i.test(origin)) {
+    return '';
+  }
+  try {
+    const url = new URL(origin);
+    if (!url.hostname || url.port === '0') return '';
+    return `${url.origin}/#/sso/redirect`;
+  } catch {
+    return '';
+  }
 }
 
 /** 发起统一身份登录的全页 302 地址（可带站内回跳路径 redirect）。 */

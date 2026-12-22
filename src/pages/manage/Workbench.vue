@@ -4,7 +4,7 @@
        操作记录流与内核事件区（bpfApi.kernelEvents 实时数据）。现有 CRUD 页面
        保留，本页只做入口层聚合。 -->
   <div class="page-container">
-    <ToolBox>
+    <ToolBox class="workbench-toolbar">
       <template #left>
         <span class="ops-title">任务与事件工作台</span>
         <span v-if="projectName" class="workbench-subtitle">当前部门：{{ projectName }}</span>
@@ -43,7 +43,7 @@
     <!-- 统计卡：点击即按状态过滤统一任务表 -->
     <div class="workbench-stats">
       <StatCard title="进行中（含等待执行）" :num="summary.running" tips="运维 + 仓库任务的在途数量" clickable @click="applyStatus('running')" />
-      <StatCard title="失败待处理" :num="summary.failed" tips="失败 / 部分成功 / 超时 / 结果未知；点击看来源构成与清理路径" alert clickable @click="applyStatus('failed')" />
+      <StatCard title="失败待处理" :num="summary.failed" tips="失败、超时或结果未知的任务" :alert="summary.failed > 0" clickable @click="applyStatus('failed')" />
       <StatCard title="已完成" :num="summary.success" tips="当前加载窗口内的终态成功数" clickable @click="applyStatus('success')" />
       <StatCard title="任务总数" :num="rows.length" tips="本页聚合的记录条数（命令记录含在内）" />
     </div>
@@ -196,7 +196,7 @@
 
     <!-- 操作记录 + 内核事件：宽屏并排，窄屏纵向 -->
     <div class="workbench-lower">
-      <section v-if="!auditDenied" class="workbench-panel">
+      <section v-if="canReadAudit && !auditDenied" class="workbench-panel">
         <div class="workbench-panel__header">
           <span class="workbench-panel__title">最近操作记录</span>
           <el-link underline="never" type="primary" @click="goPage('/manage/audit')">查看全部</el-link>
@@ -212,7 +212,7 @@
       <section class="workbench-panel">
         <div class="workbench-panel__header">
           <span class="workbench-panel__title">内核事件</span>
-          <el-space :size="8">
+          <el-space :size="8" wrap>
             <el-select
               v-model="eventSeverity"
               size="small"
@@ -301,6 +301,7 @@ import {
   bpfApi,
   commandApi,
   manageApi,
+  manageSession,
   opsApi,
   repositoryExtraApi,
   taskApi,
@@ -942,7 +943,8 @@ usePublishSelection(() => {
 // ==================== 操作记录 / 内核事件 ====================
 
 const auditRows = ref<AuditLog[]>([]);
-// 非超管访问 /api/v1/audit/logs 会 403：静默隐藏卡片，不让工作台报错。
+// 普通成员不请求全局审计，避免在每次轮询时产生 403。
+const canReadAudit = computed(() => manageSession.user()?.is_super_admin === true);
 const auditDenied = ref(false);
 const auditColumns = [
   { colKey: 'created', title: '时间', width: 160 },
@@ -953,6 +955,7 @@ const auditColumns = [
 ];
 
 async function loadAudit() {
+  if (!canReadAudit.value) return;
   try {
     const data = await auditApi.list({ page: 1, page_size: 8 });
     auditRows.value = data.list || [];
@@ -1006,6 +1009,18 @@ onMounted(async () => {
   font-size: 12px;
 }
 
+@media (max-width: 700px) {
+  .workbench-toolbar :deep(.manage-tool-box__left) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+
+  .workbench-refresh-hint {
+    display: none;
+  }
+}
+
 .workbench-stats {
   display: grid;
   gap: 12px;
@@ -1013,7 +1028,11 @@ onMounted(async () => {
   margin-bottom: 12px;
 
   @media (max-width: 1200px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 480px) {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1060,22 +1079,29 @@ onMounted(async () => {
 .workbench-lower {
   display: grid;
   gap: 16px;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 16px;
 
   @media (min-width: 1200px) {
-    grid-template-columns: 1fr 1.4fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
   }
 }
 
 .workbench-panel {
+  min-width: 0;
   border: 1px solid var(--td-component-border);
   border-radius: 6px;
   padding: 12px 16px 16px;
+
+  &:only-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .workbench-panel__header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 10px;

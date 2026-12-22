@@ -10,21 +10,25 @@
         <el-option v-for="item in projects" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
       <div class="menu-container">
-        <GlobalSearch v-if="sessionReady" :key="projectId" />
+        <GlobalSearch v-if="sessionReady && projectId" :key="projectId" />
       </div>
+      <a v-if="arkLink" class="ark-console-link" :href="arkLink" target="_blank" rel="noopener noreferrer"
+        aria-label="打开 Ark CMDB 全库维护（新窗口）">
+        <MIcon name="app" />Ark CMDB
+      </a>
       <el-popover
         placement="bottom-end"
-        trigger="hover"
+        :trigger="collapsed ? 'click' : 'hover'"
         :width="160"
         :show-arrow="false"
         popper-class="user-pop-dark"
         popper-style="padding: 0; margin-top: 14px; min-width: 160px"
       >
         <template #reference>
-          <div class="user-entry">
-            <div class="user-info" />
-            {{ username }}
-          </div>
+          <button type="button" class="user-entry" :aria-label="'账号菜单 ' + username" :title="username">
+            <span class="user-info" />
+            <span class="user-name">{{ username }}</span>
+          </button>
         </template>
         <ul class="user-pop-list">
           <li class="avatar-wrap">
@@ -43,7 +47,7 @@
             <a class="info-list">退出统一身份</a>
           </li>
           <li class="header-pop-content" @click="logout">
-            <a class="info-list">退出</a>
+            <a class="info-list">{{ logoutPending ? '正在退出…' : oidcEnabled ? '退出控制台' : '退出' }}</a>
           </li>
         </ul>
       </el-popover>
@@ -93,7 +97,9 @@
       <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
         <div class="console-content__inner">
           <ConsoleBreadcrumb />
-          <router-view :key="`${route.path}-${projectId}`" />
+          <DepartmentAccess v-if="showDepartmentAccess" :username="username" :failed="scopeFailed"
+            :loading="scopeLoading" @refresh="loadScope" />
+          <router-view v-else :key="`${route.path}-${projectId}`" />
           <!-- target 所在容器须先于 backtop 挂载（EP 在 mounted 时同步查 target，早挂会 throw） -->
           <el-backtop target=".console-content" :visibility-height="360" :right="20" :bottom="144" />
         </div>
@@ -126,9 +132,11 @@ import { ElMessage as MessagePlugin } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope, useProjectScope } from '@/manage/projectScope';
+import { arkConsoleLink } from '@/manage/oidc';
 import { activeNavPath, visibleNavEntries, type NavEntry, type NavGroup } from '@/manage/nav';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
+import DepartmentAccess from './components/DepartmentAccess.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -149,6 +157,30 @@ const collapsed = ref(false);
 // cookie 模式会话恢复异步完成：恢复前不挂载子页面，避免页面 setup 把用户判成未登录。
 const sessionReady = ref(false);
 const oidcEnabled = ref(false);
+const logoutPending = ref(false);
+const arkLink = computed(() =>
+  arkConsoleLink(import.meta.env.VITE_ARK_CONSOLE_ORIGIN, oidcEnabled.value, user.value?.is_super_admin === true),
+);
+const scopeLoading = ref(false);
+const scopeFailed = ref(false);
+// 部门管理、个人设置等全局页面仍然可达。超管可从系统管理创建首个部门。
+const showDepartmentAccess = computed(() =>
+  !projectId.value && !user.value?.is_super_admin &&
+  ['/manage/workbench', '/manage/instances', '/manage/clusters'].includes(route.path),
+);
+
+async function loadScope() {
+  if (scopeLoading.value) return;
+  scopeLoading.value = true;
+  try {
+    await ensureProjects();
+    scopeFailed.value = false;
+  } catch {
+    scopeFailed.value = true;
+  } finally {
+    scopeLoading.value = false;
+  }
+}
 
 // 403 页不带侧栏；AI 助手保留侧栏但隐藏页签（聊天窗自带标题栏、自带会话列表）。
 const showSidebar = computed(() => route.path !== '/manage/403');
@@ -200,14 +232,11 @@ onMounted(async () => {
   // 刷新后恢复会话（issue #3）：storage 模式同步读 localStorage；cookie 模式
   // HttpOnly 会话前端不可读，由 restoreSession 调 GET /api/v1/auth/me 恢复
   // 内存用户，401/会话失效在其内部统一清理并跳登录页。
-  try {
-    if (!manageSession.isAuthenticated()) {
-      await restoreSession();
-    }
-    if (manageSession.isAuthenticated()) await ensureProjects().catch(() => []);
-  } finally {
-    sessionReady.value = true;
-  }
+  // 恢复失败时已经跳往登录页。不要挂载子页面或继续发起需要登录的请求。
+  if (!manageSession.isAuthenticated() && !(await restoreSession())) return;
+  await loadScope();
+  if (!manageSession.isAuthenticated()) return;
+  sessionReady.value = true;
   // 退出统一身份入口仅在 OIDC 启用时展示（探测失败静默隐藏，不影响本地退出）。
   try {
     const status = await manageApi.oidcStatus();
@@ -257,9 +286,23 @@ async function submitPassword() {
   }
 }
 
-function logout() {
-  // cookie 模式必须让服务端吊销会话（否则复制的 Cookie 依然有效）；storage 模式为本地清理。
-  manageApi.logout().catch(() => {});
+async function logout() {
+  if (logoutPending.value) return;
+  logoutPending.value = true;
+  // Cookie 会话要等服务端确认吊销后再显示成功，避免离开页面时取消请求。
+  try {
+    await manageApi.logout();
+  } catch {
+    if (manageSession.isAuthenticated()) {
+      MessagePlugin.error('未能确认退出，请检查网络后重试');
+      return;
+    }
+    // 请求已返回未登录，拦截器会跳转登录页。
+    resetProjectScope();
+    return;
+  } finally {
+    logoutPending.value = false;
+  }
   manageSession.clear();
   // 退出时一并清掉部门列表缓存与 LAST_PROJECT_ID，避免下一个账号继承作用域。
   resetProjectScope();
@@ -268,6 +311,7 @@ function logout() {
 }
 
 function ssoLogout() {
+  if (logoutPending.value) return;
   // 后端 /oidc/logout 先清本地会话 Cookie 再跳 zeus endsession；前端同步清本地状态。
   manageSession.clear();
   resetProjectScope();
@@ -282,7 +326,7 @@ function ssoLogout() {
 // r48 Element Plus 迁移：顶栏自绘（原 t-head-menu 仅承载 logo/搜索/用户弹出，
 // 无菜单项），用户弹出为 el-popover（popper 挂 body，样式经 popper-class 定制）。
 .manage-console {
-  min-width: 1000px;
+  min-width: 0;
   min-height: 100vh;
   background: var(--td-bg-color-page, #f5f7fa);
 
@@ -320,19 +364,49 @@ function ssoLogout() {
       flex: 1;
       align-items: center;
       justify-content: center;
-      min-width: 30%;
+      min-width: 0;
+    }
+
+    .ark-console-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      margin: 0 16px;
+      padding: 6px 10px;
+      border: 1px solid rgb(255 255 255 / 28%);
+      border-radius: 5px;
+      font-size: 13px;
+      color: #fff;
+      text-decoration: none;
+
+      &:hover, &:focus-visible {
+        background: rgb(255 255 255 / 14%);
+      }
     }
 
     .user-entry {
       display: flex;
       flex-shrink: 0;
       align-items: center;
+      max-width: 200px;
+      border: none;
+      background: none;
+      padding: 4px 0;
+      font: inherit;
       color: #fff;
       cursor: pointer;
     }
 
+    .user-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     .user-info {
       width: 24px;
+      flex-shrink: 0;
       height: 24px;
       margin-right: 8px;
       overflow: hidden;
@@ -495,17 +569,40 @@ function ssoLogout() {
 .console-menu :deep(.el-menu-item > svg) {
   margin-right: 8px;
 }
-@media (max-width: 760px) {
+@media (max-width: 991px) {
   .manage-console .framework-top-nav {
+    padding-right: 10px;
     .console-logo {
       width: 32px;
       margin-left: 8px;
       background-size: auto 32px;
     }
     .scope-picker { margin: 0 8px; }
+    .user-entry { max-width: 130px; }
     .menu-container { min-width: 0; }
     .menu-container :deep(.global-search-input-wrap) { width: 100%; min-width: 0; }
   }
+  .console-content {
+    overflow-x: auto;
+  }
+}
+@media (max-width: 660px) {
+  .manage-console .framework-top-nav {
+    flex-wrap: wrap;
+    min-height: 48px;
+    height: auto;
+    .scope-picker { width: min(36vw, 150px); }
+    .menu-container:has(.global-search-input-wrap) {
+      flex-basis: 100%;
+      order: 4;
+      padding: 6px 0 10px 10px;
+    }
+    .ark-console-link { margin: 0 8px 0 auto; padding: 5px 7px; }
+    .user-entry { margin-left: auto; }
+    .user-info { margin-right: 0; }
+    .user-name { display: none; }
+  }
+  .console-content__inner { padding: 14px 12px 30px; }
 }
 .nav-section {
   padding: 12px 12px 4px 42px;

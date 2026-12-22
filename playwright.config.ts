@@ -43,6 +43,7 @@ export default defineConfig({
       timeout: 180_000,
       env: {
         VITE_SERVICE_API: serviceURL,
+        VITE_ARK_CONSOLE_ORIGIN: 'https://ark.example.test:30743',
       },
     },
   ],

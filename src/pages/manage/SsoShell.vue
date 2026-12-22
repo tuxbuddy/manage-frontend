@@ -9,7 +9,7 @@
         <slot />
       </div>
     </main>
-    <footer class="sso-copyright">Copyright © 2025 TuxBuddy. All Rights Reserved.</footer>
+    <footer class="sso-copyright">© {{ new Date().getFullYear() }} TuxBuddy</footer>
   </div>
 </template>
 
@@ -19,6 +19,7 @@ withDefaults(defineProps<{ role?: 'status' | 'alert' }>(), { role: 'status' });
 
 <style lang="less" scoped>
 .sso-wrapper {
+  box-sizing: border-box;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -56,6 +57,7 @@ withDefaults(defineProps<{ role?: 'status' | 'alert' }>(), { role: 'status' });
 }
 
 .sso-card {
+  box-sizing: border-box;
   width: min(420px, 100%);
   padding: 40px 36px 32px;
   border: 1px solid var(--td-border-level-2-color, #e7e7e7);
@@ -66,11 +68,8 @@ withDefaults(defineProps<{ role?: 'status' | 'alert' }>(), { role: 'status' });
 }
 
 .sso-copyright {
-  position: absolute;
-  left: 50%;
-  bottom: 24px;
+  padding-bottom: 24px;
   color: var(--td-text-color-secondary);
   font-size: 13px;
-  transform: translateX(-50%);
 }
 </style>
