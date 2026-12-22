@@ -401,3 +401,37 @@ describe('RepositoryUpload mounted queue (API contract simulation, not live HTTP
   registerRepositoryContractGroup4();
   registerRepositoryContractGroup5();
 });
+
+
+it('resumes at the server offset even when the browser default changes', async () => {
+  const original = new NodeFile(['abcdefghij'], 'rechunk.rpm', { lastModified: 123 }) as unknown as File;
+  const fingerprint = await calculateUploadFingerprint(original);
+  const first = await calculateFileSHA256(original.slice(0, 4));
+  const session = {
+    id: 'small-chunks',
+    client_fingerprint: fingerprint,
+    file_name: original.name,
+    expected_size: original.size,
+    chunk_size: 4,
+    total_chunks: 3,
+    status: 'PAUSED',
+    chunks: new Map([[0, { chunk_index: 0, size_bytes: 4, sha256: first }]]),
+  };
+  sessions.set(session.id, session);
+  const entry = {
+    key: fingerprint, fingerprint, fileName: original.name, totalBytes: 10,
+    uploadedBytes: 4, status: 'PAUSED', uploadId: session.id,
+  };
+  window.localStorage.setItem(storageKey, JSON.stringify([entry]));
+  const wrapper = setup();
+  await vi.waitFor(() => expect(wrapper.text()).toContain('需要重新选择本地文件'));
+  await select(wrapper, [original]);
+  await vi.waitFor(() => expect(wrapper.text()).not.toContain('需要重新选择本地文件'));
+  await click(wrapper, '继续', 'section');
+  await vi.waitFor(() => expect(wrapper.emitted('completed')).toHaveLength(1));
+  const parts = api.putRepositoryUploadChunk.mock.calls.map(([request]) => [
+    request.chunk_index, Buffer.from(request.data, 'base64').toString(),
+  ]);
+  expect(parts).toEqual([[1, 'efgh'], [2, 'ij']]);
+  expect(api.beginRepositoryUpload).not.toHaveBeenCalled();
+});

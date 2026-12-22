@@ -7,10 +7,10 @@
       class="ops-guide"
       title="本页为仓库域聚合视图：常用操作建议使用左侧「仓库管理 / 任务总览 / 仓库节点 / 上游源」专用页面，本页保留全部进阶能力。"/>
     <template #actions>
-      <el-select v-model="projectId" style="width: 200px" placeholder="项目" @change="loadRepositories">
+      <el-select v-model="projectId" :disabled="uploadingPkg" style="width: 200px" placeholder="项目" @change="loadRepositories">
         <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name"/>
       </el-select>
-      <el-select v-model="repositoryId" style="width: 220px" placeholder="仓库" @change="loadAll">
+      <el-select v-model="repositoryId" :disabled="uploadingPkg" style="width: 220px" placeholder="仓库" @change="loadAll">
         <el-option v-for="repo in repositories" :key="repo.id" :value="repo.id" :label="`${repo.name}（${repo.package_format}）`"/>
       </el-select>
       <el-button plain :loading="loading" @click="loadAll">刷新</el-button>
@@ -121,13 +121,13 @@
 
       <el-card shadow="never" title="包上传"  class="manage-section">
         <div class="manage-toolbar">
-          <input ref="packageFileInput" type="file" hidden @change="onPackageFile" />
-          <el-button plain @click="packageFileInput?.click()">选择包文件</el-button>
+          <input ref="packageFileInput" :disabled="uploadingPkg" type="file" hidden @change="onPackageFile" />
+          <el-button plain @click="packageFileInput?.click()" :disabled="uploadingPkg">选择包文件</el-button>
           <span class="manage-tip">{{ packageFile?.name || '未选择文件' }}</span>
-          <el-input v-model="uploadForm.name" placeholder="包名（可选）" style="width: 160px"/>
-          <el-input v-model="uploadForm.version" placeholder="版本（可选）" style="width: 130px"/>
-          <el-input v-model="uploadForm.release" placeholder="Release（可选）" style="width: 130px"/>
-          <el-input v-model="uploadForm.arch" placeholder="架构（可选）" style="width: 120px"/>
+          <el-input v-model="uploadForm.name" :disabled="uploadingPkg" placeholder="包名（可选）" style="width: 160px"/>
+          <el-input v-model="uploadForm.version" :disabled="uploadingPkg" placeholder="版本（可选）" style="width: 130px"/>
+          <el-input v-model="uploadForm.release" :disabled="uploadingPkg" placeholder="Release（可选）" style="width: 130px"/>
+          <el-input v-model="uploadForm.arch" :disabled="uploadingPkg" placeholder="架构（可选）" style="width: 120px"/>
           <el-button type="primary" :disabled="!packageFile" :loading="uploadingPkg" @click="uploadPackage">
             上传
           </el-button>
@@ -372,6 +372,7 @@ import {
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { fetchAllPages } from '@/manage/fetchAll';
+import uploadRepositoryPackage from '@/manage/repositoryUpload';
 
 const projects = ref<Project[]>([]);
 const route = useRoute();
@@ -805,6 +806,7 @@ async function installPackages() {
 function onPackageFile(event: Event) {
   const input = event.target as HTMLInputElement;
   packageFile.value = input.files?.[0] || null;
+  input.value = '';
   uploadForm.name = '';
   uploadForm.version = '';
   uploadForm.release = '';
@@ -812,34 +814,29 @@ function onPackageFile(event: Event) {
 }
 
 async function uploadPackage() {
-  if (!packageFile.value || !repositoryId.value) return;
+  const id = repositoryId.value;
   const file = packageFile.value;
-  const chunkSize = 4 * 1024 * 1024;
+  if (!file || !id || uploadingPkg.value) return;
   uploadingPkg.value = true;
   uploadPercent.value = 0;
-  let uploadId = 0;
   try {
-    const begin = await repositoryContentApi.beginUpload(repositoryId.value, {
-      filename: file.name, size: file.size, chunk_size: chunkSize,
-      name: uploadForm.name || undefined, version: uploadForm.version || undefined,
-      release: uploadForm.release || undefined, arch: uploadForm.arch || undefined,
-    });
-    uploadId = begin.upload.id;
-    const totalChunks = begin.upload.total_chunks;
-    for (let index = 0; index < totalChunks; index += 1) {
-      const start = index * chunkSize;
-      const blob = file.slice(start, Math.min(start + chunkSize, file.size));
-      await repositoryContentApi.putChunk(repositoryId.value, uploadId, index, blob);
-      uploadPercent.value = Math.floor(((index + 1) / totalChunks) * 100);
-    }
-    await repositoryContentApi.completeUpload(repositoryId.value, uploadId);
+    await uploadRepositoryPackage(
+      repositoryContentApi,
+      id,
+      file,
+      {
+        name: uploadForm.name || undefined,
+        version: uploadForm.version || undefined,
+        release: uploadForm.release || undefined,
+        arch: uploadForm.arch || undefined,
+      },
+      (percent) => { uploadPercent.value = percent; },
+    );
+    if (id !== repositoryId.value) return;
     MessagePlugin.success('包已上传并生成元数据');
     packageFile.value = null;
     await loadPackages();
-  } catch (error: any) {
-    if (uploadId) {
-      try { await repositoryContentApi.abortUpload(repositoryId.value, uploadId); } catch { /* ignore */ }
-    }
+  } catch (error) {
     notifyError(error, '上传失败');
   } finally {
     uploadingPkg.value = false;

@@ -108,9 +108,9 @@ import type {
   RepositoryUploadSession,
   SoftwareRepository,
 } from '../types';
+import { missingIndexes, uploadLayout } from '@/utils/uploadChunks';
 import {
-  arrayBufferToBase64,
-  calculateFileSHA256,
+  prepareUploadChunk,
   calculateUploadFingerprint,
   isSupportedRepositoryFile,
   overallUploadProgress,
@@ -301,6 +301,13 @@ async function ensureUploadSession(item: RepositoryUploadQueueItem) {
   return described;
 }
 
+/** 读分片和校验摘要期间用户也可能暂停或取消上传。 */
+function requireUploadFile(item: RepositoryUploadQueueItem) {
+  if (!item.file || item.cancelRequested) throw new Error('UPLOAD_CANCELED');
+  if (item.pauseRequested) throw new Error('UPLOAD_PAUSED');
+  return item.file;
+}
+
 /** verifyRestoredChunks：封装本页面复用的数据转换或交互步骤。 */
 async function verifyRestoredChunks(
   item: RepositoryUploadQueueItem,
@@ -311,7 +318,8 @@ async function verifyRestoredChunks(
   await chunks.reduce(
     (chain, stored) =>
       chain.then(async () => {
-        if (!item.file || !(await uploadChunkMatchesFile(item.file, stored, chunkSize, item.totalBytes))) {
+        const file = requireUploadFile(item);
+        if (!(await uploadChunkMatchesFile(file, stored, chunkSize, item.totalBytes))) {
           throw new Error('UPLOAD_FILE_MISMATCH');
         }
       }),
@@ -350,18 +358,17 @@ async function handleUploadError(item: RepositoryUploadQueueItem, error: any) {
   item.errorMessage = repositoryErrorMessage(error, '上传失败');
 }
 
-/** putMissingChunk：封装本页面复用的数据转换或交互步骤。 */
-async function putMissingChunk(item: RepositoryUploadQueueItem, chunkIndex: number) {
-  if (!item.file || item.cancelRequested) throw new Error('UPLOAD_CANCELED');
-  if (item.pauseRequested) throw new Error('UPLOAD_PAUSED');
-  const offset = chunkIndex * CHUNK_SIZE;
-  const chunk = item.file.slice(offset, Math.min(offset + CHUNK_SIZE, item.totalBytes));
-  const chunkSHA256 = await calculateFileSHA256(chunk);
+/** 发出缺失分片前，按会话的实际分片大小定位文件偏移。 */
+async function putMissingChunk(item: RepositoryUploadQueueItem, chunkIndex: number, chunkSize: number) {
+  const file = requireUploadFile(item);
+  const offset = chunkIndex * chunkSize;
+  const chunk = file.slice(offset, Math.min(offset + chunkSize, item.totalBytes));
+  const payload = await prepareUploadChunk(chunk);
+  if (requireUploadFile(item) !== file) throw new Error('UPLOAD_FILE_MISMATCH');
   await repositoryApi.putRepositoryUploadChunk({
     upload_id: item.uploadId,
     chunk_index: chunkIndex,
-    chunk_sha256: chunkSHA256,
-    data: arrayBufferToBase64(await chunk.arrayBuffer()),
+    ...payload,
   });
   item.uploadedBytes = Math.min(item.totalBytes, item.uploadedBytes + chunk.size);
 }
@@ -400,14 +407,14 @@ async function uploadItem(item: RepositoryUploadQueueItem) {
     const session = described.upload;
     if (!session) throw new Error('无法读取上传 Session');
     const chunks = described.chunks || [];
-    const totalChunks = session.total_chunks || Math.ceil(item.totalBytes / CHUNK_SIZE);
-    const missing = described.missing_chunk_indexes || Array.from({ length: totalChunks }, (_, index) => index);
-    await verifyRestoredChunks(item, chunks, session.chunk_size || CHUNK_SIZE);
+    const { size, count } = uploadLayout(item.totalBytes, CHUNK_SIZE, session.chunk_size, session.total_chunks);
+    const missing = missingIndexes(count, chunks.map((chunk) => chunk.chunk_index), described.missing_chunk_indexes);
+    await verifyRestoredChunks(item, chunks, size);
+    requireUploadFile(item);
     if (session.status === 'PAUSED') await repositoryApi.resumeRepositoryUpload({ upload_id: item.uploadId });
     item.uploadedBytes = uploadedBytesFromChunks(chunks, item.totalBytes);
-    await missing.reduce((chain, chunkIndex) => chain.then(() => putMissingChunk(item, chunkIndex)), Promise.resolve());
-    if (item.cancelRequested) throw new Error('UPLOAD_CANCELED');
-    if (item.pauseRequested) throw new Error('UPLOAD_PAUSED');
+    await missing.reduce((chain, index) => chain.then(() => putMissingChunk(item, index, size)), Promise.resolve());
+    requireUploadFile(item);
 
     const completed = (await repositoryApi.completeRepositoryUpload({ upload_id: item.uploadId })) as {
       upload?: RepositoryUploadSession;

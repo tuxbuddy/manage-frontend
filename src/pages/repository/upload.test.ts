@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   arrayBufferToBase64,
   calculateFileSHA256,
@@ -8,6 +8,7 @@ import {
   isSupportedRepositoryFile,
   overallUploadProgress,
   parsePersistedUploadQueue,
+  prepareUploadChunk,
   queueStatusFromServer,
   serializeUploadQueue,
   uploadChunkMatchesFile,
@@ -151,6 +152,18 @@ function registerRepositoryContractGroup3() {
     expect(parsed.map((item) => item.key)).toEqual(['k']);
   });
 
+  it('keeps the first valid session and ignores unsafe counters, blank ids and duplicates', () => {
+    const fromStorage = [
+      { ...valid, totalBytes: Number.MAX_SAFE_INTEGER + 1 },
+      { ...valid, uploadedBytes: 0.5 },
+      { ...valid, uploadId: ' ' },
+      valid,
+      { ...valid, key: 'another' },
+      { ...valid, uploadId: 'another' },
+    ];
+    expect(parsePersistedUploadQueue(JSON.stringify(fromStorage))).toEqual([valid]);
+  });
+
   it('normalizes optional persisted fields and drops unknown properties', () => {
     const parsed = parsePersistedUploadQueue(
       JSON.stringify([
@@ -185,4 +198,33 @@ describe('repository upload helpers', () => {
   registerRepositoryContractGroup1();
   registerRepositoryContractGroup2();
   registerRepositoryContractGroup3();
+});
+
+describe('single-read chunk encoding', () => {
+  it('reads the blob once for both fields, including binary data and unaligned tails', async () => {
+    const bytes = Uint8Array.from({ length: 65539 }, (_, i) => i % 256);
+    const chunk = new Blob([bytes]);
+    const read = vi.spyOn(chunk, 'arrayBuffer');
+    const part = vi.spyOn(chunk, 'slice');
+    expect(await prepareUploadChunk(chunk)).toEqual({
+      data: Buffer.from(bytes).toString('base64'),
+      chunk_sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(part).not.toHaveBeenCalled();
+  });
+
+  it('uses the browser native base64 encoder when present', () => {
+    const native = vi.fn(() => 'YWJj');
+    class TestBytes extends Uint8Array {
+      toBase64 = native;
+    }
+    vi.stubGlobal('Uint8Array', TestBytes);
+    try {
+      expect(arrayBufferToBase64(new TestBytes([97, 98, 99]).buffer)).toBe('YWJj');
+      expect(native).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

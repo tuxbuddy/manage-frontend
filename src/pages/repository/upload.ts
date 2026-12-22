@@ -20,11 +20,22 @@ export function isSupportedRepositoryFile(fileName: string) {
 /** arrayBufferToBase64：封装本页面复用的数据转换或交互步骤。 */
 export function arrayBufferToBase64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
+  // 在支持原生 Base64 的浏览器里避开大字符串拼接。兼容旧浏览器的分块路径保留。
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
   let binary = '';
   for (let index = 0; index < bytes.length; index += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(index, Math.min(index + 0x8000, bytes.length)));
   }
   return btoa(binary);
+}
+
+/** 仅用于单个待传分片，摘要和请求体复用同一块缓冲区。 */
+export async function prepareUploadChunk(chunk: Blob) {
+  const buffer = await chunk.arrayBuffer();
+  return {
+    chunk_sha256: bytesToHex(sha256(new Uint8Array(buffer))),
+    data: arrayBufferToBase64(buffer),
+  };
 }
 
 /** calculateFileSHA256：封装本页面复用的数据转换或交互步骤。 */
@@ -132,47 +143,56 @@ const PERSISTED_UPLOAD_STATUSES: readonly RepositoryUploadQueueStatus[] = [
   'FAILED',
 ];
 
-/** parsePersistedUploadQueue：严格校验本地缓存的会话元数据，过滤损坏条目。 */
+/** 空白标识无法恢复文件，不能作为队列键或上传会话。 */
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** 浏览器和后端的字节偏移必须都能用整数精确表示。 */
+function byteCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** 只取允许持久化的字段，避免恢复 File、临时标志或未知状态。 */
+function parseUploadEntry(value: unknown): PersistedRepositoryUpload | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const { key, fingerprint, fileName, uploadId, totalBytes, uploadedBytes = 0 } = raw;
+  const status = PERSISTED_UPLOAD_STATUSES.find((item) => item === raw.status);
+  if (!status || !hasText(key) || !hasText(fingerprint) || !hasText(fileName) || !hasText(uploadId)) return undefined;
+  if (!byteCount(totalBytes) || !byteCount(uploadedBytes) || uploadedBytes > totalBytes) return undefined;
+  return {
+    key,
+    fingerprint,
+    fileName,
+    totalBytes,
+    uploadedBytes,
+    status,
+    uploadId,
+    taskId: typeof raw.taskId === 'string' ? raw.taskId : '',
+    sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '',
+  };
+}
+
+/** 只恢复每个文件和上传会话的首条有效记录，避免重复补传。 */
 export function parsePersistedUploadQueue(value: string | null): PersistedRepositoryUpload[] {
   if (!value) return [];
+  let entries: unknown;
   try {
-    const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed)) return [];
-    const items: PersistedRepositoryUpload[] = [];
-    for (const entry of parsed) {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-      const raw = entry as Record<string, unknown>;
-      if (typeof raw.key !== 'string' || raw.key === '') continue;
-      if (typeof raw.fingerprint !== 'string' || raw.fingerprint === '') continue;
-      if (typeof raw.fileName !== 'string' || raw.fileName === '') continue;
-      if (typeof raw.uploadId !== 'string' || raw.uploadId === '') continue;
-      if (
-        typeof raw.status !== 'string' ||
-        !PERSISTED_UPLOAD_STATUSES.includes(raw.status as RepositoryUploadQueueStatus)
-      ) {
-        continue;
-      }
-      const totalBytes = raw.totalBytes;
-      const uploadedBytes = raw.uploadedBytes === undefined ? 0 : raw.uploadedBytes;
-      if (typeof totalBytes !== 'number' || !Number.isFinite(totalBytes) || totalBytes < 0) continue;
-      if (typeof uploadedBytes !== 'number' || !Number.isFinite(uploadedBytes) || uploadedBytes < 0) {
-        continue;
-      }
-      if (uploadedBytes > totalBytes) continue;
-      items.push({
-        key: raw.key,
-        fingerprint: raw.fingerprint,
-        fileName: raw.fileName,
-        totalBytes,
-        uploadedBytes,
-        status: raw.status as RepositoryUploadQueueStatus,
-        uploadId: raw.uploadId,
-        taskId: typeof raw.taskId === 'string' ? raw.taskId : '',
-        sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '',
-      });
-    }
-    return items;
+    entries = JSON.parse(value);
   } catch {
     return [];
   }
+  if (!Array.isArray(entries)) return [];
+  const keys = new Set<string>();
+  const sessions = new Set<string>();
+  const items: PersistedRepositoryUpload[] = [];
+  entries.forEach((raw) => {
+    const item = parseUploadEntry(raw);
+    if (!item || keys.has(item.key) || sessions.has(item.uploadId)) return;
+    keys.add(item.key);
+    sessions.add(item.uploadId);
+    items.push(item);
+  });
+  return items;
 }
