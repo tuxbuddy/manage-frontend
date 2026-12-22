@@ -144,5 +144,6 @@ export async function downloadFile(url: string, filename: string): Promise<void>
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(objectURL);
+  // Safari/iOS 在 click 后同步 revokeObjectURL 可能取消下载；延迟释放对象 URL。
+  window.setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
 }
