@@ -84,6 +84,8 @@ const legacy = {
       "files": [
         "*.vue"
       ],
+      // Node 的 globalReturn 会额外建立函数作用域，导致 Vue 模板引用与 script setup 变量无法对应。
+      "parserOptions": { "ecmaFeatures": { "globalReturn": false } },
       "rules": {
         "vue/return-in-computed-property": 1,
         "vue/order-in-components": 2,
