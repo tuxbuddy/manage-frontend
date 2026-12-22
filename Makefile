@@ -1,16 +1,12 @@
 # Manager 前端：依赖安装与生产构建
-# 需要 Node.js >= 20（当前前端依赖基线）
-#
-# make 子进程通常不会 source ~/.bashrc，故可能仍用系统自带的旧 node。
-# 若已通过 nvm 安装 Node 20+，下面会把「最新已安装的 v20.x」的 bin 置于 PATH 最前。
-
+# 与 CI 保持一致，优先使用 nvm 中的 Node.js 22。
 .PHONY: all deps build lint e2e check-node clean
 
 NVM_DIR ?= $(HOME)/.nvm
-# 例如 .../versions/node/v20.19.0
-NVM20_HOME := $(shell ls -d "$(NVM_DIR)"/versions/node/v20.* 2>/dev/null | sort -V | tail -1)
-ifneq ($(NVM20_HOME),)
-export PATH := $(NVM20_HOME)/bin:$(PATH)
+# 例如 .../versions/node/v22.24.0
+NVM22_HOME := $(shell ls -d "$(NVM_DIR)"/versions/node/v22.* 2>/dev/null | sort -V | tail -1)
+ifneq ($(NVM22_HOME),)
+export PATH := $(NVM22_HOME)/bin:$(PATH)
 endif
 
 NPM ?= npm
@@ -18,13 +14,13 @@ NPM ?= npm
 all: build
 
 check-node:
-	@node -e 'const m=+process.versions.node.split(".")[0]; if(m<20){console.error("Node.js 20+ required, got "+process.version+"; install nvm Node 20 or set PATH to node>=20"); process.exit(1)}'
+	@node -e 'const [m,n,p]=process.versions.node.split(".").map(Number);const min={22:2305,24:2203,26:1301};if(m<27 && (!(m in min) || n*100+p<min[m])){console.error("Use Node 22.24+ or another supported version from package.json");process.exit(1)}'
 
 deps: check-node
-	$(NPM) install
+	$(NPM) ci
 
-node_modules: package.json
-	$(NPM) install
+node_modules: package.json package-lock.json
+	$(NPM) ci
 
 build: check-node node_modules
 	$(NPM) run build

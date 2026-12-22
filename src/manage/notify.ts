@@ -43,6 +43,7 @@ const DEFAULT_ERROR_TEXT: Record<string, string> = {
 interface NotifiedError {
   notified?: boolean;
   message?: unknown;
+  msg?: unknown;
 }
 
 const CJK_RE = /[\u4e00-\u9fff]/;
@@ -58,8 +59,10 @@ export function resolveErrorMessage(
   fallback = '操作失败',
   textMap?: Record<string, string>,
 ): string {
-  const raw = String((error as NotifiedError | null)?.message ?? '').trim();
-  const mapped = (textMap && textMap[raw]) || DEFAULT_ERROR_TEXT[raw];
+  const detail = error as NotifiedError | null;
+  const raw = String(detail?.message || detail?.msg || '').trim();
+  const mapped = (textMap && Object.hasOwn(textMap, raw) && textMap[raw])
+    || (Object.hasOwn(DEFAULT_ERROR_TEXT, raw) && DEFAULT_ERROR_TEXT[raw]);
   if (mapped) return mapped;
   if (!raw) return fallback;
   if (CJK_RE.test(raw)) return raw;

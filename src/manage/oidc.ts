@@ -43,15 +43,16 @@ export function sanitizeReturnTo(raw: unknown): string {
   return v;
 }
 
-/** Ark 是全库维护端。只使用部署方指定的浏览器入口，不向外传递当前路由或身份。 */
-export function arkConsoleLink(origin: unknown, enabled: boolean, isAdmin: boolean): string {
-  if (!enabled || !isAdmin || typeof origin !== 'string' || !/^https:\/\/[^\s/@?#\\]+\/?$/i.test(origin)) {
+/** 只把当前已授权的部门编号放进 fragment。Ark 独立核对登录身份、部门和角色。 */
+export function arkConsoleLink(origin: unknown, enabled: boolean, allowed: boolean, projectId = 0): string {
+  if (!enabled || !allowed || !Number.isSafeInteger(projectId) || projectId < 0 || typeof origin !== 'string' || !/^https:\/\/[^\s/@?#\\]+\/?$/i.test(origin)) {
     return '';
   }
   try {
     const url = new URL(origin);
     if (!url.hostname || url.port === '0') return '';
-    return `${url.origin}/#/sso/redirect`;
+    const scope = projectId ? `?project_id=${projectId}` : '';
+    return `${url.origin}/#/sso/redirect${scope}`;
   } catch {
     return '';
   }

@@ -266,6 +266,7 @@
 </template>
 
 <script setup lang="tsx">
+import { resolveErrorMessage } from '@/manage/notify';
 import { ref, computed, onMounted, watch } from 'vue';
 import debounce from 'lodash/debounce';
 import { useRoute, useRouter } from 'vue-router';
@@ -448,7 +449,7 @@ const queryData = async (isFirst = false) => {
       })
       .catch((error) => {
         dataLoading.value = false;
-        MessagePlugin.error(error.msg);
+        MessagePlugin.error(resolveErrorMessage(error));
       });
 };
 const onQueryClusterData = () => {
@@ -459,7 +460,7 @@ const onQueryClusterData = () => {
   } catch (error) {
     clusterOptions.value = [];
     hasAuth.value = false;
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 const rehandlePageChange = (pageInfo) => {
@@ -503,7 +504,7 @@ const fetchOSNameList = () => {
     })
     .catch((error) => {
       OSoptions.value = [];
-      MessagePlugin.error(error.msg);
+      MessagePlugin.error(resolveErrorMessage(error));
     });
 };
 // 获取内核版列表
@@ -527,7 +528,7 @@ const fetchListKernelReleases = () => {
     })
     .catch((error) => {
       KernelOptions.value = [];
-      MessagePlugin.error(error.msg);
+      MessagePlugin.error(resolveErrorMessage(error));
     });
 };
 // 获取发行版二级
@@ -609,7 +610,7 @@ const onCreateSubmit = async (formData) => {
     })
     .catch((error) => {
       dataLoading.value = false;
-      MessagePlugin.error(error.msg);
+      MessagePlugin.error(resolveErrorMessage(error));
     });
 };
 const downloadList = async () => {
@@ -658,7 +659,7 @@ const downloadList = async () => {
     downloading.value = false;
   } catch (error) {
     downloading.value = false;
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 
@@ -682,7 +683,7 @@ const deleteInstance = (row) => {
           });
         })
         .catch((error: any) => {
-          MessagePlugin.error(error.msg);
+          MessagePlugin.error(resolveErrorMessage(error));
           confirmDia.destroy();
         });
     },
@@ -711,7 +712,7 @@ const remoteMethods = debounce(async (keyword = '') => {
     ipLoading.value = false;
   } catch (error) {
     ipLoading.value = false;
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 });
 const onRefresh = () => {

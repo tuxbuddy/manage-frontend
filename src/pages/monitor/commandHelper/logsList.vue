@@ -93,6 +93,7 @@
   </div>
 </template>
 <script setup lang="tsx">
+import { resolveErrorMessage } from '@/manage/notify';
 import { debounce } from 'lodash';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -185,7 +186,7 @@ const remoteMethods = debounce(async (keyword = '') => {
     ipLoading.value = false;
   } catch (error) {
     ipLoading.value = false;
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 });
 
@@ -234,7 +235,7 @@ const queryData = async () => {
     data.value = [];
     pagination.value.total = 0;
     dataLoading.value = false;
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
     clearPollingTimer(); // 出错时清除定时器
   }
 };

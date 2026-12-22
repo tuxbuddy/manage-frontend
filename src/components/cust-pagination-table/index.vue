@@ -17,6 +17,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveErrorMessage } from '@/manage/notify';
 import { ref, onMounted } from 'vue';
 import type { PropType } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -68,7 +69,7 @@ const queryData = async () => {
     displayData.value = [];
     pagination.value.total = 0;
     dataLoading.value = false;
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 

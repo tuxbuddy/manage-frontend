@@ -22,6 +22,7 @@
   </div>
 </template>
 <script lang="ts">
+import { resolveErrorMessage } from '@/manage/notify';
 import debounce from 'lodash/debounce';
 
 export default {
@@ -88,7 +89,7 @@ export default {
         this.pageSize = Number(page_response?.page_size || 50);
         this.loading = false;
       } catch (error) {
-        this.$message.error(error.msg);
+        this.$message.error(resolveErrorMessage(error));
         this.loading = false;
       }
     },
@@ -108,7 +109,7 @@ export default {
           this.options.push(...list);
           this.loading = false;
         } catch (error) {
-          this.$message.error(error.msg);
+          this.$message.error(resolveErrorMessage(error));
           this.loading = false;
         }
       }

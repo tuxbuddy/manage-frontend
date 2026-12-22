@@ -116,6 +116,7 @@
 </template>
 
 <script setup lang="tsx">
+import { resolveErrorMessage } from '@/manage/notify';
 import dayjs from 'dayjs';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { ref, onMounted, onBeforeUnmount, nextTick, watch, computed } from 'vue';
@@ -329,7 +330,7 @@ const stopTask = async() => {
     MessagePlugin.success('任务已中止');
     toHome();
   } catch (error) {
-    MessagePlugin.error(error.msg || '');
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 // 中止请求
@@ -420,7 +421,7 @@ const toHistory = async(data) => {
   } catch (error) {
     chartList.value = [];
     loading.value = false;
-    MessagePlugin.error(error.msg || '');
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 const handlerClose = () => {
@@ -458,7 +459,7 @@ const createTask = async(case_id = '') => {
     searchData.value.query = '';
     startStream(`/openapi/test/TaskEvents?task_id=${task_id}&task_count=${task_count}`);
   } catch (error) {
-    MessagePlugin.error(error.msg || '');
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 const loadingMore = async (data) => {

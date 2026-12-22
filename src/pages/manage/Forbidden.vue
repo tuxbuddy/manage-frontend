@@ -6,7 +6,7 @@
       <p class="manage-tip">当前账号无权访问，或项目/资源不在你的可见范围内。</p>
       <el-space>
         <el-button type="primary" @click="back">返回控制台</el-button>
-        <el-button plain @click="logout">退出登录</el-button>
+        <el-button plain @click="logout">{{ unified ? '统一退出' : '退出登录' }}</el-button>
       </el-space>
     </div>
   </el-card>
@@ -14,19 +14,14 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
-import { manageApi, manageSession } from '@/manage/api';
-import { resetProjectScope } from '@/manage/projectScope';
+import { inject, ref } from 'vue';
+
+const logout = inject<() => Promise<void>>('consoleLogout');
+const unified = inject('unifiedLogout', ref(false));
 
 const router = useRouter();
 function back() {
   router.push('/manage/projects');
-}
-function logout() {
-  // cookie 模式必须让服务端吊销会话（与顶部用户菜单退出同口径）。
-  manageApi.logout().catch(() => {});
-  manageSession.clear();
-  resetProjectScope();
-  router.replace('/manage/login');
 }
 </script>
 

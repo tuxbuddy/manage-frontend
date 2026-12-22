@@ -8,11 +8,11 @@
 
 ## 控制台入口
 
-登录后从工作台进入主机与资产、观测与诊断、安全、运维或系统管理。顶栏只列出账号可访问的部门，切换后回到新部门的工作台。有合法登录回跳地址时优先返回原页面。全库资产维护由 [Ark CMDB](https://github.com/tuxbuddy/ark) 提供。安装与接入参见 [TuxBuddy Deploy](https://github.com/tuxbuddy/deploy)。
+登录后从工作台进入主机与资产、观测与诊断、安全、运维或系统管理。顶栏只列出账号可访问的部门，切换后回到新部门的工作台。有合法登录回跳地址时优先返回原页面。部门资产台账由 [Ark CMDB](https://github.com/tuxbuddy/ark) 提供。安装与接入参见 [TuxBuddy Deploy](https://github.com/tuxbuddy/deploy)。
 
-发布构建使用 HttpOnly Cookie。启用 Zeus 后，从 `/#/manage/login` 选择「统一身份登录」，也可以直接打开 `/#/manage/sso/redirect`。服务端校验当前站点的协议、域名和端口。新用户仍需由管理员分配部门，工作台支持分配后直接刷新权限。普通「退出」只结束 Manage 会话。「退出统一身份」还会跳转 Zeus 结束统一身份会话。
+发布构建使用 HttpOnly Cookie。启用 Zeus 后，从 `/#/manage/login` 选择「统一身份登录」，也可以直接打开 `/#/manage/sso/redirect`。服务端校验当前站点的协议、域名和端口。新用户仍需由管理员分配部门，工作台支持分配后直接刷新权限。本地口令登录时，「退出登录」只结束 Manage 会话。Zeus 登录时，「统一退出」先吊销当前会话，再访问 Zeus。两端配置退出密钥后，完成浏览器跳转还会退出同一浏览器中相同身份的 Ark 会话。
 
-可在发布构建时设置 `VITE_ARK_CONSOLE_ORIGIN=https://ark.example.org:30743`。仅在当前站点启用 SSO 且当前用户为 Manage 超管时，顶栏显示「Ark CMDB」。链接在新窗口打开 Ark 的统一登录入口。Ark 独立检查维护权限，两个应用之间不传递会话或主机标识。省略变量即可隐藏入口。
+在发布构建时设置 `VITE_ARK_CONSOLE_ORIGIN=https://ark.example.org:30743`，并先在 Ark 启用 Manage 授权。启用 SSO 后，部门成员、部门管理员和超级管理员可从顶栏「Ark CMDB」打开台账。链接用片段携带可选的 `project_id`。Ark 独立登录，每次请求向 Manage 校验权限。成员只读，部门管理员可维护本部门资产。省略该构建变量即可隐藏入口。[配置和验收](https://github.com/tuxbuddy/deploy/blob/main/docs/20-zeus-sso.md)。
 
 | 路由 | 页面 |
 |---|---|
@@ -64,13 +64,13 @@ Ark 是 TuxBuddy 组织独立维护的轻量 CMDB（`tuxbuddy/ark`）。告警�
 | 模块 | 选型 |
 |------|------|
 | 框架 | Vue 3.5（Composition API） |
-| 构建 | Vite 7（需要 Node.js 20+） |
-| UI | TDesign for Vue 3（版本锁定 1.10.7，见 vite.config.mts 内说明） |
+| 构建 | Vite 8 + TypeScript 6（Node.js 22.24） |
+| UI | Element Plus 2 + TDesign Vue Next 1.21 |
 | 状态 | Pinia 4 + persistedstate |
 | 路由 | Vue Router 5（hash 模式） |
 | 图表 | 自研 SVG 图表组件（`MetricChart` 等），无 ECharts 依赖 |
-| 测试 | Vitest 4（单元）+ Playwright（e2e） |
-| 规范 | ESLint 9 + Stylelint 18 + Husky + commitlint |
+| 测试 | Vitest 5（vmThreads）+ Playwright（e2e） |
+| 规范 | ESLint 10 + Stylelint 18 + Husky + commitlint |
 
 ## 目录结构
 
@@ -114,7 +114,7 @@ vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 ## 本地开发
 
 ```bash
-nvm use 20         # 需要 Node.js >= 20
+nvm use 22.24         # 建议版本，兼容范围见 engines
 npm ci
 
 # 终端 1：后端（默认 admin / admin123，SQLite）

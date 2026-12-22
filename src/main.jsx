@@ -1,4 +1,4 @@
-import { createApp } from 'vue';
+import { createApp, defineAsyncComponent } from 'vue';
 import useClipboard from 'vue-clipboard3';
 import App from './App.vue';
 import router from './router';
@@ -17,14 +17,10 @@ import '@/style/element-theme.css';
 import '@/style/index.less';
 import { initVersionCheck } from '@/utils/versionCheck';
 import MIcon from './manage/element';
-import MTable from './manage/components/MTable.vue';
 
 const app = createApp(App);
 const { toClipboard } = useClipboard();
 
-// AI 聊天组件只能在对应页面局部引入，禁止把 @tdesign-vue-next/chat 注册到全局。
-// 该包的全量入口会加载 tdesign-web-components 的全局样式和自定义元素，
-// 影响主框架的弹层、下拉框等组件。
 app.use(pinia);
 app.use(router);
 
@@ -33,7 +29,7 @@ app.component('t-page-header');
 // r48：控制台图标平替（t-icon 字符串名 → Element Plus 图标，见 manage/element.ts）
 app.component('MIcon', MIcon);
 // TDesign t-table 适配层（columns 配置数组 + colKey 插槽语义保留，见 MTable.vue）
-app.component('MTable', MTable);
+app.component('MTable', defineAsyncComponent(() => import('./manage/components/MTable.vue')));
 
 // 挂载到全局属性
 app.config.globalProperties.$copyText = toClipboard;

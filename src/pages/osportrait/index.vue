@@ -146,6 +146,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveErrorMessage } from '@/manage/notify';
 import dayjs from 'dayjs';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -670,7 +671,7 @@ const handlerSwitchTop = async (itemData, type) => {
     convertSeriesData(res.data || []);
     metricsListData.value[index] = { name: itemData.name, topType: type, startTime: startTimeMs, endTime: endTimeMs, data: res.data || [] };
   } catch (error) {
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
     loading.value = false;
   }
 }
@@ -719,7 +720,7 @@ const handlerRefresh = async (itemData) => {
     convertSeriesData(res.data || []);
     metricsListData.value[index] = { name, topType, startTime: startTimeMs, endTime: endTimeMs, data: res.data || [] };
   } catch (error) {
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
     loading.value = false;
   }
 }
@@ -809,7 +810,7 @@ const fetchData = async () => {
     loading.value = false;
   } catch (error) {
     metricsListData.value = [];
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
     loading.value = false;
   }
 };
@@ -841,7 +842,7 @@ const fetchMetrics = async () => {
       searchData.value.metricLabels = ['cpu_load', 'cpu_usage', 'disk_usage', 'disk_util', 'mem_used', 'mem_used_app', 'rx_bytes', 'tx_bytes'];
     }
   } catch (error) {
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 // 获取用户收藏指标
@@ -855,7 +856,7 @@ const fetchCollect = async () => {
   } catch (error) {
     collectLabels.value = [];
     persistedCollectLabels = [];
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 // 切换指标
@@ -882,7 +883,7 @@ const handlerCollect = (name: any) => {
       if (operationId === collectOperationId) {
         collectLabels.value = [...persistedCollectLabels];
       }
-      MessagePlugin.error(error.msg);
+      MessagePlugin.error(resolveErrorMessage(error));
     }
   });
   collectSaveQueue = save;
@@ -947,7 +948,7 @@ const handlerChangeTags = async (val) => {
     }
     showTagsModal.value = false;
   } catch (error) {
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 const fetchIPList = async (search) => {
@@ -961,7 +962,7 @@ const fetchIPList = async (search) => {
     inputOptions.value = ips;
   } catch (error) {
     inputOptions.value = [];
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
   }
 };
 const remoteMethod = async (search) => {
@@ -979,7 +980,7 @@ const remoteMethod = async (search) => {
     return instances.filter(v => v.projects.filter(t => t.project_id === project_id)).length > 0
       ;
   } catch (error) {
-    MessagePlugin.error(error.msg);
+    MessagePlugin.error(resolveErrorMessage(error));
     return false;
   }
 };

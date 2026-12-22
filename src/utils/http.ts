@@ -176,7 +176,7 @@ export async function fetchApi({
     if (showError === true) {
       // 默认吐司所有错误
       emitter.emit('SHOW_FETCH_ERROR', e);
-    } else if (e.type === 'axios') {
+    } else if (e && typeof e === 'object' && 'type' in e && e.type === 'axios') {
       // 吐司请求错误和网络错误 不吐司后端错误
       emitter.emit('SHOW_FETCH_ERROR', e);
     }

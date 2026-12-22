@@ -11,7 +11,7 @@ import svgLoader from 'vite-svg-loader';
  * 覆盖 src 下全部 vitest 用例，是 test:operations / test:repository
  * 两个域配置的超集，避免新增域的测试被漏跑（issue #2）。
  *
- * 与域配置保持一致：不引入 vite-plugin-mock，避免 CI 里拉起 mock 文件监听；
+ * 与域配置保持一致：单测只加载测试需要的插件；
  * e2e（Playwright）仍走 test:e2e，不混入默认测试。
  */
 export default defineConfig({
@@ -25,9 +25,11 @@ export default defineConfig({
       deps: {
         // Vitest 5 + Vite 8 默认把 node_modules 外部化交给 Node 原生 ESM：
         // element-plus 引用 CJS 的 @popperjs/core 具名导出、tdesign 的 CSS 导入会失败，这里显式内联。
-        inline: [/element-plus/, /@element-plus/, /tdesign-vue-next/, /tdesign-icons-vue-next/, /@tdesign-vue-next/, /@popperjs/],
+        inline: [/element-plus/, /@element-plus/, /tdesign-vue-next/, /tdesign-icons-vue-next/, /@popperjs/],
       },
     },
+    // 每个 worker 复用 jsdom，文件仍在独立的 VM 上下文中执行。
+    pool: 'vmThreads',
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./scripts/vitest.setup.storage.ts'],
@@ -45,7 +47,7 @@ export default defineConfig({
     // RepositoryUpload.queue 用例依赖真实定时器模拟分片上传，全量并发时
     // 单条可到 5s+，默认 5s 超时会偶发误报。
     testTimeout: 20000,
-    // 并发上限与 vite.config 同口径（历史假红治理）：默认每文件一个 worker 在高负载下会把 jsdom 压垮导致时序假红。
+    // 限制并行数，给依赖真实定时器的用例留出 CPU。
     maxWorkers: 4,
   },
 });

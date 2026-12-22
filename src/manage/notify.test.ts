@@ -17,6 +17,12 @@ afterEach(() => {
 });
 
 describe('resolveErrorMessage', () => {
+  it('兼容旧服务的 msg 和非标准异常', () => {
+    expect(resolveErrorMessage({ msg: '没有权限' })).toBe('没有权限');
+    expect(resolveErrorMessage(null, '重试')).toBe('重试');
+    expect(resolveErrorMessage({ msg: 'constructor' })).toBe('操作失败：constructor');
+  });
+
   it('常见后端英文错误映射为中文', () => {
     expect(resolveErrorMessage(new Error('repository not found'), '加载失败')).toBe('仓库不存在或已被删除');
     expect(resolveErrorMessage(new Error('agent not found'), '加载失败')).toBe('主机不存在或已被删除');

@@ -12,6 +12,7 @@ import type { Agent } from './instances';
 export interface OidcStatus {
   enabled: boolean;
   issuer?: string;
+  session_source?: 'none' | 'oidc' | 'password';
 }
 
 export interface Project {

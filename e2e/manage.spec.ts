@@ -162,7 +162,7 @@ test('首次登录区分部门加载失败与未分配，刷新后只加载授�
     if (url.pathname === '/api/v1/projects' && state === 'failed') {
       return route.fulfill({ status: 503, headers, json: { code: 1, message: 'unavailable' } });
     }
-    const list = state === 'member' ? [{ id: 13, name: '开发部门', my_role: 'read' }] : [];
+    const list = state === 'member' ? [{ id: 13, name: '开发部门', my_role: 'member' }] : [];
     let data: unknown = { list: [], total: 0 };
     if (url.pathname === '/api/v1/projects') data = { list, total: list.length };
     if (url.pathname === '/api/v1/auth/oidc/status') data = { enabled: true };
@@ -180,11 +180,12 @@ test('首次登录区分部门加载失败与未分配，刷新后只加载授�
   await page.getByRole('button', { name: '刷新部门权限' }).click();
   await expect(page).toHaveURL(/#\/manage\/workbench\?project_id=13/);
   await expect(page.getByText('当前部门：开发部门')).toBeVisible();
+  await expect(page.locator('.ark-console-link')).toHaveAttribute('href', 'https://ark.example.test:30743/#/sso/redirect?project_id=13');
   await expect(page.getByText('触发中告警', { exact: true })).toBeVisible();
   expect(seen.some((path) => path.includes('/audit/logs') || path.includes('888'))).toBeFalsy();
 });
 
-test('超管的 Ark 入口只携带固定的 SSO 路径', async ({ page, request }) => {
+test('超管的 Ark 入口只携带已选部门和固定的 SSO 路径', async ({ page, request }) => {
   const seed = await seedConsole(request);
   await loginAsSeededUser(page, seed);
   await page.route('**/api/v1/auth/oidc/status', (route) => {
@@ -194,7 +195,7 @@ test('超管的 Ark 入口只携带固定的 SSO 路径', async ({ page, request
   });
   await page.goto(`/#/manage/workbench?project_id=${seed.projectId}`);
   const link = page.getByRole('link', { name: /打开 Ark CMDB/ });
-  await expect(link).toHaveAttribute('href', 'https://ark.example.test:30743/#/sso/redirect');
+  await expect(link).toHaveAttribute('href', `https://ark.example.test:30743/#/sso/redirect?project_id=${seed.projectId}`);
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(link).toBeInViewport();

@@ -17,9 +17,11 @@ export default defineConfig({
       deps: {
         // Vitest 5 + Vite 8 默认把 node_modules 外部化交给 Node 原生 ESM：
         // element-plus 引用 CJS 的 @popperjs/core 具名导出、tdesign 的 CSS 导入会失败，这里显式内联。
-        inline: [/element-plus/, /@element-plus/, /tdesign-vue-next/, /tdesign-icons-vue-next/, /@tdesign-vue-next/, /@popperjs/],
+        inline: [/element-plus/, /@element-plus/, /tdesign-vue-next/, /tdesign-icons-vue-next/, /@popperjs/],
       },
     },
+    // 每个 worker 复用 jsdom，文件仍在独立的 VM 上下文中执行。
+    pool: 'vmThreads',
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./scripts/vitest.setup.storage.ts'],
@@ -27,7 +29,7 @@ export default defineConfig({
     // 5s+（如 auth.contract 的 cookie 模式登录），默认 5s 超时会偶发红并
     // 在共享 adapter 里残留请求污染后续用例。
     testTimeout: 20000,
-    // 并发上限与 vite.config 同口径（历史假红治理）：默认每文件一个 worker 在高负载下会把 jsdom 压垮导致时序假红。
+    // 限制并行数，给依赖真实定时器的用例留出 CPU。
     maxWorkers: 4,
     include: [
       'src/manage/**/*.test.ts',

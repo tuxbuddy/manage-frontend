@@ -70,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveErrorMessage } from '@/manage/notify';
 import type { PropType } from 'vue';
 import { ref, computed } from 'vue';
 import { ChevronUpIcon, CheckCircleFilledIcon, LoadingIcon, CloseIcon, BrowseIcon } from 'tdesign-icons-vue-next';
@@ -127,7 +128,7 @@ const onFeedback = async(data, message) => {
     });
     MessagePlugin.success('反馈成功');
   } catch (error) {
-    MessagePlugin.error(error?.msg || '反馈失败');
+    MessagePlugin.error(resolveErrorMessage(error, '反馈失败'));
   }
 };
 const openFile = (file) => {

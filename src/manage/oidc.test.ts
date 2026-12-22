@@ -46,6 +46,11 @@ describe('OIDC helpers', () => {
   it('opens only the configured Ark SSO entry for administrators with SSO enabled', () => {
     const origin = 'https://ark.example.org:30743';
     expect(arkConsoleLink(origin + '/', true, true)).toBe(origin + '/#/sso/redirect');
+    expect(arkConsoleLink(origin, true, true, 13)).toBe(origin + '/#/sso/redirect?project_id=13');
+    expect(arkConsoleLink(origin, true, false, 13)).toBe('');
+    for (const invalid of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(arkConsoleLink(origin, true, true, invalid)).toBe('');
+    }
     expect(arkConsoleLink(origin, false, true)).toBe('');
     expect(arkConsoleLink(origin, true, false)).toBe('');
     for (const value of [

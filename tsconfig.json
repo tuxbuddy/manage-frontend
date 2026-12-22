@@ -16,7 +16,7 @@
     "resolveJsonModule": true,
     "jsx": "preserve",
     "noEmit": true,
-    "baseUrl": "./",
+    "allowImportingTsExtensions": true,
     "paths": {
       "@/*": ["./src/*"]
     },

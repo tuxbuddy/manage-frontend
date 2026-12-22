@@ -13,7 +13,7 @@
         <GlobalSearch v-if="sessionReady && projectId" :key="projectId" />
       </div>
       <a v-if="arkLink" class="ark-console-link" :href="arkLink" target="_blank" rel="noopener noreferrer"
-        aria-label="打开 Ark CMDB 全库维护（新窗口）">
+        aria-label="打开 Ark CMDB（新窗口）" :title="arkTitle">
         <MIcon name="app" />Ark CMDB
       </a>
       <el-popover
@@ -43,11 +43,11 @@
           <li class="header-pop-content" @click="passwordVisible = true">
             <a class="info-list">重置密码</a>
           </li>
-          <li v-if="oidcEnabled" class="header-pop-content" @click="ssoLogout">
-            <a class="info-list">退出统一身份</a>
-          </li>
-          <li class="header-pop-content" @click="logout">
-            <a class="info-list">{{ logoutPending ? '正在退出…' : oidcEnabled ? '退出控制台' : '退出' }}</a>
+          <li class="header-pop-content">
+            <button type="button" class="info-list sign-out" :disabled="logoutPending" @click="logout"
+              :title="unified ? '退出 Manage、Ark 和 Zeus' : '退出当前控制台'">
+              {{ logoutPending ? '正在退出…' : unified ? '统一退出' : '退出登录' }}
+            </button>
           </li>
         </ul>
       </el-popover>
@@ -133,6 +133,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope, useProjectScope } from '@/manage/projectScope';
 import { arkConsoleLink } from '@/manage/oidc';
+import { AUTH_MODE, readCsrfToken } from '@/manage/auth';
 import { activeNavPath, visibleNavEntries, type NavEntry, type NavGroup } from '@/manage/nav';
 import GlobalSearch from '@/manage/components/GlobalSearch.vue';
 import ConsoleBreadcrumb from '@/manage/components/ConsoleBreadcrumb.vue';
@@ -158,9 +159,20 @@ const collapsed = ref(false);
 const sessionReady = ref(false);
 const oidcEnabled = ref(false);
 const logoutPending = ref(false);
-const arkLink = computed(() =>
-  arkConsoleLink(import.meta.env.VITE_ARK_CONSOLE_ORIGIN, oidcEnabled.value, user.value?.is_super_admin === true),
-);
+const unified = ref(false);
+const department = computed(() => projects.value.find((item) => item.id === projectId.value));
+const arkLink = computed(() => {
+  const role = department.value?.my_role;
+  const allowed = user.value?.is_super_admin === true || role === 'admin' || role === 'member';
+  return arkConsoleLink(import.meta.env.VITE_ARK_CONSOLE_ORIGIN, oidcEnabled.value, allowed, projectId.value);
+});
+const arkTitle = computed(() => {
+  const scope = department.value?.name || '全部部门';
+  const rights = user.value?.is_super_admin || department.value?.my_role === 'admin' ? '可维护' : '只读';
+  return unified.value ? `${scope} · ${rights}，在 Ark 中打开` : '通过 Zeus 登录 Ark，权限按统一账号在 Manage 中的角色核对';
+});
+provide('consoleLogout', logout);
+provide('unifiedLogout', unified);
 const scopeLoading = ref(false);
 const scopeFailed = ref(false);
 // 部门管理、个人设置等全局页面仍然可达。超管可从系统管理创建首个部门。
@@ -226,6 +238,38 @@ const MIN_POINT = 991;
 function autoCollapse() {
   collapsed.value = window.innerWidth <= MIN_POINT;
 }
+let sessionTimer: number | undefined;
+let checking = false;
+let disposed = false;
+let initialCsrf = '';
+
+async function refreshLoginStatus() {
+  if (checking || disposed || logoutPending.value || !sessionReady.value) return;
+  checking = true;
+  try {
+    const status = await manageApi.oidcStatus();
+    if (disposed || logoutPending.value) return;
+    if (AUTH_MODE === 'cookie' && (status?.session_source === 'none' || (initialCsrf && readCsrfToken() !== initialCsrf))) {
+      sessionReady.value = false;
+      manageSession.clear();
+      resetProjectScope();
+      if (status?.session_source === 'none') await router.replace('/manage/login');
+      else window.location.reload();
+      return;
+    }
+    oidcEnabled.value = !!status?.enabled;
+    unified.value = oidcEnabled.value && status?.session_source === 'oidc';
+  } catch {
+    // 网络错误保留上一次已确认的登录方式，不把断网当成登出。
+  } finally {
+    checking = false;
+  }
+}
+
+function checkVisibleSession() {
+  if (!document.hidden) void refreshLoginStatus();
+}
+
 onMounted(async () => {
   autoCollapse();
   window.addEventListener('resize', autoCollapse);
@@ -236,16 +280,26 @@ onMounted(async () => {
   if (!manageSession.isAuthenticated() && !(await restoreSession())) return;
   await loadScope();
   if (!manageSession.isAuthenticated()) return;
+  if (disposed) return;
   sessionReady.value = true;
-  // 退出统一身份入口仅在 OIDC 启用时展示（探测失败静默隐藏，不影响本地退出）。
-  try {
-    const status = await manageApi.oidcStatus();
-    oidcEnabled.value = !!status?.enabled;
-  } catch {
-    oidcEnabled.value = false;
+  initialCsrf = readCsrfToken();
+  if (AUTH_MODE === 'cookie') {
+    // 只读会话状态，不续期。退出另一个控制台后，原页面不再保留资产信息。
+    window.addEventListener('focus', checkVisibleSession);
+    window.addEventListener('pageshow', checkVisibleSession);
+    document.addEventListener('visibilitychange', checkVisibleSession);
+    sessionTimer = window.setInterval(checkVisibleSession, 30000);
   }
+  await refreshLoginStatus();
 });
-onBeforeUnmount(() => window.removeEventListener('resize', autoCollapse));
+onBeforeUnmount(() => {
+  disposed = true;
+  window.removeEventListener('resize', autoCollapse);
+  window.removeEventListener('focus', checkVisibleSession);
+  window.removeEventListener('pageshow', checkVisibleSession);
+  document.removeEventListener('visibilitychange', checkVisibleSession);
+  window.clearInterval(sessionTimer);
+});
 
 function toggleCollapsed() {
   collapsed.value = !collapsed.value;
@@ -289,6 +343,13 @@ async function submitPassword() {
 async function logout() {
   if (logoutPending.value) return;
   logoutPending.value = true;
+  if (unified.value) {
+    manageSession.clear();
+    resetProjectScope();
+    sessionReady.value = false;
+    window.location.replace(manageApi.oidcLogoutUrl());
+    return;
+  }
   // Cookie 会话要等服务端确认吊销后再显示成功，避免离开页面时取消请求。
   try {
     await manageApi.logout();
@@ -309,17 +370,19 @@ async function logout() {
   MessagePlugin.success('已退出登录');
   router.replace('/manage/login');
 }
-
-function ssoLogout() {
-  if (logoutPending.value) return;
-  // 后端 /oidc/logout 先清本地会话 Cookie 再跳 zeus endsession；前端同步清本地状态。
-  manageSession.clear();
-  resetProjectScope();
-  window.location.assign(manageApi.oidcLogoutUrl());
-}
 </script>
 
 <style lang="less">
+.user-pop-dark .sign-out {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+  font: inherit;
+}
+
 @nav-bg-color: #111e48;
 @nav-height: 48px;
 

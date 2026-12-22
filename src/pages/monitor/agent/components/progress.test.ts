@@ -16,5 +16,7 @@ describe('monitor agent progress', () => {
 
     expect(html).toContain('<strong>safe</strong>');
     expect(html).toContain('href="https://example.com"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
   });
 });
