@@ -102,11 +102,8 @@ export default ({ mode }) => {
           codeSplitting: {
             groups: [
               { name: 'vue-vendor', test: /\/node_modules\/(@vue\/|vue\/|vue-router\/|pinia\/|vue-demi\/)/ },
-              {
-                name: 'tdesign',
-                includeDependenciesRecursively: false,
-                test: /\/node_modules\/tdesign-(?:icons-)?vue-next\/.*\.m?js$/,
-              },
+              // TDesign 和聊天组件共用工具函数。让打包器按引用关系拆分，
+              // 手动抽出 TDesign 会导致两个产物在初始化期间互相读取。
               { name: 'markdown', test: /\/node_modules\/(markdown-it|highlight\.js|dompurify)\// },
             ],
           },

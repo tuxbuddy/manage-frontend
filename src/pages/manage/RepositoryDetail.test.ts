@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   listRevisions: vi.fn(),
   listDistributions: vi.fn(),
   listGPGKeys: vi.fn(),
+  taskLogs: vi.fn(),
+  analyze: vi.fn(),
   messageError: vi.fn(),
   push: vi.fn(),
 }));
@@ -34,9 +36,9 @@ vi.mock('@/manage/api', () => ({
     listRevisions: mocks.listRevisions,
     listDistributions: mocks.listDistributions,
   },
-  repositoryContentApi: {},
+  repositoryContentApi: { taskLogs: mocks.taskLogs },
   repositoryExtraApi: { listGPGKeys: mocks.listGPGKeys },
-  repositoryAIApi: {},
+  repositoryAIApi: { analyze: mocks.analyze },
 }));
 
 vi.mock('tdesign-vue-next/es/message', () => ({
@@ -52,7 +54,7 @@ vi.mock('@/manage/components/SearchBox.vue', () => ({
 }));
 
 vi.mock('@/pages/repository/components/RepositoryAIAnalysisPanel.vue', () => ({
-  default: { template: '<div />' },
+  default: { template: '<div />', methods: { focusAnalysis: vi.fn() } },
 }));
 
 const slot = { template: '<div><slot /></div>' };
@@ -110,6 +112,61 @@ beforeEach(() => {
   mocks.listRevisions.mockResolvedValue({ list: [], total: 0 });
   mocks.listDistributions.mockResolvedValue({ list: [], total: 0 });
   mocks.listGPGKeys.mockResolvedValue({ list: [] });
+});
+
+describe('仓库任务详情', () => {
+  async function openDrawer() {
+    mocks.get.mockResolvedValue({ repository: { id: 999, name: 'demo', status: 'READY' } });
+    const wrapper = mountDetail();
+    await flushPromises();
+    const drawer = wrapper.vm as unknown as {
+      openTaskDetail: (task: { id: number; status: string }) => Promise<void>;
+      openAIAnalysis: () => Promise<void>;
+      taskDrawerVisible: boolean;
+      taskDetailLogs: string;
+      aiAnalysis: { id: number } | null;
+      aiError: string;
+      aiLoading: boolean;
+    };
+    return { wrapper, drawer };
+  }
+
+  it('切换任务后，迟到的日志和分析结果不能覆盖当前任务', async () => {
+    const logs = Promise.withResolvers<unknown>();
+    const analysis = Promise.withResolvers<unknown>();
+    mocks.taskLogs.mockReturnValueOnce(logs.promise).mockResolvedValueOnce({ list: [{ message: '新日志' }] });
+    mocks.analyze.mockReturnValueOnce(analysis.promise).mockResolvedValueOnce({ analysis: { id: 22, session_id: 'b' } });
+    const { wrapper, drawer } = await openDrawer();
+    const oldLogs = drawer.openTaskDetail({ id: 1, status: 'FAILED' });
+    const oldAnalysis = drawer.openAIAnalysis();
+    await drawer.openTaskDetail({ id: 2, status: 'FAILED' });
+    await drawer.openAIAnalysis();
+    logs.resolve({ list: [{ message: '旧日志' }] });
+    analysis.resolve({ analysis: { id: 11, session_id: 'a' } });
+    await Promise.all([oldLogs, oldAnalysis]);
+    expect(drawer.taskDetailLogs).toContain('新日志');
+    expect(drawer.taskDetailLogs).not.toContain('旧日志');
+    expect(drawer.aiAnalysis?.id).toBe(22);
+    expect(mocks.analyze).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it('关闭抽屉后丢弃迟到的错误和忙碌状态', async () => {
+    mocks.taskLogs.mockResolvedValueOnce({ list: [] });
+    const analysis = Promise.withResolvers<unknown>();
+    mocks.analyze.mockReturnValueOnce(analysis.promise);
+    const { wrapper, drawer } = await openDrawer();
+    await drawer.openTaskDetail({ id: 1, status: 'FAILED' });
+    const pending = drawer.openAIAnalysis();
+    expect(drawer.aiLoading).toBe(true);
+    drawer.taskDrawerVisible = false;
+    analysis.reject(new Error('先前任务已关闭'));
+    await pending;
+    expect(drawer.aiLoading).toBe(false);
+    expect(drawer.aiError).toBe('');
+    expect(drawer.aiAnalysis).toBeNull();
+    wrapper.unmount();
+  });
 });
 
 describe('仓库详情页：仓库不存在', () => {

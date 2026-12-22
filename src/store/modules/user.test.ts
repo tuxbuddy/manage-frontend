@@ -12,12 +12,14 @@ const { getUserInfoMock, loginMock, messageErrorMock, queryProjectListMock } = v
   queryProjectListMock: vi.fn(),
 }));
 
-vi.mock('@/service/index', () => ({
-  userApi: {
+vi.mock('@/service/user', () => ({
+  default: {
     getUserInfo: getUserInfoMock,
     login: loginMock,
   },
-  projectsApi: {
+}));
+vi.mock('@/service/project', () => ({
+  default: {
     queryProjectList: queryProjectListMock,
   },
 }));

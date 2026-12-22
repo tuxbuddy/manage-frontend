@@ -31,10 +31,11 @@ vi.mock('@/service/ai', () => ({
   default: { getSession: mocks.getSession },
   normalizeApiBody: (data: unknown) => data,
 }));
-vi.mock('@/service', () => ({ repositoryApi: { describeRepositoryAIAnalysis: mocks.describeTask } }));
+vi.mock('@/service/repository', () => ({ default: { describeRepositoryAIAnalysis: mocks.describeTask } }));
 vi.mock('tdesign-vue-next', () => ({ MessagePlugin: { warning: mocks.warn, error: mocks.warn } }));
 vi.mock('tdesign-icons-vue-next', () => ({
   ChatAddIcon: { template: '<span />' },
+  SearchIcon: { template: '<span />' },
   TimeIcon: { template: '<span />' },
 }));
 vi.mock('./Chat.vue', () => ({
@@ -71,7 +72,6 @@ function mountWindow() {
         TInput: true,
         TSelect: { name: 'TSelect', template: '<div />' },
         TOption: true,
-        TIcon: true,
         TSpace: true,
         TTag: true,
       },

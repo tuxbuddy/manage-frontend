@@ -1,6 +1,6 @@
 <template>
   <div class="progress-page">
-    <PanelHeader :title="fallbackTitle" :border="false">
+    <panel-header :title="fallbackTitle" :border="false">
       <template #title>
         <span class="progress-header-title">{{ headerTitle }}</span>
         <t-button
@@ -10,28 +10,15 @@
           @click="handleBack"
         >
           <template #icon>
-            <t-icon name="rollback" />
+            <rollback-icon />
           </template>
           关闭
         </t-button>
       </template>
-      <!-- <template #actions>
-        <t-button
-          theme="default"
-          variant="text"
-          size="small"
-          @click="handleShare"
-        >
-          <template #icon>
-            <t-icon name="share" />
-          </template>
-          分享
-        </t-button>
-      </template> -->
-    </PanelHeader>
+    </panel-header>
     <div class="progress-body">
       <template v-if="hasDetailBody">
-        <MarkdownRenderer
+        <markdown-renderer
           v-if="bodyFormat === 'markdown'"
           :content="bodyText"
         />
@@ -46,6 +33,7 @@
 
 <script setup lang="ts">
 import { computed, inject, ref, type Ref } from 'vue';
+import { RollbackIcon } from 'tdesign-icons-vue-next';
 import PanelHeader from '@/pages/ai/components/PanelHeader.vue';
 import MarkdownRenderer from '@/pages/ai/components/MarkdownRenderer.vue';
 import {
@@ -56,6 +44,7 @@ import {
 } from '@/pages/ai/utils/sseEventDetail';
 import '@/pages/ai/style/highlight.css';
 
+defineOptions({ name: 'AiProgress' });
 const fallbackTitle = '进展';
 
 const titleRef = inject(PROGRESS_PANEL_TITLE_KEY, null) as Ref<string> | null;

@@ -104,11 +104,11 @@
           <el-radio-button value="quarantine">隔离区{{ quarantineCount ? `（${quarantineCount}）` : '' }}</el-radio-button>
         </el-radio-group>
         <template v-if="packageView === 'list'">
-          <SearchBox :show-query="false" class="package-search">
+          <search-box :show-query="false" class="package-search">
             <el-form-item label="关键字">
               <el-input v-model="packageKeyword" clearable placeholder="包名或摘要" @enter="reloadPackages" @clear="reloadPackages"/>
             </el-form-item>
-          </SearchBox>
+          </search-box>
           <MTable row-key="id" :data="packages" :columns="packageColumns" :loading="packagesLoading" stripe hover>
             <template #version="{ row }">
               {{ row.version }}<template v-if="row.release">-{{ row.release }}</template>
@@ -297,7 +297,7 @@
           </el-button>
         </div>
         <el-alert v-if="aiError" type="error">{{ aiError }}</el-alert>
-        <RepositoryAiAnalysisPanel
+        <repository-ai-analysis-panel
           v-if="taskDrawerVisible && aiAnalysis"
           :key="aiAnalysis.id"
           ref="aiPanelRef"
@@ -337,7 +337,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { DialogPlugin } from '@/manage/confirm';
@@ -356,14 +356,17 @@ import {
   type RepositoryPackage,
   type RepositoryRevision,
   type RepositoryTask,
-  type StorageNode,
 } from '@/manage/api';
-import { formatBytes, formatTime, shortDigest } from '@/manage/format';
+import { formatBytes, formatTime } from '@/manage/format';
 import { fetchAllPages } from '@/manage/fetchAll';
 import { usePolling } from '@/manage/usePolling';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import { publishPageSelection } from '@/manage/pageContext';
-import RepositoryAiAnalysisPanel from '@/pages/repository/components/RepositoryAIAnalysisPanel.vue';
+
+// 查看包、版本和任务时无需下载整个聊天窗口与 Markdown 渲染器。
+const RepositoryAiAnalysisPanel = defineAsyncComponent(
+  () => import('@/pages/repository/components/RepositoryAIAnalysisPanel.vue'),
+);
 
 const route = useRoute();
 const router = useRouter();
@@ -489,7 +492,7 @@ watch(activePanels, (panels) => {
   const open = Array.isArray(panels) ? panels.includes('schedule') : panels === 'schedule';
   if (open && !scheduleLoaded.value) {
     scheduleLoaded.value = true;
-    void loadSchedule();
+    loadSchedule();
   }
 });
 
@@ -651,6 +654,8 @@ const aiInstruction = ref('');
 const aiLoading = ref(false);
 const aiError = ref('');
 const aiPanelRef = ref<InstanceType<typeof RepositoryAiAnalysisPanel> | null>(null);
+watch(aiPanelRef, (panel) => panel?.focusAnalysis(), { flush: 'post' });
+let taskDetailVersion = 0;
 
 /** 只有失败/部分成功的任务值得做辅助分析。 */
 function canAnalyzeTask(task: RepositoryTask | null): boolean {
@@ -658,35 +663,46 @@ function canAnalyzeTask(task: RepositoryTask | null): boolean {
   return status === 'failed' || status === 'partial_success';
 }
 
-function resetAIAnalysis() {
+function resetTaskDetail() {
+  taskDetailVersion += 1;
+  taskDetailLogs.value = '';
+  aiLoading.value = false;
   aiAnalysis.value = null;
   aiInstruction.value = '';
   aiError.value = '';
 }
 
+watch(taskDrawerVisible, (visible) => {
+  if (!visible) resetTaskDetail();
+}, { flush: 'sync' });
+watch([repositoryId, () => route.query.project_id], () => {
+  taskDrawerVisible.value = false;
+  currentTask.value = null;
+});
+onBeforeUnmount(resetTaskDetail);
+
 /** 创建分析会话并展开嵌入面板；会话 id 由控制面返回（v2 会沿用该 id）。 */
 async function openAIAnalysis() {
-  if (!repo.value || aiLoading.value) return;
+  if (!repo.value || !taskDrawerVisible.value || !canAnalyzeTask(currentTask.value) || aiLoading.value) return;
   // 已创建过分析：滚动到面板即可，重复创建要再等 20 多秒且会多一条分析记录。
   if (aiAnalysis.value) {
-    await nextTick();
-    aiPanelRef.value?.focusAnalysis();
+    await aiPanelRef.value?.focusAnalysis();
     return;
   }
+  const version = taskDetailVersion;
   aiLoading.value = true;
   aiError.value = '';
   try {
     const response = await repositoryAIApi.analyze(repo.value.id);
+    if (version !== taskDetailVersion) return;
     const analysis = response?.analysis;
     if (!analysis?.id || !analysis.session_id) throw new Error('分析会话返回不完整');
     aiAnalysis.value = analysis;
     aiInstruction.value = analysis.question || '请分析这个仓库的健康状况，并给出下一步排查命令。';
-    await nextTick();
-    aiPanelRef.value?.focusAnalysis();
   } catch (error) {
-    aiError.value = error instanceof Error ? error.message : '创建 AI 分析失败';
+    if (version === taskDetailVersion) aiError.value = error instanceof Error ? error.message : '创建 AI 分析失败';
   } finally {
-    aiLoading.value = false;
+    if (version === taskDetailVersion) aiLoading.value = false;
   }
 }
 
@@ -735,17 +751,18 @@ const taskPoller = usePolling(
 );
 
 async function openTaskDetail(row: RepositoryTask) {
+  resetTaskDetail();
+  const version = taskDetailVersion;
   currentTask.value = row;
-  taskDetailLogs.value = '';
-  resetAIAnalysis();
   taskDrawerVisible.value = true;
   try {
     const data = await repositoryContentApi.taskLogs(repositoryId.value, row.id);
+    if (version !== taskDetailVersion) return;
     taskDetailLogs.value = (data.list || [])
       .map((entry) => `[${formatTime(entry.created_at as number)}] [${entry.level}] ${entry.message}`)
       .join('\n');
   } catch {
-    taskDetailLogs.value = '';
+    if (version === taskDetailVersion) taskDetailLogs.value = '';
   }
 }
 

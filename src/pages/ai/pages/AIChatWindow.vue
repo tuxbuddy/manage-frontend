@@ -59,7 +59,7 @@
         <div class="history-search-wrap">
           <t-input v-model="historyKeyword" placeholder="搜索历史会话" clearable class="history-search-input">
             <template #suffix-icon>
-              <t-icon name="search" />
+              <search-icon />
             </template>
           </t-input>
         </div>
@@ -121,7 +121,7 @@ import {
   PROGRESS_PANEL_BODY_KEY,
   PROGRESS_PANEL_FORMAT_KEY,
 } from '@/pages/ai/utils/sseEventDetail';
-import { ChatAddIcon, TimeIcon } from 'tdesign-icons-vue-next';
+import { ChatAddIcon, SearchIcon, TimeIcon } from 'tdesign-icons-vue-next';
 import PanelHeader from '@/pages/ai/components/PanelHeader.vue';
 import { AiHttpError } from '@/pages/ai/utils/aiErrors';
 import { summaryToTitle } from '@/pages/ai/utils/sessionTitle';
@@ -130,7 +130,7 @@ import ChatHistory from './History.vue';
 import ChatProgressPanel from './Progress.vue';
 import ChatToastHost from '@/pages/ai/components/ChatToastHost.vue';
 import aiApi, { normalizeApiBody } from '@/service/ai';
-import { repositoryApi } from '@/service';
+import repositoryApi from '@/service/repository';
 import { RepositoryTaskStatus } from '@/pages/repository/types';
 import { useProjectScope } from '@/manage/projectScope';
 import { clearPageSelection, pageContextLabel } from '@/manage/pageContext';

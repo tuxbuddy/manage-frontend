@@ -70,7 +70,7 @@ export const ChatToast = {
     MessagePlugin.loading(toMessageOptions(params, duration)),
 
   /** 关闭某条消息（入参为各方法返回的 Promise） */
-  close: MessagePlugin.close,
+  close: (...args: Parameters<typeof MessagePlugin.close>) => MessagePlugin.close(...args),
 
   /**
    * 关闭所有 Message（含曾挂到 body 的实例，与 MessagePlugin 行为一致）

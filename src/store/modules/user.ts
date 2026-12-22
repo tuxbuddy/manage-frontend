@@ -3,7 +3,9 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import Cookies from 'js-cookie';
 import { TOKEN_NAME, PROJECT_ID, REQUEST_HEADER, USER_INFO } from '@/config/global';
 import router from '@/router/index';
-import { projectsApi, userApi } from '@/service/index';
+// HTTP 拦截器会读取用户状态。服务总入口还会初始化正在加载的仓库等模块。
+import projectsApi from '@/service/project';
+import userApi from '@/service/user';
 import { pinia } from '@/store';
 
 interface UserInfo {

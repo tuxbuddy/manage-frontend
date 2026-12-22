@@ -4,18 +4,18 @@
       <span>主机 #{{ route.query.asset_agent }} · 提问时读取当前可见的环境、应用和近期变更，不携带联系人。</span>
       <el-button link type="primary" @click="detach">移除</el-button>
     </div>
-    <ChatPage />
+    <chat-page />
   </div>
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted } from 'vue';
-
 import { useRoute, useRouter } from 'vue-router';
-import { useProjectScope } from '@/manage/projectScope';
+// 路由本身已按需加载，样式和窗口可以在同一轮并行获取。
+import './style/index.css';
+import './style/markdown.less';
+import ChatPage from './pages/AIChatWindow.vue';
 
-// AI 页与主机/仓库页共用同一部门作用域：缺省时回填 project_id，
-// 否则对话请求不带项目，工具会跨部门取数。
+defineOptions({ name: 'AiDiagnosis' });
 const router = useRouter();
 const route = useRoute();
 /** 移除路由中的资产引用，保留当前部门及其余页面参数。 */
@@ -24,24 +24,8 @@ function detach() {
   delete query.asset_agent;
   delete query.asset_resource;
   delete query.alert_id;
-  void router.replace({ query });
+  return router.replace({ query });
 }
-const { bindScope } = useProjectScope();
-onMounted(() => {
-  void bindScope();
-});
-
-const ChatPage = defineAsyncComponent({
-  /** loader：按需加载页面组件。 */
-  loader: async () => {
-    await import('@/pages/ai/style/index.css');
-    await import('@/pages/ai/style/markdown.less');
-    return import('@/pages/ai/pages/AIChatWindow.vue');
-  },
-  onError: (err) => {
-    console.error('[AI] failed to load chat module', err);
-  },
-});
 </script>
 
 <style lang="less" scoped>

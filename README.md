@@ -107,6 +107,7 @@ vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 | `npm run test:operations` / `test:repository` | 按域运行单元测试 |
 | `npm run test:coverage` | 单元测试 + 覆盖率报告 |
 | `npm run test:e2e` | Playwright E2E（需浏览器环境，不随 `npm test` 运行） |
+| `npm run test:release` | 先执行 `npm run build`。离线检查实际发布包里的 AI、部门切换和仓库详情。使用 Playwright Chromium 或设置 `E2E_BROWSER_CHANNEL=chrome`，无须启动后端或连接模型 |
 | `npm run lint[:fix]` | ESLint with `--max-warnings 0` |
 | `npm run stylelint[:fix]` | Stylelint on .vue/.less |
 | `npm run typecheck` / `typecheck:manage` | vue-tsc 类型检查 |
