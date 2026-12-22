@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { defineComponent, h } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,6 @@ import Login from './components-login.vue';
 
 const { login } = vi.hoisted(() => ({ login: vi.fn() }));
 vi.mock('@/store/modules/user', () => ({ getUserStore: () => ({ login }) }));
-vi.mock('crypto-js', () => ({ default: { SHA512: () => ({ toString: () => 'hashed-fixture' }) } }));
 
 const Form = defineComponent({
   name: 'FormStub',
@@ -31,6 +31,18 @@ function setup() {
 beforeEach(() => login.mockReset());
 
 describe('login submit feedback', () => {
+  it('preserves the legacy UTF-8 digest expected by the sign-in API', async () => {
+    const page = setup();
+    const value = 'fixture-本地账号';
+    page.findAllComponents({ name: 'TInput' })[1].vm.$emit('update:modelValue', value);
+    page.findComponent(Form).vm.$emit('submit', { validateResult: true });
+    await flushPromises();
+    expect(login).toHaveBeenCalledWith(expect.objectContaining({
+      password: createHash('sha512').update(value).digest('hex'),
+    }));
+    page.unmount();
+  });
+
   it('blocks repeated clicks while a login request is pending', async () => {
     let finish!: () => void;
     login.mockReturnValueOnce(

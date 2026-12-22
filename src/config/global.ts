@@ -498,36 +498,3 @@ export const GLOBAL_TERMS = {
 	// Agent管理
 	AGENT_MANGE: 'Agent管理',
 };
-/**
- * IK49NV: 前端 AES 加密密钥原硬编码为 '旧系统'，暴露在浏览器源码中，
- * 任何用户均可查看，加密形同虚设。
- *
- * 修复：密钥改为通过 Vite 构建时环境变量 VITE_ENCRYPTION_KEY 注入，
- * 不再硬编码在源码中。同时增加强度校验：密钥长度不少于 16 字符，
- * 且不得为已知的弱值。校验失败时抛出异常（fail-fast），避免静默
- * 使用弱密钥。
- *
- * 部署方应在 .env.production（或对应环境文件）中设置
- * VITE_ENCRYPTION_KEY 为一个高强度随机字符串（建议 32+ 字符）。
- */
-const WEAK_KNOWN_KEYS = new Set(['旧系统', '', 'secret', 'key', 'password', 'aes-key']);
-
-let _cachedEncryptionKey: string | null = null;
-
-export function getEncryptionKey(): string {
-	if (_cachedEncryptionKey !== null) return _cachedEncryptionKey;
-
-	const key = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ENCRYPTION_KEY) ?? '';
-
-	if (key.length < 16) {
-		throw new Error(
-			'ENCRYPTION_KEY 未配置或长度不足 16 字符，请在环境变量 VITE_ENCRYPTION_KEY 中设置高强度密钥',
-		);
-	}
-	if (WEAK_KNOWN_KEYS.has(key.toLowerCase())) {
-		throw new Error('ENCRYPTION_KEY 配置为已知弱值，请更换为高强度随机密钥');
-	}
-
-	_cachedEncryptionKey = key;
-	return key;
-}

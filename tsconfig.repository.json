@@ -7,6 +7,8 @@
   "include": [
     "src/pages/repository/**/*.ts",
     "src/pages/repository/**/*.vue",
-    "src/service/repository.ts"
+    "src/service/repository.ts",
+    "globals.d.ts",
+    "shims-vue.d.ts"
   ]
 }

@@ -17,21 +17,6 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@/service', () => ({ repositoryApi: api }));
 vi.mock('tdesign-vue-next', () => ({ MessagePlugin: { warning: vi.fn(), error: vi.fn() } }));
-// Node 的 File.arrayBuffer() 与 jsdom 不处于同一个执行上下文；仅在
-// 测试边界进行类型归一化，保留真实的 CryptoJS SHA-256 实现。
-vi.mock('crypto-js', async (importOriginal) => {
-  const original = await importOriginal<any>();
-  const { default: crypto } = original;
-  const { create } = crypto.lib.WordArray;
-  crypto.lib.WordArray.create = (value: any, length?: number) => {
-    if (Object.prototype.toString.call(value) === '[object ArrayBuffer]') {
-      const bytes = new Uint8Array(value);
-      return crypto.enc.Hex.parse(Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''));
-    }
-    return create.call(crypto.lib.WordArray, value, length);
-  };
-  return { ...original, default: crypto };
-});
 
 const CHUNK_SIZE = 4 * 1024 * 1024;
 const storageKey = '旧系统:repository-upload-sessions:queue-test';

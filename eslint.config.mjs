@@ -1,144 +1,313 @@
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { FlatCompat } from '@eslint/eslintrc';
+import js from '@eslint/js';
+import tsPlugin from '@typescript-eslint/eslint-plugin';
+import tsParser from '@typescript-eslint/parser';
+import { importX } from 'eslint-plugin-import-x';
+import vue from 'eslint-plugin-vue';
+import prettier from 'eslint-config-prettier/flat';
+import globals from 'globals';
 
-// ESLint 10 只支持 flat config：用 FlatCompat 等价承载原 .eslintrc 的全部规则与 overrides
-// （airbnb-base / prettier / @typescript-eslint recommended / vue essential）。
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const compat = new FlatCompat({ baseDirectory: __dirname });
+// 迁移现有项目规则，保留严格的循环依赖检查、受限全局变量和仓库模块复杂度上限。
+// import-x 沿用 import 别名，以便存量文件内的 ESLint 指令继续生效。
+const projectRules = {
+  'array-callback-return': [2, { allowImplicit: true, allowVoid: false, checkForEach: false }],
+  'arrow-body-style': [2, 'as-needed', { requireReturnForObjectLiteral: false }],
+  'block-scoped-var': 'error',
+  'default-case': [2, { commentPattern: '^no default$' }],
+  'default-case-last': 'error',
+  'default-param-last': 'error',
+  'dot-notation': [2, { allowKeywords: true, allowPattern: '' }],
+  eqeqeq: [2, 'always', { null: 'ignore' }],
+  'func-names': [1, 'always', {}],
+  'getter-return': [2, { allowImplicit: true }],
+  'global-require': 'error',
+  'grouped-accessor-pairs': [2, 'anyOrder', { enforceForTSTypes: false }],
+  'guard-for-in': 'error',
+  indent: [2, 2],
+  'lines-around-directive': [2, { after: 'always', before: 'always' }],
+  'lines-between-class-members': [2, 'always', { exceptAfterSingleLine: false }],
+  'max-classes-per-file': [2, 1],
+  'no-alert': 'warn',
+  'no-await-in-loop': 'error',
+  'no-bitwise': [2, { allow: [], int32Hint: false }],
+  'no-buffer-constructor': 'error',
+  'no-caller': 'error',
+  'no-cond-assign': [2, 'always'],
+  'no-constant-condition': [1, { checkLoops: 'allExceptWhileTrue' }],
+  'no-constructor-return': 'error',
+  'no-continue': 'error',
+  'no-else-return': [2, { allowElseIf: false }],
+  'no-empty': [2, { allowEmptyCatch: false }],
+  'no-empty-function': [2, { allow: ['arrowFunctions', 'functions', 'methods'] }],
+  'no-empty-pattern': [2, { allowObjectPatternsAsParameters: false }],
+  'no-eval': [2, { allowIndirect: false }],
+  'no-extend-native': [2, { exceptions: [] }],
+  'no-extra-bind': 'error',
+  'no-extra-boolean-cast': [2, {}],
+  'no-extra-label': 'error',
+  'no-fallthrough': [2, { allowEmptyCase: false, reportUnusedFallthroughComment: false }],
+  'no-global-assign': [2, { exceptions: [] }],
+  'no-implied-eval': 'error',
+  'no-inner-declarations': [2, 'functions', { blockScopedFunctions: 'allow' }],
+  'no-invalid-regexp': [2, {}],
+  'no-irregular-whitespace': [
+    2,
+    { skipComments: false, skipJSXText: false, skipRegExps: false, skipStrings: true, skipTemplates: false },
+  ],
+  'no-iterator': 'error',
+  'no-label-var': 'error',
+  'no-labels': [2, { allowLoop: false, allowSwitch: false }],
+  'no-lone-blocks': 'error',
+  'no-lonely-if': 'error',
+  'no-loop-func': 'error',
+  'no-misleading-character-class': [2, { allowEscape: false }],
+  'no-multi-assign': [2, { ignoreNonDeclaration: false }],
+  'no-multi-str': 'error',
+  'no-nested-ternary': 'error',
+  'no-new': 'warn',
+  'no-new-func': 'error',
+  'no-new-object': 'error',
+  'no-new-require': 'error',
+  'no-new-symbol': 'error',
+  'no-new-wrappers': 'error',
+  'no-octal-escape': 'error',
+  'no-path-concat': 'error',
+  'no-plusplus': [2, { allowForLoopAfterthoughts: true }],
+  'no-promise-executor-return': [2, { allowVoid: false }],
+  'no-proto': 'error',
+  'no-redeclare': [2, { builtinGlobals: true }],
+  'no-restricted-exports': [2, { restrictedNamedExports: ['default', 'then'] }],
+  'no-restricted-globals': [
+    2,
+    { name: 'isFinite' },
+    { name: 'isNaN' },
+    'addEventListener',
+    'blur',
+    'close',
+    'closed',
+    'confirm',
+    'defaultStatus',
+    'defaultstatus',
+    'event',
+    'external',
+    'find',
+    'focus',
+    'frameElement',
+    'frames',
+    'history',
+    'innerHeight',
+    'innerWidth',
+    'length',
+    'location',
+    'locationbar',
+    'menubar',
+    'moveBy',
+    'moveTo',
+    'name',
+    'onblur',
+    'onerror',
+    'onfocus',
+    'onload',
+    'onresize',
+    'onunload',
+    'open',
+    'opener',
+    'opera',
+    'outerHeight',
+    'outerWidth',
+    'pageXOffset',
+    'pageYOffset',
+    'parent',
+    'print',
+    'removeEventListener',
+    'resizeBy',
+    'resizeTo',
+    'screen',
+    'screenLeft',
+    'screenTop',
+    'screenX',
+    'screenY',
+    'scroll',
+    'scrollbars',
+    'scrollBy',
+    'scrollTo',
+    'scrollX',
+    'scrollY',
+    'self',
+    'status',
+    'statusbar',
+    'stop',
+    'toolbar',
+    'top',
+  ],
+  'no-restricted-properties': [
+    2,
+    { object: 'arguments', property: 'callee' },
+    { object: 'global', property: 'isFinite' },
+    { object: 'self', property: 'isFinite' },
+    { object: 'window', property: 'isFinite' },
+    { object: 'global', property: 'isNaN' },
+    { object: 'self', property: 'isNaN' },
+    { object: 'window', property: 'isNaN' },
+    { property: '__defineGetter__' },
+    { property: '__defineSetter__' },
+    { object: 'Math', property: 'pow' },
+  ],
+  'no-restricted-syntax': [
+    2,
+    { selector: 'ForInStatement' },
+    { selector: 'ForOfStatement' },
+    { selector: 'LabeledStatement' },
+    { selector: 'WithStatement' },
+  ],
+  'no-return-assign': [2, 'always'],
+  'no-return-await': 'error',
+  'no-script-url': 'error',
+  'no-self-assign': [2, { props: true }],
+  'no-self-compare': 'error',
+  'no-sequences': [2, { allowInParentheses: true }],
+  'no-shadow-restricted-names': [2, { reportGlobalThis: true }],
+  'no-template-curly-in-string': 'error',
+  'no-throw-literal': 'error',
+  'no-undef': [2, { typeof: false }],
+  'no-undef-init': 'error',
+  'no-unneeded-ternary': [2, { defaultAssignment: false }],
+  'no-unreachable-loop': [2, { ignore: [] }],
+  'no-unsafe-negation': [2, { enforceForOrderingRelations: false }],
+  'no-unsafe-optional-chaining': [2, { disallowArithmeticOperators: true }],
+  'no-use-before-define': [
+    2,
+    {
+      allowNamedExports: false,
+      classes: true,
+      enums: true,
+      functions: true,
+      ignoreTypeReferences: true,
+      typedefs: true,
+      variables: true,
+    },
+  ],
+  'no-useless-computed-key': [2, { enforceForClassMembers: true }],
+  'no-useless-concat': 'error',
+  'no-useless-constructor': 'error',
+  'no-useless-escape': [2, { allowRegexCharacters: [] }],
+  'no-useless-rename': [2, { ignoreDestructuring: false, ignoreExport: false, ignoreImport: false }],
+  'no-useless-return': 'error',
+  'no-var': 'error',
+  'no-void': [2, { allowAsStatement: false }],
+  'object-shorthand': [2, 'always', { avoidQuotes: true, ignoreConstructors: false }],
+  'one-var': [2, 'never'],
+  'operator-assignment': [2, 'always'],
+  'prefer-arrow-callback': [2, { allowNamedFunctions: false, allowUnboundThis: true }],
+  'prefer-const': [2, { destructuring: 'any', ignoreReadBeforeAssign: true }],
+  'prefer-destructuring': [
+    2,
+    { AssignmentExpression: { array: true, object: false }, VariableDeclarator: { array: false, object: true } },
+    { enforceForRenamedProperties: false },
+  ],
+  'prefer-exponentiation-operator': 'error',
+  'prefer-numeric-literals': 'error',
+  'prefer-object-spread': 'error',
+  'prefer-promise-reject-errors': [2, { allowEmptyReject: true }],
+  'prefer-regex-literals': [2, { disallowRedundantWrapping: true }],
+  'prefer-rest-params': 'error',
+  'prefer-spread': 'error',
+  'prefer-template': 'error',
+  radix: 'error',
+  semi: [2, 'always'],
+  'spaced-comment': [
+    2,
+    'always',
+    {
+      block: { balanced: true, exceptions: ['-', '+'], markers: ['=', '!', ':', '::'] },
+      line: { exceptions: ['-', '+'], markers: ['=', '!', '/'] },
+    },
+  ],
+  strict: [2, 'never'],
+  'symbol-description': 'error',
+  'unicode-bom': [2, 'never'],
+  'use-isnan': [2, { enforceForIndexOf: false, enforceForSwitchCase: true }],
+  'valid-typeof': [2, { requireStringLiterals: true }],
+  'vars-on-top': 'error',
+  yoda: [2, 'never', { exceptRange: false, onlyEquality: false }],
+};
 
-const legacy = {
-  "extends": [
-    "airbnb-base",
-    "prettier",
-    "plugin:@typescript-eslint/recommended",
-    "plugin:vue/essential"
-  ],
-  "ignorePatterns": [
-    "dist",
-    "node_modules",
-    "src/manage/api/generated"
-  ],
-  "env": {
-    "browser": true,
-    "node": true,
-    "jest": true,
-    "es6": true
-  },
-  "globals": {
-    "cy": "readonly"
-  },
-  "plugins": [
-    "vue",
-    "@typescript-eslint"
-  ],
-  "parserOptions": {
-    "parser": "@typescript-eslint/parser",
-    "sourceType": "module",
-    "allowImportExportEverywhere": true,
-    "ecmaFeatures": {
-      "jsx": true
-    }
-  },
-  "rules": {
-    "@typescript-eslint/ban-ts-ignore": 0,
-    "@typescript-eslint/no-explicit-any": 0,
-    "@typescript-eslint/no-require-imports": 0,
-    "@typescript-eslint/no-var-requires": 0,
-    "@typescript-eslint/prefer-for-of": 0,
-    "@typescript-eslint/explicit-function-return-type": 0,
-    "@typescript-eslint/explicit-module-boundary-types": 0,
-    "semi": [
-      2,
-      "always"
-    ],
-    "import/no-extraneous-dependencies": 0,
-    "import/extensions": 0,
-    "import/no-unresolved": 0,
-    "indent": [
-      2,
-      2
-    ],
-    "camelcase": 0,
-    "class-methods-use-this": 0,
-    "new-cap": 0,
-    "no-new": 1,
-    "no-shadow": 0,
-    "no-console": 0,
-    "no-underscore-dangle": 0,
-    "no-confusing-arrow": 0,
-    "no-plusplus": [
-      "error",
-      {
-        "allowForLoopAfterthoughts": true
-      }
-    ],
-    "no-param-reassign": 0,
-    "func-style": 0,
-    "prefer-default-export": 0,
-    "max-len": 0,
-    "consistent-return": 0
-  },
-  "overrides": [
-    {
-      "files": [
-        "*.vue"
-      ],
-      // Node 的 globalReturn 会额外建立函数作用域，导致 Vue 模板引用与 script setup 变量无法对应。
-      "parserOptions": { "ecmaFeatures": { "globalReturn": false } },
-      "rules": {
-        "vue/return-in-computed-property": 1,
-        "vue/order-in-components": 2,
-        "vue/component-name-in-template-casing": [
-          2,
-          "kebab-case"
-        ],
-        "vue/require-default-prop": 0,
-        "@typescript-eslint/explicit-module-boundary-types": "off",
-        "import/order": "off"
-      }
-    },
-    {
-      "files": [
-        "src/*",
-        "*.js"
-      ],
-      "rules": {
-        "no-var-requires": 0,
-        "no-console": 0,
-        "no-unused-expressions": 0,
-        "@typescript-eslint/explicit-module-boundary-types": "off",
-        "import/order": "off"
-      }
-    },
-    {
-      "files": [
-        "src/pages/repository/**/*.{ts,vue}",
-        "src/service/repository.ts"
-      ],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          80
-        ],
-        "max-statements": [
-          "error",
-          80
-        ],
-        "complexity": [
-          "error",
-          20
-        ],
-        "max-len": [
-          "error",
-          120
-        ]
-      }
-    }
-  ]
+const importRules = {
+  'import/export': 'error',
+  'import/first': 'error',
+  'import/named': 'error',
+  'import/newline-after-import': 'error',
+  'import/no-absolute-path': 'error',
+  'import/no-amd': 'error',
+  'import/no-cycle': 'error',
+  'import/no-duplicates': 'error',
+  'import/no-dynamic-require': 'error',
+  'import/no-import-module-exports': 'error',
+  'import/no-mutable-exports': 'error',
+  'import/no-named-as-default': 'error',
+  'import/no-named-as-default-member': 'error',
+  'import/no-named-default': 'error',
+  'import/no-relative-packages': 'error',
+  'import/no-self-import': 'error',
+  'import/no-useless-path-segments': [2, { commonjs: true }],
+  'import/no-webpack-loader-syntax': 'error',
+  'import/order': [2, { groups: [['builtin', 'external', 'internal']] }],
+  'import/prefer-default-export': 'error',
 };
 
 export default [
-  { ignores: legacy.ignorePatterns },
-  ...compat.config(legacy),
+  { ignores: ['dist/**', 'node_modules/**', 'src/manage/api/generated/**'] },
+  js.configs.recommended,
+  {
+    files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,vue}'],
+    plugins: { import: importX },
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node, ...globals.jest, cy: 'readonly' },
+      parserOptions: { sourceType: 'module', allowImportExportEverywhere: true, ecmaFeatures: { jsx: true } },
+    },
+    settings: {
+      'import-x/resolver': { node: { extensions: ['.mjs', '.js', '.json'] } },
+      'import-x/extensions': ['.js', '.mjs', '.jsx'],
+      'import-x/ignore': ['node_modules', '\\.(coffee|scss|css|less|hbs|svg|json)$'],
+    },
+    rules: { ...projectRules, ...importRules },
+  },
+  prettier,
+  ...tsPlugin.configs['flat/recommended'],
+  ...vue.configs['flat/essential'],
+  {
+    rules: {
+      'vue/comment-directive': 'error',
+      'vue/jsx-uses-vars': 'error',
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-require-imports': 'off',
+      semi: ['error', 'always'],
+      indent: ['error', 2],
+    },
+  },
+  {
+    files: ['**/*.vue'],
+    languageOptions: {
+      parserOptions: { parser: tsParser, ecmaFeatures: { globalReturn: false, jsx: true } },
+    },
+    rules: {
+      'vue/return-in-computed-property': 'warn',
+      'vue/order-in-components': 'error',
+      'vue/component-name-in-template-casing': ['error', 'kebab-case'],
+      'vue/require-default-prop': 'off',
+      'import/order': 'off',
+    },
+  },
+  {
+    files: ['src/*', '**/*.js'],
+    rules: { 'no-console': 'off', 'no-unused-expressions': 'off', 'import/order': 'off' },
+  },
+  {
+    files: ['src/pages/repository/**/*.{ts,vue}', 'src/service/repository.ts'],
+    rules: {
+      'max-lines-per-function': ['error', 80],
+      'max-statements': ['error', 80],
+      complexity: ['error', 20],
+      'max-len': ['error', 120],
+    },
+  },
 ];

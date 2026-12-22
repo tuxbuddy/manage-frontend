@@ -215,7 +215,7 @@ async function aiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     }),
   });
   const text = await response.text();
-  let parsed: { code?: number; msg?: string; data?: T } = {};
+  let parsed: { code?: number; msg?: string; data?: T };
   try {
     parsed = JSON.parse(text) as { code?: number; msg?: string; data?: T };
   } catch {
@@ -283,7 +283,7 @@ export const aiApi = {
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           const parser = createSSEParser((event, data) => {
-            let parsed: Record<string, unknown> = {};
+            let parsed: Record<string, unknown>;
             try {
               parsed = JSON.parse(data) as Record<string, unknown>;
             } catch {

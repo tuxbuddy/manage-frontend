@@ -10,7 +10,7 @@
         <el-option v-for="item in projects" :key="item.id" :label="item.name" :value="item.id" />
       </el-select>
       <div class="menu-container">
-        <GlobalSearch v-if="sessionReady && projectId" :key="projectId" />
+        <global-search v-if="sessionReady && projectId" :key="projectId" />
       </div>
       <a v-if="arkLink" class="ark-console-link" :href="arkLink" target="_blank" rel="noopener noreferrer"
         aria-label="打开 Ark CMDB（新窗口）" :title="arkTitle">
@@ -96,8 +96,8 @@
 
       <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
         <div class="console-content__inner">
-          <ConsoleBreadcrumb />
-          <DepartmentAccess v-if="showDepartmentAccess" :username="username" :failed="scopeFailed"
+          <console-breadcrumb />
+          <department-access v-if="showDepartmentAccess" :username="username" :failed="scopeFailed"
             :loading="scopeLoading" @refresh="loadScope" />
           <router-view v-else :key="`${route.path}-${projectId}`" />
           <!-- target 所在容器须先于 backtop 挂载（EP 在 mounted 时同步查 target，早挂会 throw） -->
@@ -143,13 +143,13 @@ const route = useRoute();
 const router = useRouter();
 const user = computed(() => manageSession.user());
 const username = computed(() => user.value?.username || '');
+const ownershipEnabled = ref(true);
 // 侧栏结构（issue #10 + epic #17）：观测域分组（四层观测导航）+ 系统管理收敛，超管项按身份过滤。
 const navEntries = computed<NavEntry[]>(() => visibleNavEntries(user.value?.is_super_admin === true, ownershipEnabled.value));
 const passwordVisible = ref(false);
 const passwordSaving = ref(false);
 const passwordForm = reactive({ old_password: '', new_password: '' });
 const { projects, projectId, ensureProjects, switchProject } = useProjectScope();
-const ownershipEnabled = ref(true);
 provide('reportOwnershipStatus', (id: number, enabled: boolean) => {
   if (id === projectId.value) ownershipEnabled.value = enabled;
 });
@@ -171,8 +171,6 @@ const arkTitle = computed(() => {
   const rights = user.value?.is_super_admin || department.value?.my_role === 'admin' ? '可维护' : '只读';
   return unified.value ? `${scope} · ${rights}，在 Ark 中打开` : '通过 Zeus 登录 Ark，权限按统一账号在 Manage 中的角色核对';
 });
-provide('consoleLogout', logout);
-provide('unifiedLogout', unified);
 const scopeLoading = ref(false);
 const scopeFailed = ref(false);
 // 部门管理、个人设置等全局页面仍然可达。超管可从系统管理创建首个部门。
@@ -196,10 +194,6 @@ async function loadScope() {
 
 // 403 页不带侧栏；AI 助手保留侧栏但隐藏页签（聊天窗自带标题栏、自带会话列表）。
 const showSidebar = computed(() => route.path !== '/manage/403');
-
-function getScrollParent() {
-  return document.querySelector('.console-content');
-}
 
 // 菜单 active：按菜单叶子最长前缀匹配，详情页也保持所属菜单高亮（见 nav.ts activeNavPath）。
 const activeMenu = computed(() => activeNavPath(route.path, navEntries.value, route.query.view));
@@ -266,8 +260,8 @@ async function refreshLoginStatus() {
   }
 }
 
-function checkVisibleSession() {
-  if (!document.hidden) void refreshLoginStatus();
+async function checkVisibleSession() {
+  if (!document.hidden) await refreshLoginStatus();
 }
 
 onMounted(async () => {
@@ -370,6 +364,9 @@ async function logout() {
   MessagePlugin.success('已退出登录');
   router.replace('/manage/login');
 }
+
+provide('consoleLogout', logout);
+provide('unifiedLogout', unified);
 </script>
 
 <style lang="less">

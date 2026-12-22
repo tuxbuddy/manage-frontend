@@ -46,7 +46,8 @@
 import { ref } from 'vue';
 import type { SubmitContext } from 'tdesign-vue-next';
 import { UserIcon, LockOnIcon, BrowseOffIcon, BrowseIcon } from 'tdesign-icons-vue-next';
-import CryptoJS from 'crypto-js';
+import { sha512 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { getUserStore } from '@/store/modules/user';
 
 const FORM_RULES = {
@@ -67,7 +68,7 @@ const submitting = ref(false);
 const onSubmit = async ({ validateResult }: SubmitContext): Promise<void> => {
   if (validateResult === true && !submitting.value) {
     submitting.value = true;
-    const passwordStr = CryptoJS.SHA512(formData.value.password).toString();
+    const passwordStr = bytesToHex(sha512(utf8ToBytes(formData.value.password)));
     const params = {
       ...formData.value,
       password: passwordStr,

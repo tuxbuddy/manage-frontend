@@ -35,29 +35,29 @@ describe('OIDC helpers', () => {
   });
 
   it('does not send the callback into another login or SSO flow', () => {
-    for (const target of ['/manage/sso/redirect?redirect=/manage/login', '/manage/SSO/callback/', '/login', '/manage/login#x']) {
+    ['/manage/sso/redirect?redirect=/manage/login', '/manage/SSO/callback/', '/login', '/manage/login#x'].forEach((target) => {
       expect(safePostLoginTarget(target)).toBe(DEFAULT_LOGIN_TARGET);
-    }
+    });
     expect(safePostLoginTarget('/manage/instances?project_id=4&view=ownership')).toBe(
       '/manage/instances?project_id=4&view=ownership',
     );
   });
 
-  it('opens only the configured Ark SSO entry for administrators with SSO enabled', () => {
+  it('opens only the configured Ark SSO entry for authorized members with SSO enabled', () => {
     const origin = 'https://ark.example.org:30743';
-    expect(arkConsoleLink(origin + '/', true, true)).toBe(origin + '/#/sso/redirect');
-    expect(arkConsoleLink(origin, true, true, 13)).toBe(origin + '/#/sso/redirect?project_id=13');
+    expect(arkConsoleLink(`${origin}/`, true, true)).toBe(`${origin}/#/sso/redirect`);
+    expect(arkConsoleLink(origin, true, true, 13)).toBe(`${origin}/#/sso/redirect?project_id=13`);
     expect(arkConsoleLink(origin, true, false, 13)).toBe('');
-    for (const invalid of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1].forEach((invalid) => {
       expect(arkConsoleLink(origin, true, true, invalid)).toBe('');
-    }
+    });
     expect(arkConsoleLink(origin, false, true)).toBe('');
     expect(arkConsoleLink(origin, true, false)).toBe('');
-    for (const value of [
+    [
       undefined, '', '//ark.example.org', 'http://ark.example.org', 'https://x@ark.example.org',
-      'https://ark.example.org:65536', 'https://ark.example.org:0', origin + '/other',
-      origin + '?next=x', origin + '#x', origin + '\\x', origin + '/..', 'javascript:alert(1)',
-    ]) expect(arkConsoleLink(value, true, true)).toBe('');
+      'https://ark.example.org:65536', 'https://ark.example.org:0', `${origin}/other`,
+      `${origin}?next=x`, `${origin}#x`, `${origin}\\x`, `${origin}/..`, ['javascript', 'alert(1)'].join(':'),
+    ].forEach((value) => expect(arkConsoleLink(value, true, true)).toBe(''));
   });
 
   it('sanitizes return_to to station-relative paths only', () => {

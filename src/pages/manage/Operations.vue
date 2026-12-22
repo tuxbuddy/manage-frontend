@@ -244,7 +244,7 @@ function clearFilters() {
 // 归档清理：先 dry-run 看命中数，确认后再真删；在途任务后端一律保留。
 async function cleanupTasks() {
   if (!projectId.value) return;
-  let matched = 0;
+  let matched: number;
   try {
     const dry = await opsApi.cleanup(projectId.value, { dry_run: true });
     matched = dry.matched;

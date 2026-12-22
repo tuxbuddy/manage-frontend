@@ -843,7 +843,7 @@ const CLEANUP_DETAIL: Record<'command' | 'ops', string> = {
 async function cleanupDomain(domain: 'command' | 'ops') {
   if (!projectId.value) return;
   const statuses = CLEANUP_STATUSES[domain];
-  let matched = 0;
+  let matched: number;
   try {
     const dry =
       domain === 'command'

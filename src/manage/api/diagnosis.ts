@@ -130,7 +130,7 @@ async function aiServiceRequest<T>(path: string, init?: RequestInit): Promise<T>
     }),
   });
   const text = await response.text();
-  let parsed: { code?: number; msg?: string; data?: T } = {};
+  let parsed: { code?: number; msg?: string; data?: T };
   try {
     parsed = JSON.parse(text) as { code?: number; msg?: string; data?: T };
   } catch {

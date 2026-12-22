@@ -73,7 +73,8 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import CryptoJS from 'crypto-js';
+import { sha512 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { FormProps } from 'tdesign-vue-next';
 import { UserIcon, BrowseIcon, BrowseOffIcon, LockOnIcon } from 'tdesign-icons-vue-next';
@@ -156,7 +157,7 @@ const onSubmit = ({ validateResult }: any) => {
   if (validateResult !== true) return;
 
   const { login_name, new_pwd } = formData;
-  const new_pwd_str = CryptoJS.SHA512(new_pwd).toString();
+  const new_pwd_str = bytesToHex(sha512(utf8ToBytes(new_pwd)));
 
   userApi
     .ModifyUserPassword({ login_name, new_pwd: new_pwd_str })

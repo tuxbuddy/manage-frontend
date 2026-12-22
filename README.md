@@ -66,7 +66,7 @@ Ark 是 TuxBuddy 组织独立维护的轻量 CMDB（`tuxbuddy/ark`）。告警�
 | Area | Choice |
 |------|--------|
 | Framework | Vue 3.5 (Composition API) |
-| Build | Vite 8 + TypeScript 6 (Node.js 22.24) |
+| Build | Vite 8 + TypeScript 6.0 + vue-tsc 3.4 (Node.js 22.24) |
 | UI | Element Plus 2 + TDesign Vue Next 1.21 |
 | State | Pinia 4 + persistedstate |
 | Router | Vue Router 5（hash 模式） |
@@ -100,7 +100,7 @@ vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 
 | Command | Purpose |
 |---------|---------|
-| `make deps` | `npm install`（honours `.npmrc`） |
+| `make deps` | `npm ci` (locked dependencies, strict peer checks) |
 | `make build` | Production build → `dist/` |
 | `npm run dev` / `dev:linux` | Dev server on `0.0.0.0:3070` with backend proxies |
 | `npm test` | 全量单元测试（Vitest 统一入口，失败非零退出） |

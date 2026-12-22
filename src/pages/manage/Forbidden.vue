@@ -16,6 +16,8 @@
 import { useRouter } from 'vue-router';
 import { inject, ref } from 'vue';
 
+defineOptions({ name: 'ManageForbidden' });
+
 const logout = inject<() => Promise<void>>('consoleLogout');
 const unified = inject('unifiedLogout', ref(false));
 

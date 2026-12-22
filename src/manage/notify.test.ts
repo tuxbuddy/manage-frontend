@@ -1,10 +1,9 @@
 // 全局错误提示：英文错误中文化、中文原因透传、未知英文带兜底动作、1.5s 内同文案去重。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { notifyError, resolveErrorMessage } from './notify';
 
 const errorMock = vi.hoisted(() => vi.fn());
 vi.mock('element-plus', () => ({ ElMessage: { error: errorMock } }));
-
-import { notifyError, resolveErrorMessage } from './notify';
 
 beforeEach(() => {
   vi.useFakeTimers();

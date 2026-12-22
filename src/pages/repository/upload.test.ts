@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   arrayBufferToBase64,
@@ -35,6 +36,22 @@ function registerRepositoryContractGroup1() {
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
   });
+
+  it.each([0, 65536, 65537, 131072, 2 * 1024 * 1024 + 3])(
+    'preserves the server digest and resumable fingerprint for %i bytes',
+    async (size) => {
+      const content = Buffer.alloc(size, 0xbe);
+      if (size > 0) content[size - 1] = 0x0e;
+      const file = new File([new Uint8Array(content)], '运维-包.rpm', { type: 'application/x-rpm', lastModified: 123 });
+      const metadata = [file.name, file.size, file.lastModified, file.type, ''].join('\0');
+      // 续传协议只取互不重叠的首尾各 64 KiB，小文件只计一次。
+      const sample = size <= 131072 ? content : Buffer.concat([content.subarray(0, 65536), content.subarray(-65536)]);
+      const digest = createHash('sha256').update(content).digest('hex');
+      const fingerprint = createHash('sha256').update(metadata).update(sample).digest('hex');
+      await expect(calculateFileSHA256(file)).resolves.toBe(digest);
+      await expect(calculateUploadFingerprint(file)).resolves.toBe(fingerprint);
+    },
+  );
 
   it('calculates a stable sampled fingerprint without hashing the entire file', async () => {
     const first = new File(['first'], 'fixture.rpm', { type: 'application/x-rpm', lastModified: 123 });

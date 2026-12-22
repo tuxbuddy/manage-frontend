@@ -766,7 +766,7 @@ async function loadActions(showLoading = true) {
 // 归档清理：先 dry-run 看命中数，确认后再真删；在途记录后端一律保留。
 async function cleanupActions() {
   if (!projectId.value) return;
-  let matched = 0;
+  let matched: number;
   try {
     const dry = await commandApi.cleanupActions(projectId.value, { dry_run: true });
     matched = dry.matched;

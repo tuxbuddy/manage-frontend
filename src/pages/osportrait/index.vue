@@ -501,7 +501,8 @@ const kpiList = computed<Kpi[]>(() => {
     }
     const v = lastValue(m, spec.agg);
     const fmt = formatValueWithUnit(v, unit);
-    let badge = '', theme: Kpi['theme'] = 'success';
+    let badge = '';
+    let theme: Kpi['theme'];
     if (spec.badgeMode === 'cpu' && v != null) {
       badge = v >= 80 ? '偏高' : v >= 60 ? '注意' : '正常';
       theme = v >= 80 ? 'danger' : v >= 60 ? 'warning' : 'success';
@@ -986,7 +987,7 @@ const remoteMethod = async (search) => {
 };
 
 const jumpLink = () => {
-  let url = '';
+  let url: string;
   if (pathType.value === 'osportrait') {
     if (!searchData.value.ip || !validateIP(searchData.value.ip)) {
       MessagePlugin.error('请输入正确的IP地址！');

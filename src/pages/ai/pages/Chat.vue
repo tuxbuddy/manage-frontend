@@ -1147,7 +1147,7 @@ function mergeToolMessagesIntoAssistant(apiMessages: any[]): any[] {
       out.push(item);
       continue;
     }
-    let extra: Record<string, unknown> = {};
+    let extra: Record<string, unknown>;
     const rawExtra = (item as Record<string, unknown>).extra;
     try {
       extra = typeof rawExtra === 'string' ? JSON.parse(rawExtra) : ((rawExtra as Record<string, unknown>) || {});
@@ -2102,7 +2102,6 @@ const handleData = async (
   const controller = new AbortController();
   const streamHandle: ActiveStreamHandle = { key: streamTrackingKey, controller, reader: null };
   activeStreamHandles.add(streamHandle);
-  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
   try {
     const userText = typeof userInput === 'string' ? userInput : '';
@@ -2183,7 +2182,7 @@ const handleData = async (
 
     loading.value = false;
 
-    reader = response.body.getReader();
+    const reader = response.body.getReader();
     streamHandle.reader = reader;
     const decoder = new TextDecoder();
 

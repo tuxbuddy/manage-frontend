@@ -505,8 +505,8 @@ const userConfirmLocked = computed(
 
 function onUserConfirmOptionClick(opt: unknown) {
   if (props.type !== 'user_confirm' || userConfirmLocked.value) return;
-  let selectedValues: string[] = [];
-  let displayText = '';
+  let selectedValues: string[];
+  let displayText: string;
   if (typeof opt === 'string' || typeof opt === 'number') {
     const s = String(opt);
     selectedValues = [s];

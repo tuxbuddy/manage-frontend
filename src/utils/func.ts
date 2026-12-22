@@ -1,7 +1,5 @@
 import dayjs from 'dayjs';
-import CryptoJS from 'crypto-js';
 import router from '@/router/index';
-import { getEncryptionKey } from '@/config/global';
 
 // 前端添加id标识
 export function formatList(list: any[], key: string, set_key: string) {
@@ -139,43 +137,6 @@ export function toBase64(u8: Uint8Array): string {
     binary += String.fromCharCode.apply(null, Array.from(subarray));
   }
   return btoa(binary);
-}
-
-export function normalizeKey(keyStr) {
-  const enc = new TextEncoder();
-  const key = enc.encode(keyStr);
-  if (key.length >= 32) return key.slice(0, 32);
-  const out = new Uint8Array(32);
-  out.set(key);
-  return out;
-}
-
-export function toPasswordBase64(u8) {
-  // 兼容浏览器的 Base64 编码
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < u8.length; i += chunk) {
-    binary += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
-/**
- * 使用受控 AES 密钥加密明文（若已加密则原样返回）。
- *
- * IK49NV: 密钥不再由调用方传入（避免传入硬编码弱密钥 '旧系统'），
- * 改为统一从 getEncryptionKey() 获取经环境变量注入且校验通过的密钥。
- */
-export async function encryptIfPlainWithKey(plain: string): Promise<string> {
-  if (!plain || plain.startsWith('enc:')) return plain;
-  try {
-    const keyStr = getEncryptionKey();
-    const encrypted = CryptoJS.AES.encrypt(plain, keyStr).toString();
-    return `enc:${encrypted}`;
-  } catch (fallbackError) {
-    const encoded = btoa(plain);
-    return `enc:${encoded}`;
-  }
 }
 
 /**

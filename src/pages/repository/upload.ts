@@ -1,4 +1,5 @@
-import CryptoJS from 'crypto-js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
   PersistedRepositoryUpload,
   RepositoryUploadChunk,
@@ -28,33 +29,33 @@ export function arrayBufferToBase64(buffer: ArrayBuffer) {
 
 /** calculateFileSHA256：封装本页面复用的数据转换或交互步骤。 */
 export async function calculateFileSHA256(file: Blob) {
-  const hasher = CryptoJS.algo.SHA256.create();
+  const hasher = sha256.create();
   for (let offset = 0; offset < file.size; offset += HASH_CHUNK_SIZE) {
     const chunk = file.slice(offset, Math.min(offset + HASH_CHUNK_SIZE, file.size));
     // 依次计算分片摘要，避免大文件上传时创建完整文件的 ArrayBuffer。
     // eslint-disable-next-line no-await-in-loop
     const buffer = await chunk.arrayBuffer();
-    hasher.update(CryptoJS.lib.WordArray.create(buffer as any));
+    hasher.update(new Uint8Array(buffer));
   }
-  return hasher.finalize().toString(CryptoJS.enc.Hex);
+  return bytesToHex(hasher.digest());
 }
 
 /** calculateUploadFingerprint：封装本页面复用的数据转换或交互步骤。 */
 export async function calculateUploadFingerprint(file: File) {
-  const hasher = CryptoJS.algo.SHA256.create();
-  hasher.update(`${file.name}\u0000${file.size}\u0000${file.lastModified}\u0000${file.type}\u0000`);
+  const hasher = sha256.create();
+  hasher.update(utf8ToBytes(`${file.name}\u0000${file.size}\u0000${file.lastModified}\u0000${file.type}\u0000`));
 
   const firstEnd = Math.min(file.size, FINGERPRINT_SAMPLE_SIZE);
   const first = await file.slice(0, firstEnd).arrayBuffer();
-  hasher.update(CryptoJS.lib.WordArray.create(first as any));
+  hasher.update(new Uint8Array(first));
 
   if (file.size > FINGERPRINT_SAMPLE_SIZE) {
     const lastStart = Math.max(firstEnd, file.size - FINGERPRINT_SAMPLE_SIZE);
     const last = await file.slice(lastStart, file.size).arrayBuffer();
-    hasher.update(CryptoJS.lib.WordArray.create(last as any));
+    hasher.update(new Uint8Array(last));
   }
 
-  return hasher.finalize().toString(CryptoJS.enc.Hex);
+  return bytesToHex(hasher.digest());
 }
 
 /** uploadedBytesFromChunks：封装本页面复用的数据转换或交互步骤。 */

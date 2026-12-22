@@ -25,7 +25,7 @@ const props = defineProps({
 const loading = ref(false);
 const options = ref(null);
 const initLineOptions = (item) => {
-  let metricItems = [];
+  let metricItems;
   if (props.curTab === 'CPU') {
     const map = {};
     CPU_LIST.forEach((item, index) => map[item] = index);
