@@ -6,6 +6,7 @@
  * 带 credentials: include + CSRF 回显头，由网关/BFF 转换成服务间凭据。
  */
 import { AUTH_FETCH_CREDENTIALS, authFetchOptions, buildAuthHeaders } from '@/manage/auth';
+import { AiHttpError } from '@/pages/ai/utils/aiErrors';
 
 /** v2 ai 接口前缀 */
 export const AI_V2_PREFIX = '/api/v2/ai';
@@ -39,6 +40,7 @@ async function call<T = unknown>(opts: {
   url: string;
   method: 'get' | 'post' | 'delete';
   params?: Record<string, unknown>;
+  signal?: AbortSignal;
 }): Promise<T> {
   // 参数位置按 ai-service 契约区分：GET 与 DELETE 从 query 取参（DELETE
   // /attachments 只读 query.attachment_id，放 body 会抛 MISSING_ATTACHMENT_ID），
@@ -48,6 +50,7 @@ async function call<T = unknown>(opts: {
   const response = await fetch(useQuery ? `${opts.url}${buildQuery(params)}` : opts.url, {
     ...authFetchOptions({
       method: opts.method.toUpperCase(),
+      signal: opts.signal,
       headers: opts.method === 'delete' ? {} : { 'Content-Type': 'application/json' },
     }),
     ...(useQuery ? {} : { body: JSON.stringify(params) }),
@@ -57,7 +60,7 @@ async function call<T = unknown>(opts: {
     // ai-service envelope 用 msg，兼容历史 message 字段；否则真实原因会被吞成通用文案。
     const envelope = body as { msg?: string; message?: string } | null;
     const message = envelope?.msg || envelope?.message || `请求失败（${response.status}）`;
-    throw new Error(message);
+    throw new AiHttpError(response.status, message);
   }
   return normalizeApiBody<T>(body);
 }
@@ -81,9 +84,10 @@ const aiApi = {
   },
 
   /** 会话详情 */
-  getSession(sessionId: string) {
+  getSession(sessionId: string, signal?: AbortSignal) {
     return call({
       url: `${AI_V2_PREFIX}/sessions/detail`,
+      signal,
       method: 'get',
       params: { session_id: sessionId },
     });

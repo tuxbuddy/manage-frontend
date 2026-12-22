@@ -63,27 +63,33 @@
             </template>
           </t-input>
         </div>
-        <History ref="historyRef" :keyword="historyKeyword" @select="onSelectSession" @new-chat="onNewChat" />
+        <chat-history
+          ref="historyRef"
+          :keyword="historyKeyword"
+          @select="onSelectSession"
+          @new-chat="onNewChat"
+          @delete="onDeleteSession"
+        />
       </div>
       <div class="chat-right">
         <div class="chat-content">
           <div class="main-content-area">
             <div class="chat-panel">
-              <PanelHeader title="" :border="false">
+              <panel-header title="" :border="false">
                 <template #actions>
                   <t-button theme="default" variant="text" size="small" @click="handleHistory">
-                    <template #icon><TimeIcon /></template>
+                    <template #icon><time-icon /></template>
                     历史记录
                   </t-button>
                   <t-button theme="default" variant="text" size="small" @click="handleNewChat">
-                    <template #icon><ChatAddIcon /></template>
+                    <template #icon><chat-add-icon /></template>
                     新增会话
                   </t-button>
                 </template>
-              </PanelHeader>
+              </panel-header>
               <div class="chat-panel-body">
                 <t-loading inheritColor :loading="sessionLoading" size="small">
-                  <Chat
+                  <chat-session
                     ref="chatRef"
                     @session-placeholder="onSessionPlaceholder"
                     @session-bound="onSessionBound"
@@ -93,13 +99,13 @@
               </div>
             </div>
             <div v-show="showProgress" class="progress-panel">
-              <Progress />
+              <chat-progress-panel />
             </div>
           </div>
         </div>
       </div>
     </div>
-    <ChatToastHost />
+    <chat-toast-host />
   </div>
 </template>
 
@@ -117,10 +123,11 @@ import {
 } from '@/pages/ai/utils/sseEventDetail';
 import { ChatAddIcon, TimeIcon } from 'tdesign-icons-vue-next';
 import PanelHeader from '@/pages/ai/components/PanelHeader.vue';
+import { AiHttpError } from '@/pages/ai/utils/aiErrors';
 import { summaryToTitle } from '@/pages/ai/utils/sessionTitle';
-import Chat from './Chat.vue';
-import History from './History.vue';
-import Progress from './Progress.vue';
+import ChatSession from './Chat.vue';
+import ChatHistory from './History.vue';
+import ChatProgressPanel from './Progress.vue';
 import ChatToastHost from '@/pages/ai/components/ChatToastHost.vue';
 import aiApi, { normalizeApiBody } from '@/service/ai';
 import { repositoryApi } from '@/service';
@@ -135,7 +142,7 @@ const router = useRouter();
 const { projects, projectId, bindScope } = useProjectScope();
 
 /** 页面上下文提示：进入 AI 页时读取上一条业务页面，用户可主动取消参考。 */
-const pageContextTip = ref(pageContextLabel());
+const pageContextTip = ref(pageContextLabel(projectId.value));
 
 /** 同时清除选中的页面上下文和提示文字，后续提问不再携带这份上下文。 */
 function dismissPageContext() {
@@ -145,8 +152,12 @@ function dismissPageContext() {
 
 /** 记住选中的部门并更新路由，使后续请求使用同一作用域。 */
 function onProjectChange(value: number) {
-  localStorage.setItem('LAST_PROJECT_ID', String(value));
-  void router.replace({ path: route.path, query: { ...route.query, project_id: String(value) } });
+  const id = Number(value);
+  if (id === projectId.value || !projects.value.some((item) => item.id === id)) return;
+  // 主机、告警和仓库分析都与原部门绑定，不能带到下一个部门。
+  dismissPageContext();
+  localStorage.setItem('LAST_PROJECT_ID', String(id));
+  router.replace({ path: route.path, query: { project_id: String(id) } });
 }
 const repositoryAnalysis = ref<any>(null);
 const repositoryActionLoading = ref(false);
@@ -162,7 +173,7 @@ function extractSessionTitle(data: unknown): string {
   if (!data || typeof data !== 'object') return '';
   const o = data as Record<string, unknown>;
   if (typeof o.title === 'string' && o.title.trim()) return o.title.trim();
-  const session = o.session;
+  const {session} = o;
   if (session && typeof session === 'object') {
     const t = (session as Record<string, unknown>).title;
     if (typeof t === 'string' && t.trim()) return t.trim();
@@ -180,7 +191,7 @@ function extractSessionSummary(data: unknown): string {
   if (!data || typeof data !== 'object') return '';
   const o = data as Record<string, unknown>;
   if (typeof o.summary === 'string' && o.summary.trim()) return o.summary.trim();
-  const session = o.session;
+  const {session} = o;
   if (session && typeof session === 'object') {
     const s = (session as Record<string, unknown>).summary;
     if (typeof s === 'string' && s.trim()) return s.trim();
@@ -193,52 +204,106 @@ function extractSessionSummary(data: unknown): string {
   return '';
 }
 
-const chatRef = ref<InstanceType<typeof Chat> | null>(null);
-const historyRef = ref<InstanceType<typeof History> | null>(null);
+/** 进展面板（工具卡片 SSE_EVENT_DETAIL 触发打开） */
+const showProgress = ref(false);
+const progressPanelTitle = ref('');
+const progressPanelBody = ref('');
+const progressPanelFormat = ref<SseEventDetailFormat>('plaintext');
+
+const openProgress = () => {
+  showProgress.value = true;
+};
+
+function openProgressWithDetail(opts: SseEventDetailOpenOptions) {
+  progressPanelTitle.value = opts.title;
+  progressPanelBody.value = opts.content;
+  progressPanelFormat.value = opts.format ?? 'plaintext';
+  openProgress();
+}
+
+/**
+ * 关闭进展侧栏。原浮窗版本还会同步调整窗口宽度并平移 position，
+ * 现在路由页里 main + progress 用 flex 比例分配宽度，关掉即可，无需算尺寸。
+ */
+function closeSidePanel() {
+  showProgress.value = false;
+  progressPanelTitle.value = '';
+  progressPanelBody.value = '';
+  progressPanelFormat.value = 'plaintext';
+}
+
+const chatRef = ref<InstanceType<typeof ChatSession> | null>(null);
+const historyRef = ref<InstanceType<typeof ChatHistory> | null>(null);
 const sessionLoading = ref(false);
 const currentSummary = ref('');
 /** 历史会话搜索关键词 */
 const historyKeyword = ref('');
 
-const handleNewChat = () => {
+// 只允许最后一次选择完成导航。已开始解析的响应即使晚于取消信号到达也会被丢弃。
+let selection: AbortController | undefined;
+
+/** 撤销当前详情读取，避免迟到的结果覆盖新会话。 */
+function cancelSelection() {
+  selection?.abort();
+  selection = undefined;
+  sessionLoading.value = false;
+}
+
+/** 从历史列表回到空会话，保留其他会话的后台响应。 */
+function onNewChat() {
+  cancelSelection();
   closeSidePanel();
+  chatRef.value?.doNewChat();
+  currentSummary.value = '';
+}
+
+/** 从工具栏新建会话，同时取消历史列表的选中状态。 */
+function handleNewChat() {
   historyRef.value?.clearSelection();
-  chatRef.value?.doNewChat?.();
-  currentSummary.value = '';
-};
+  onNewChat();
+}
 
-const onNewChat = () => {
-  closeSidePanel();
-  chatRef.value?.doNewChat?.();
-  currentSummary.value = '';
-};
+/** 释放删除会话对应的本地响应流。 */
+function onDeleteSession(id: string) {
+  chatRef.value?.forgetSession(id);
+}
 
-/** 区分还没有服务端编号的临时对话与历史会话，切换时先收起旧详情。 */
-const onSelectSession = async (id: string, titleFromList?: string, summaryFromList?: string) => {
+/** 优先恢复本地会话，历史详情只在仍选中该会话时显示。 */
+async function onSelectSession(id: string, titleFromList = '', summaryFromList = '') {
+  cancelSelection();
   closeSidePanel();
-  if (id.startsWith('pending-')) {
-    currentSummary.value = '新会话';
-    return;
-  }
   const listTitle = typeof titleFromList === 'string' ? titleFromList.trim() : '';
   const listSummary = typeof summaryFromList === 'string' ? summaryFromList.trim() : '';
+  if (chatRef.value?.resumeSession(id)) {
+    currentSummary.value = id.startsWith('pending-') ? '新会话' : listTitle || summaryToTitle(listSummary);
+    return;
+  }
+  const request = new AbortController();
+  selection = request;
   sessionLoading.value = true;
   try {
-    const raw = await aiApi.getSession(id);
+    if (id.startsWith('pending-')) throw new Error('临时会话已结束');
+    const raw = await aiApi.getSession(id, request.signal);
+    if (request.signal.aborted) return;
     const data = normalizeApiBody<Record<string, unknown>>(raw);
-    chatRef.value?.loadSession?.(id, data);
-    // 头部只显示短标题：详情 title → 列表 title → 摘要首行，绝不整段摘要上屏。
-    const title = extractSessionTitle(data) || listTitle || summaryToTitle(extractSessionSummary(data) || listSummary);
-    currentSummary.value = title;
-  } catch (e) {
-    console.error(e);
-    currentSummary.value = listTitle || summaryToTitle(listSummary);
+    chatRef.value?.loadSession(id, data);
+    currentSummary.value = extractSessionTitle(data) || listTitle
+      || summaryToTitle(extractSessionSummary(data) || listSummary);
+  } catch {
+    if (request.signal.aborted) return;
+    historyRef.value?.restoreSelection(chatRef.value?.getVisibleSessionId() || '');
+    MessagePlugin.warning('无法打开会话，请稍后重试');
   } finally {
-    sessionLoading.value = false;
+    if (selection === request) {
+      selection = undefined;
+      sessionLoading.value = false;
+    }
   }
-};
+}
 
+/** 将正在等待服务端编号的会话置顶并选中。 */
 function onSessionPlaceholder(payload: { clientKey: string }) {
+  cancelSelection();
   closeSidePanel();
   historyRef.value?.addPlaceholderSession?.(payload.clientKey);
   currentSummary.value = '新会话';
@@ -293,52 +358,53 @@ async function onSessionFinished(payload: { sessionId: string }) {
   }
 }
 
+/** 仓库详情请求明确报告会话不存在时，才允许从原任务提示启动新分析。 */
+async function restorePreparedAnalysis(id: string, instruction: string, signal: AbortSignal) {
+  let raw: unknown;
+  try {
+    raw = await aiApi.getSession(id, signal);
+  } catch (error) {
+    // 仅在明确返回尚无会话时启动。临时断网或权限错误不能触发重复提交。
+    if (signal.aborted) return;
+    if (!(error instanceof AiHttpError && error.status === 404 && error.message === 'SESSION_NOT_FOUND')) throw error;
+    await chatRef.value?.startPreparedAnalysis(id, instruction, signal);
+    return;
+  }
+  if (signal.aborted) return;
+  const session = normalizeApiBody<Record<string, unknown>>(raw);
+  if (!session || (!Array.isArray(session.history) && !Array.isArray(session.messages))) {
+    throw new Error('invalid session response');
+  }
+  await chatRef.value?.loadPreparedAnalysis(id, instruction, session, signal);
+}
+
 /** loadRepositoryAnalysis：加载仓库分析上下文，并按会话是否存在恢复或启动分析。 */
 async function loadRepositoryAnalysis() {
   const analysisId = String(route.query.repository_analysis_id || '').trim();
   if (!analysisId) return;
+  const request = new AbortController();
+  selection = request;
+  const { signal } = request;
   try {
-    const response: any = await repositoryApi.describeRepositoryAIAnalysis({ analysis_id: analysisId });
+    const response = await repositoryApi.describeRepositoryAIAnalysis({ analysis_id: analysisId });
+    if (signal.aborted) return;
     if (!response?.analysis?.session_id || !response?.instruction) throw new Error('analysis response is incomplete');
+    const { session_id: id } = response.analysis;
+    const { instruction } = response;
     repositoryAnalysis.value = response;
     currentSummary.value = `仓库任务 ${response.context?.error_code || response.context?.task_type || ''}`.trim();
     if (route.query.repository_analysis_start === '1') {
       const query = { ...route.query };
       delete query.repository_analysis_start;
       await router.replace({ path: route.path, query });
-      await chatRef.value?.startPreparedAnalysis?.(response.analysis.session_id, response.instruction);
+      if (!signal.aborted) await chatRef.value?.startPreparedAnalysis(id, instruction, signal);
       return;
     }
-    try {
-      const raw = await aiApi.getSession(response.analysis.session_id);
-      const session = normalizeApiBody<Record<string, unknown>>(raw);
-      await chatRef.value?.loadPreparedAnalysis?.(response.analysis.session_id, response.instruction, session);
-    } catch {
-      // 首次 AI 请求发出前，预生成会话尚不存在。
-      await chatRef.value?.startPreparedAnalysis?.(response.analysis.session_id, response.instruction);
-    }
+    await restorePreparedAnalysis(id, instruction, signal);
   } catch (error: any) {
-    MessagePlugin.error(error?.msg || '加载仓库任务分析失败');
-  }
-}
-
-/** retryRepositoryTask：显式创建仓库重试任务并跟踪其执行反馈。 */
-async function retryRepositoryTask() {
-  const sourceTaskId = repositoryAnalysis.value?.analysis?.task_id;
-  const sessionId = repositoryAnalysis.value?.analysis?.session_id;
-  if (!sourceTaskId || !sessionId) return;
-  repositoryActionLoading.value = true;
-  try {
-    const response: any = await repositoryApi.retryRepositoryTask({ task_id: sourceTaskId });
-    const task = response?.task;
-    if (!task?.id) throw new Error('retry response is incomplete');
-    await appendRepositoryFeedback(task.id, 'TASK_CREATED');
-    MessagePlugin.success(`重试任务已创建：${task.id}`);
-    trackRepositoryAction(task.id);
-  } catch (error: any) {
-    MessagePlugin.error(error?.msg || '创建重试任务失败');
+    if (!signal.aborted) MessagePlugin.error(error?.msg || '加载仓库任务分析失败');
   } finally {
-    repositoryActionLoading.value = false;
+    if (selection === request) selection = undefined;
   }
 }
 
@@ -373,11 +439,32 @@ function trackRepositoryAction(taskId: string) {
   }, 5000);
 }
 
+/** retryRepositoryTask：显式创建仓库重试任务并跟踪其执行反馈。 */
+async function retryRepositoryTask() {
+  const sourceTaskId = repositoryAnalysis.value?.analysis?.task_id;
+  const sessionId = repositoryAnalysis.value?.analysis?.session_id;
+  if (!sourceTaskId || !sessionId) return;
+  repositoryActionLoading.value = true;
+  try {
+    const response: any = await repositoryApi.retryRepositoryTask({ task_id: sourceTaskId });
+    const task = response?.task;
+    if (!task?.id) throw new Error('retry response is incomplete');
+    await appendRepositoryFeedback(task.id, 'TASK_CREATED');
+    MessagePlugin.success(`重试任务已创建：${task.id}`);
+    trackRepositoryAction(task.id);
+  } catch (error: any) {
+    MessagePlugin.error(error?.msg || '创建重试任务失败');
+  } finally {
+    repositoryActionLoading.value = false;
+  }
+}
+
 onMounted(() => {
-  void bindScope();
-  void loadRepositoryAnalysis();
+  bindScope();
+  loadRepositoryAnalysis();
 });
 onBeforeUnmount(() => {
+  cancelSelection();
   if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
 });
 
@@ -386,34 +473,6 @@ const historyCollapsed = ref(true);
 const handleHistory = () => {
   historyCollapsed.value = !historyCollapsed.value;
 };
-
-/** 进展面板（工具卡片 SSE_EVENT_DETAIL 触发打开） */
-const showProgress = ref(false);
-const progressPanelTitle = ref('');
-const progressPanelBody = ref('');
-const progressPanelFormat = ref<SseEventDetailFormat>('plaintext');
-
-const openProgress = () => {
-  showProgress.value = true;
-};
-
-function openProgressWithDetail(opts: SseEventDetailOpenOptions) {
-  progressPanelTitle.value = opts.title;
-  progressPanelBody.value = opts.content;
-  progressPanelFormat.value = opts.format ?? 'plaintext';
-  openProgress();
-}
-
-/**
- * 关闭进展侧栏。原浮窗版本还会同步调整窗口宽度并平移 position，
- * 现在路由页里 main + progress 用 flex 比例分配宽度，关掉即可，无需算尺寸。
- */
-function closeSidePanel() {
-  showProgress.value = false;
-  progressPanelTitle.value = '';
-  progressPanelBody.value = '';
-  progressPanelFormat.value = 'plaintext';
-}
 
 provide('openProgress', openProgress);
 provide('backToChat', closeSidePanel);

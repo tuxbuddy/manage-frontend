@@ -2,8 +2,8 @@
 export class AiHttpError extends Error {
   readonly status: number;
 
-  constructor(status: number) {
-    super(`请求失败: ${status}`);
+  constructor(status: number, message?: string) {
+    super(message || `请求失败: ${status}`);
     this.name = 'AiHttpError';
     this.status = status;
   }

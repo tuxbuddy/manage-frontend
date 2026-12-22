@@ -839,7 +839,7 @@ function createWelcomeMessageSnapshot() {
 const sessionId = ref<string | null>(null);
 const isNewChat = ref(true);
 /** 会话内存态：用于会话切换后恢复未结束 SSE 的实时渲染 */
-const sessionLiveChatMap = ref(new Map<string, any[]>());
+const sessionLiveChatMap = new Map<string, any[]>();
 /** 侧边栏占位会话 id，收到 SSE 的 session_id 后绑定为真实 id 并清空 */
 const pendingHistoryClientKey = ref<string | null>(null);
 // 输入法组合状态
@@ -1190,17 +1190,39 @@ function expireStaleConfirmCalls(list: any[]) {
   }
 }
 
-const loadSession = (id: string, data: any) => {
-  const cached = sessionLiveChatMap.value.get(id);
-  if (cached && cached.length > 0) {
-    sessionId.value = id;
-    pendingHistoryClientKey.value = null;
-    isNewChat.value = false;
-    chatList.value = cached;
-    scrollChatListToBottom();
-    return;
-  }
+/** 取得当前正在展示的服务端编号或临时编号。 */
+function getVisibleSessionId() {
+  return sessionId.value || pendingHistoryClientKey.value || '';
+}
 
+/** 正在响应的会话只从内存恢复，尚未分配编号时也可以切回来继续查看。 */
+function resumeSession(id: string): boolean {
+  const cached = sessionLiveChatMap.get(id);
+  if (!cached) return false;
+  const pending = id.startsWith('pending-');
+  sessionId.value = pending ? null : id;
+  pendingHistoryClientKey.value = pending ? id : null;
+  isNewChat.value = false;
+  chatList.value = cached;
+  scrollChatListToBottom();
+  return true;
+}
+
+/** 移除一个会话时只释放该会话的读取器和缓存。 */
+function forgetSession(id: string) {
+  activeStreamHandles.forEach((handle) => {
+    if (handle.key !== id) return;
+    handle.controller.abort();
+    handle.reader?.cancel().catch(() => undefined);
+    activeStreamHandles.delete(handle);
+  });
+  sessionLiveChatMap.delete(id);
+  removeStreamingSessionKey(id);
+}
+
+/** 切换到正在生成的本地视图，或从服务端历史重建消息。 */
+const loadSession = (id: string, data: any) => {
+  if (resumeSession(id)) return;
   sessionId.value = id;
   pendingHistoryClientKey.value = null;
   isNewChat.value = false;
@@ -1210,35 +1232,32 @@ const loadSession = (id: string, data: any) => {
   } else {
     chatList.value = [createWelcomeMessageSnapshot()];
   }
-  sessionLiveChatMap.value.set(id, chatList.value);
   scrollChatListToBottom();
 };
 
+/** 等待模型时用户可能已切换了会话，离开后不再自动发送提示。 */
+async function startPreparedAnalysis(preparedSessionId: string, prompt: string, signal?: AbortSignal) {
+  if (isUnmounted || signal?.aborted) return;
+  clearConfirm();
+  if (!selectedModel.value) await fetchModels();
+  if (isUnmounted || signal?.aborted) return;
+  sessionId.value = preparedSessionId;
+  isNewChat.value = true;
+  inputEnter(prompt);
+}
+
 defineExpose({
   doNewChat: clearConfirm,
+  getVisibleSessionId,
+  forgetSession,
+  resumeSession,
   loadSession,
-  /** loadPreparedAnalysis：恢复由仓库任务预先建立的分析会话。 */
-  loadPreparedAnalysis: async (preparedSessionId: string, prompt: string, data: any) => {
-    const source = extractSessionHistoryMessages(data);
-    if (source.length > 0) {
-      loadSession(preparedSessionId, data);
-      return;
-    }
-    clearConfirm();
-    if (!selectedModel.value) await fetchModels();
-    sessionId.value = preparedSessionId;
-    pendingHistoryClientKey.value = null;
-    isNewChat.value = true;
-    inputEnter(prompt);
-  },
-  /** startPreparedAnalysis：使用预生成会话和上下文启动仓库分析。 */
-  startPreparedAnalysis: async (preparedSessionId: string, prompt: string) => {
-    clearConfirm();
-    if (!selectedModel.value) await fetchModels();
-    sessionId.value = preparedSessionId;
-    pendingHistoryClientKey.value = null;
-    isNewChat.value = true;
-    inputEnter(prompt);
+  startPreparedAnalysis,
+  /** 恢复仓库任务会话，只有空会话才需要发送第一条请求。 */
+  async loadPreparedAnalysis(id: string, prompt: string, data: unknown, signal?: AbortSignal) {
+    if (isUnmounted || signal?.aborted) return;
+    if (extractSessionHistoryMessages(data).length) loadSession(id, data);
+    else await startPreparedAnalysis(id, prompt, signal);
   },
 });
 
@@ -1265,6 +1284,7 @@ onBeforeUnmount(() => {
     handle.reader?.cancel().catch(() => undefined);
   });
   activeStreamHandles.clear();
+  sessionLiveChatMap.clear();
   if (scrollVisibilityRaf) {
     cancelAnimationFrame(scrollVisibilityRaf);
     scrollVisibilityRaf = 0;
@@ -1797,6 +1817,18 @@ function notifyPreparedAnalysisFailure(streamSessionId: string, message: string)
   emit('session-failed', { sessionId: streamSessionId || sessionId.value || '', message });
 }
 
+/** 释放已完成的流，保留无服务端编号的失败输入供重试。新一轮回复可能已复用同一编号。 */
+function finishStream(handle: ActiveStreamHandle, id: string | null, visible: boolean) {
+  activeStreamHandles.delete(handle);
+  if (isUnmounted || Array.from(activeStreamHandles).some((other) => other.key === handle.key)) return;
+  removeStreamingSessionKey(handle.key);
+  if (id) sessionLiveChatMap.delete(handle.key);
+  if (visible) {
+    loading.value = false;
+    if (followBottom.value) scrollChatListToBottom();
+  }
+}
+
 /** 处理原有会话流响应，并将仓库分析错误回传给调用方。 */
 const handleData = async (
   userInput: string,
@@ -1812,9 +1844,6 @@ const handleData = async (
   /** 本轮是否已经自动打开过进展面板（只在第一个工具结果时开，避免每次调用都抢焦点）。 */
   let progressAutoOpened = false;
   let streamSessionId = typeof sessionId.value === 'string' && sessionId.value ? sessionId.value : null;
-  if (streamSessionId) {
-    sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
-  }
 
   let lastItem: (typeof chatList.value)[number] | undefined;
   if (options?.continueSameAssistant && options.assistantMessageIndex != null) {
@@ -1845,6 +1874,7 @@ const handleData = async (
     return;
   }
   let streamTrackingKey = sidForStream || pkForStream;
+  sessionLiveChatMap.set(streamTrackingKey, streamChatListRef);
   addStreamingSessionKey(streamTrackingKey);
   loading.value = true;
   const controller = new AbortController();
@@ -1885,7 +1915,7 @@ const handleData = async (
       requestParams.project_id = String(projectId);
     }
     // 页面上下文（哪个页面、选中了什么）：后端包成防注入数据区注入本轮输入。
-    const pageCtx = chatPageContext();
+    const pageCtx = chatPageContext(projectId);
     const assetAgent = Number(route?.query?.asset_agent || 0);
     const assetResource = String(route?.query?.asset_resource || '');
     if (assetAgent && assetResource && projectId > 0) {
@@ -1928,7 +1958,7 @@ const handleData = async (
       throw new Error('无法获取可读流');
     }
 
-    loading.value = false;
+    if (isViewingThisStream()) loading.value = false;
 
     const reader = response.body.getReader();
     streamHandle.reader = reader;
@@ -2000,13 +2030,14 @@ const handleData = async (
                 receivedSessionId = String(jsonData.session_id);
                 if (!streamSessionId) {
                   streamSessionId = receivedSessionId;
-                  sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
+                  sessionLiveChatMap.set(streamSessionId, streamChatListRef);
                 }
                 if (
                   receivedSessionId &&
                   streamTrackingKey !== receivedSessionId &&
                   streamTrackingKey.startsWith('pending-')
                 ) {
+                  sessionLiveChatMap.delete(streamTrackingKey);
                   migrateStreamingSessionKey(streamTrackingKey, receivedSessionId);
                   streamTrackingKey = receivedSessionId;
                   streamHandle.key = receivedSessionId;
@@ -2110,7 +2141,6 @@ const handleData = async (
         isNewChat.value = false;
       }
       if (streamSessionId) {
-        sessionLiveChatMap.value.set(streamSessionId, streamChatListRef);
         emit('session-finished', { sessionId: streamSessionId });
       }
     }
@@ -2139,13 +2169,7 @@ const handleData = async (
       md.data = displayMessage;
     }
   } finally {
-    activeStreamHandles.delete(streamHandle);
-    if (!isUnmounted) {
-      loading.value = false;
-      removeStreamingSessionKey(streamTrackingKey);
-      // 收尾时思考块会折叠、表格会重排，再补一次贴底（用户上滚过则不动）。
-      if (followBottom.value) scrollChatListToBottom();
-    }
+    finishStream(streamHandle, streamSessionId, isViewingThisStream());
   }
 };
 </script>

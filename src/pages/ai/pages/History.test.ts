@@ -34,6 +34,7 @@ vi.mock('tdesign-icons-vue-next', () => ({
   DownloadIcon: { template: '<span />' },
   EditIcon: { template: '<span />' },
   StarFilledIcon: { template: '<span />' },
+  MoreIcon: { template: '<span />' },
   StarIcon: { template: '<span />' },
 }));
 
@@ -46,7 +47,11 @@ function mountHistory(keyword = '') {
         't-input': true,
         't-tooltip': true,
         't-button': true,
-        't-popconfirm': true,
+        't-popconfirm': {
+          name: 'TPopconfirm',
+          emits: ['confirm'],
+          template: '<button class="test-confirm" @click="$emit(`confirm`)"/>',
+        },
       },
     },
   });
@@ -79,6 +84,72 @@ describe('history keyword debounce lifecycle', () => {
     expect(history.getCurrentSessionId()).toBe('pending-two');
     history.bindPlaceholderToRealId('pending-two', 'two');
     expect(history.getCurrentSessionId()).toBe('two');
+    wrapper.unmount();
+  });
+
+  it('keeps pending conversations created before the first history response', async () => {
+    const initial = Promise.withResolvers<unknown>();
+    mocks.getSessionsList.mockReturnValueOnce(initial.promise);
+    const wrapper = mountHistory();
+    const history = wrapper.vm as unknown as { addPlaceholderSession(key: string): void };
+    history.addPlaceholderSession('pending-one');
+    initial.resolve({ sessions: [{ session_id: 'saved' }] });
+    await flushPromises();
+    expect(wrapper.findAll('.history-item')).toHaveLength(2);
+    expect(wrapper.findAll('.history-item.active')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('deduplicates a real id returned during the first history request', async () => {
+    const initial = Promise.withResolvers<unknown>();
+    mocks.getSessionsList.mockReturnValueOnce(initial.promise);
+    const wrapper = mountHistory();
+    const history = wrapper.vm as unknown as {
+      addPlaceholderSession(key: string): void;
+      bindPlaceholderToRealId(key: string, id: string): void;
+    };
+    history.addPlaceholderSession('pending-one');
+    history.bindPlaceholderToRealId('pending-one', 'one');
+    initial.resolve({ sessions: [{ session_id: 'one' }] });
+    await flushPromises();
+    expect(wrapper.findAll('.history-item')).toHaveLength(1);
+    expect(wrapper.findAll('.history-item.active')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('does not append a previous page to a new search result', async () => {
+    const more = Promise.withResolvers<unknown>();
+    mocks.getSessionsList.mockResolvedValueOnce({
+      sessions: Array.from({ length: 50 }, (_, index) => ({ session_id: String(index) })),
+    }).mockReturnValueOnce(more.promise);
+    mocks.searchSessions.mockResolvedValueOnce({ sessions: [{ session_id: 'only-result' }] });
+    const wrapper = mountHistory();
+    await flushPromises();
+    await wrapper.get('.history-list').trigger('scroll');
+    expect(mocks.getSessionsList).toHaveBeenCalledTimes(2);
+    await wrapper.setProps({ keyword: 'new' });
+    await vi.advanceTimersByTimeAsync(301);
+    await flushPromises();
+    more.resolve({ sessions: [{ session_id: 'old-page' }] });
+    await flushPromises();
+    expect(wrapper.findAll('.history-item')).toHaveLength(1);
+    await wrapper.get('.session-content').trigger('click');
+    expect(wrapper.emitted('select')?.[0]?.[0]).toBe('only-result');
+    wrapper.unmount();
+  });
+
+  it('does not reset the visible conversation when deleting a different row', async () => {
+    mocks.getSessionsList.mockResolvedValueOnce({ sessions: [{ session_id: 'a' }, { session_id: 'b' }] });
+    const wrapper = mountHistory();
+    await flushPromises();
+    const [first, second] = wrapper.findAll('.history-item');
+    await second.get('.session-content').trigger('click');
+    await first.get('.session-more').trigger('click');
+    await first.get('.test-confirm').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('delete')).toEqual([['a']]);
+    expect(wrapper.emitted('new-chat')).toBeUndefined();
+    expect(wrapper.findAll('.history-item.active')).toHaveLength(1);
     wrapper.unmount();
   });
 

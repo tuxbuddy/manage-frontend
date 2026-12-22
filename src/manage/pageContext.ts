@@ -7,8 +7,10 @@
  */
 import { onMounted, onUnmounted, watchEffect } from 'vue';
 import type { RouteLocationNormalized } from 'vue-router';
+import { AUTH_MODE, manageSession } from './auth';
 
 export interface PageContext {
+  userId: number;
   name: string;
   title: string;
   path: string;
@@ -45,7 +47,7 @@ const MAX_AGE_MS = 30 * 60 * 1000;
 
 function persist(ctx: PageContext | null): void {
   try {
-    if (!ctx) {
+    if (!ctx || AUTH_MODE === 'cookie') {
       sessionStorage.removeItem(STORAGE_KEY);
       return;
     }
@@ -56,19 +58,48 @@ function persist(ctx: PageContext | null): void {
 }
 
 function restore(): PageContext | null {
+  if (AUTH_MODE === 'cookie') {
+    persist(null);
+    return null;
+  }
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PageContext;
-    if (!parsed?.path || Date.now() - (parsed.updatedAt || 0) > MAX_AGE_MS) return null;
+    if (!parsed?.path || !parsed.query || !parsed.userId || !Number.isFinite(parsed.updatedAt)) return null;
     return parsed;
   } catch {
     return null;
   }
 }
 
-/** 刷新 AI 页后仍要知道"刚才在哪个页面"：所以初值从 sessionStorage 恢复。 */
+/** Cookie 会话仅使用内存。旧版 storage 模式可在当前标签页刷新后恢复。 */
 let current: PageContext | null = restore();
+
+/** 退出或换人后不保留上一位用户的页面选择。 */
+function resetContext(): void {
+  current = null;
+  persist(null);
+}
+
+function activeContext(): PageContext | null {
+  if (!current) return null;
+  const age = Date.now() - current.updatedAt;
+  if (current.userId !== manageSession.user()?.id || age < 0 || age >= MAX_AGE_MS) {
+    resetContext();
+    return null;
+  }
+  return current;
+}
+
+function forProject(projectId: number): PageContext | null {
+  const ctx = activeContext();
+  if (!ctx || ctx.dismissed) return null;
+  if (ctx.projectId !== undefined && ctx.projectId !== projectId) return null;
+  const selected = ctx.selection?.project_id;
+  if (selected !== undefined && Number(selected) !== projectId) return null;
+  return ctx;
+}
 
 function pickQuery(query: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -81,14 +112,35 @@ function pickQuery(query: Record<string, unknown>): Record<string, string> {
 
 /** recordPageContext 由 router.afterEach 调用；AI 页/登录页不入栈。 */
 export function recordPageContext(route: RouteLocationNormalized): void {
-  if (!route || route.path.startsWith(AI_PATH) || route.path === LOGIN_PATH) return;
+  if (!route || route.path.startsWith(AI_PATH)) return;
+  const userId = manageSession.user()?.id;
+  if (!userId || route.path === LOGIN_PATH || route.path.startsWith('/manage/sso/')) {
+    resetContext();
+    return;
+  }
   const query = pickQuery(route.query as Record<string, unknown>);
   current = {
+    userId,
     name: String(route.name || route.path),
     title: String((route.meta?.title as string) || route.name || ''),
     path: route.path,
     projectId: query.project_id ? Number(query.project_id) : undefined,
     query,
+    updatedAt: Date.now(),
+  };
+  persist(current);
+}
+
+/** publishPageSelection 页面主动登记选中对象；path 用于防止已离开的页面覆盖上下文。 */
+export function publishPageSelection(
+  selection: Record<string, unknown> | null,
+  path?: string,
+): void {
+  const ctx = activeContext();
+  if (!ctx || (path && ctx.path !== path)) return;
+  current = {
+    ...ctx,
+    selection: selection ? { ...selection } : undefined,
     updatedAt: Date.now(),
   };
   persist(current);
@@ -116,46 +168,33 @@ export function usePublishSelection(
 
 /** clearPageSelection 用户点掉"参考当前页面"：本轮对话不再带页面上下文。 */
 export function clearPageSelection(): void {
-  if (!current) return;
-  current = { ...current, selection: undefined, dismissed: true, updatedAt: Date.now() };
+  const ctx = activeContext();
+  if (!ctx) return;
+  current = { ...ctx, selection: undefined, dismissed: true, updatedAt: Date.now() };
   persist(current);
 }
 
 /** pageContextLabel 页头展示用的一行摘要；空串 = 没有可参考的页面。 */
-export function pageContextLabel(): string {
-  const ctx = current;
-  if (!ctx || ctx.dismissed) return '';
+export function pageContextLabel(projectId: number): string {
+  const ctx = forProject(projectId);
+  if (!ctx) return '';
   const sel = ctx.selection || {};
   const parts = [sel.name, sel.ip, sel.status, sel.kind, ctx.query.keyword]
     .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
     .map(String);
-  if (parts.length > 0) return ctx.title + '：' + parts.slice(0, 3).join(' / ');
+  if (parts.length > 0) return `${ctx.title}：${parts.slice(0, 3).join(' / ')}`;
   return ctx.title;
 }
 
-/** publishPageSelection 页面主动登记选中对象；path 用于防止已离开的页面覆盖上下文。 */
-export function publishPageSelection(
-  selection: Record<string, unknown> | null,
-  path?: string,
-): void {
-  if (!current) return;
-  if (path && current.path !== path) return;
-  current = {
-    ...current,
-    selection: selection ? { ...selection } : undefined,
-    updatedAt: Date.now(),
-  };
-  persist(current);
-}
-
 export function getPageContext(): PageContext | null {
-  return current ? { ...current } : null;
+  const ctx = activeContext();
+  return ctx ? { ...ctx } : null;
 }
 
 /** chatPageContext 组装对话请求字段；无上下文返回 null。 */
-export function chatPageContext(): { pageName: string; pageData: string } | null {
-  const ctx = current;
-  if (!ctx || ctx.dismissed) return null;
+export function chatPageContext(projectId: number): { pageName: string; pageData: string } | null {
+  const ctx = forProject(projectId);
+  if (!ctx) return null;
   const data: Record<string, unknown> = { path: ctx.path };
   if (Object.keys(ctx.query).length > 0) data.query = ctx.query;
   if (ctx.selection) data.selection = ctx.selection;

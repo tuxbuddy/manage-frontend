@@ -17,35 +17,58 @@
         :key="session.session_id"
         class="history-item"
         :class="{ active: currentSession === session.session_id }"
-        @click="selectSession(session)"
+        @keydown.esc="actionsId = ''"
       >
-        <div class="session-content">
-          <!-- 就地重命名：回车/失焦提交，空标题取消 -->
-          <t-input
-            v-if="renamingId === session.session_id"
-            v-model="renameValue"
-            size="small"
-            autofocus
-            @enter="commitRename"
-            @blur="commitRename"
-          />
-          <!-- 标题取后端 title（首问生成）；存量会话回退到 summary 的首行 -->
-          <HistorySessionTitle v-else :text="sessionDisplayTitle(session)" />
-        </div>
-        <div class="session-actions">
-          <t-tooltip :content="isPinned(session.session_id, session) ? '取消置顶' : '置顶'">
-            <t-button variant="text" size="small" @click.stop="togglePin(session.session_id)">
+        <t-input
+          v-if="renamingId === session.session_id"
+          v-model="renameValue"
+          size="small"
+          autofocus
+          @enter="commitRename"
+          @blur="commitRename"
+          @keydown.esc="renamingId = ''"
+        />
+        <template v-else>
+          <button
+            type="button"
+            class="session-content"
+            :aria-current="currentSession === session.session_id || undefined"
+            @click="selectSession(session)"
+          >
+            <history-session-title :text="sessionDisplayTitle(session)" />
+          </button>
+          <button
+            class="session-more"
+            type="button"
+            :aria-label="`会话操作 ${sessionDisplayTitle(session)}`"
+            :aria-expanded="actionsId === session.session_id"
+            @click="actionsId = actionsId === session.session_id ? '' : session.session_id"
+          >
+            <more-icon />
+          </button>
+        </template>
+        <div v-if="actionsId === session.session_id" class="session-actions">
+          <t-tooltip
+            v-if="!session.session_id.startsWith('pending-')"
+            :content="isPinned(session.session_id, session) ? '取消置顶' : '置顶'"
+          >
+            <t-button
+              variant="text"
+              size="small"
+              :aria-label="isPinned(session.session_id, session) ? '取消置顶' : '置顶'"
+              @click.stop="togglePin(session.session_id)"
+            >
               <star-filled-icon v-if="isPinned(session.session_id, session)" />
               <star-icon v-else />
             </t-button>
           </t-tooltip>
-          <t-tooltip content="重命名">
-            <t-button variant="text" size="small" @click.stop="startRename(session)">
+          <t-tooltip v-if="!session.session_id.startsWith('pending-')" content="重命名">
+            <t-button variant="text" size="small" aria-label="重命名" @click.stop="startRename(session)">
               <edit-icon />
             </t-button>
           </t-tooltip>
-          <t-tooltip content="导出 Markdown">
-            <t-button variant="text" size="small" @click.stop="exportSession(session)">
+          <t-tooltip v-if="!session.session_id.startsWith('pending-')" content="导出 Markdown">
+            <t-button variant="text" size="small" aria-label="导出 Markdown" @click.stop="exportSession(session)">
               <download-icon />
             </t-button>
           </t-tooltip>
@@ -55,7 +78,7 @@
             :popup-props="{ placement: 'right' }"
             @confirm="deleteSession(session.session_id)"
           >
-            <t-button variant="text" size="small" @click.stop>
+            <t-button variant="text" size="small" aria-label="删除会话" @click.stop>
               <delete-icon />
             </t-button>
           </t-popconfirm>
@@ -71,7 +94,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 
-import { DeleteIcon, DownloadIcon, EditIcon, StarFilledIcon, StarIcon } from 'tdesign-icons-vue-next';
+import { DeleteIcon, DownloadIcon, EditIcon, MoreIcon, StarFilledIcon, StarIcon } from 'tdesign-icons-vue-next';
 import { MessagePlugin } from 'tdesign-vue-next';
 import HistorySessionTitle from '@/pages/ai/components/HistorySessionTitle.vue';
 import aiApi from '@/service/ai';
@@ -85,6 +108,8 @@ interface Session {
   pinned?: boolean;
 }
 
+defineOptions({ name: 'ChatHistory' });
+
 const props = withDefaults(defineProps<{ keyword?: string }>(), {
   keyword: '',
 });
@@ -95,6 +120,7 @@ const loading = ref(false);
 const loadingMore = ref(false);
 const sessions = ref<Session[]>([]);
 const currentSession = ref('');
+const actionsId = ref('');
 const page = ref(1);
 /** 是否可能还有下一页（本页满 limit 条则继续尝试加载） */
 const hasMore = ref(true);
@@ -126,45 +152,72 @@ function isSearchMode(): boolean {
   return trimmedKeyword().length > 0;
 }
 
+const PINNED_KEY = 'AI_PINNED_SESSIONS';
+
+/** 恢复本地置顶列表，缓存不可读时按空列表处理。 */
+function readPinned(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINNED_KEY) || '[]');
+    return Array.isArray(raw) ? raw.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+const pinnedIds = ref<string[]>(readPinned());
+
+/** 更新置顶顺序并尝试在浏览器保存。 */
+function writePinned(next: string[]) {
+  pinnedIds.value = next;
+  try {
+    localStorage.setItem(PINNED_KEY, JSON.stringify(next));
+  } catch {
+    // 无 storage（隐私模式/单测）：置顶仅本次会话生效。
+  }
+}
+
+/** 已置顶 = 本地标记或服务端 pinned（服务端为准，本地只是老后端/离线降级）。 */
+function isPinned(id: string, session?: Session): boolean {
+  if (session?.pinned) return true;
+  return pinnedIds.value.includes(id);
+}
+
+/** 用服务端返回的 pinned 覆盖本地缓存：换设备/换浏览器也能看到同样的置顶。 */
+function syncPinnedFromServer(list: Session[]) {
+  if (!list.some((s) => Object.prototype.hasOwnProperty.call(s, 'pinned'))) return;
+  writePinned(list.filter((s) => s.pinned).map((s) => s.session_id));
+}
+
 /** 按当前搜索条件重新读取第一页会话。 */
 const getSessionList = async () => {
-  const seq = ++fetchSeq;
+  fetchSeq += 1;
+  const seq = fetchSeq;
   loading.value = true;
+  loadingMore.value = false;
   page.value = 1;
   hasMore.value = true;
   emit('changeLoading', true);
+  const previous = new Set(sessions.value.map((row) => row.session_id));
   try {
-    const kw = trimmedKeyword();
-    let list: Session[];
-    if (kw) {
-      const data = await aiApi.searchSessions({
-        keyword: kw,
-        limit: PAGE_LIMIT,
-      });
-      list = parseSessionsPayload(data);
-      if (seq !== fetchSeq) return;
-      sessions.value = list;
-      syncPinnedFromServer(list);
-      hasMore.value = false;
-    } else {
-      const data = await aiApi.getSessionsList({
-        page: 1,
-        limit: PAGE_LIMIT,
-      });
-      list = parseSessionsPayload(data);
-      if (seq !== fetchSeq) return;
-      sessions.value = list;
-      syncPinnedFromServer(list);
-      hasMore.value = list.length >= PAGE_LIMIT;
-    }
-  } catch (e) {
+    const keyword = trimmedKeyword();
+    const data = keyword
+      ? await aiApi.searchSessions({ keyword, limit: PAGE_LIMIT })
+      : await aiApi.getSessionsList({ page: 1, limit: PAGE_LIMIT });
+    if (seq !== fetchSeq) return;
+    const list = parseSessionsPayload(data);
+    // 读取第一页期间可能创建或绑定了新对话，合并时以已返回的服务端编号去重。
+    const returned = new Set(list.map((row) => row.session_id));
+    const added = sessions.value.filter(({ session_id: id }) =>
+      !returned.has(id) && (id.startsWith('pending-') || !previous.has(id)));
+    sessions.value = [...added, ...list];
+    syncPinnedFromServer(list);
+    hasMore.value = !keyword && list.length >= PAGE_LIMIT;
+  } catch {
     if (seq === fetchSeq) {
-      sessions.value = [];
+      sessions.value = sessions.value.filter(({ session_id: id }) => id.startsWith('pending-') || !previous.has(id));
       hasMore.value = false;
-      // 失败与「暂无会话」视觉相同会误导用户以为没有历史——补一条可见提示
       MessagePlugin.warning('会话列表加载失败（AI 服务可能未运行），请稍后重试');
     }
-    console.error(e);
   } finally {
     if (seq === fetchSeq) {
       loading.value = false;
@@ -177,6 +230,7 @@ const getSessionList = async () => {
 const loadMoreSessions = async () => {
   if (isSearchMode()) return;
   if (!hasMore.value || loadingMore.value || loading.value) return;
+  const seq = fetchSeq;
   const nextPage = page.value + 1;
   loadingMore.value = true;
   try {
@@ -184,6 +238,7 @@ const loadMoreSessions = async () => {
       page: nextPage,
       limit: PAGE_LIMIT,
     });
+    if (seq !== fetchSeq || isSearchMode()) return;
     const list = parseSessionsPayload(data);
     if (list.length === 0) {
       hasMore.value = false;
@@ -202,21 +257,22 @@ const loadMoreSessions = async () => {
       }
     }
   } catch (e) {
-    console.error(e);
+    if (seq === fetchSeq) console.error(e);
   } finally {
-    loadingMore.value = false;
+    if (seq === fetchSeq) loadingMore.value = false;
   }
 };
 
 /** 距底部阈值（px）内触发加载更多 */
 const SCROLL_LOAD_THRESHOLD = 48;
 
+/** 列表接近底部时按页加载，搜索模式只显示匹配的结果。 */
 function onListScroll() {
   const el = listRef.value;
   if (!el || !hasMore.value || loadingMore.value || loading.value) return;
   const { scrollTop, clientHeight, scrollHeight } = el;
   if (scrollTop + clientHeight >= scrollHeight - SCROLL_LOAD_THRESHOLD) {
-    void loadMoreSessions();
+    loadMoreSessions();
   }
 }
 
@@ -234,30 +290,39 @@ function clearKeywordDebounce() {
 watch(
   () => props.keyword,
   () => {
+    fetchSeq += 1;
+    loadingMore.value = false;
     clearKeywordDebounce();
     keywordDebounceTimer = setTimeout(() => {
       keywordDebounceTimer = null;
-      void getSessionList();
+      getSessionList();
     }, KEYWORD_DEBOUNCE_MS);
   },
 );
 
 // 组件卸载后撤销未触发的搜索防抖，避免销毁后仍补发一次列表请求。
 onBeforeUnmount(() => {
+  fetchSeq += 1;
   clearKeywordDebounce();
 });
 
 onMounted(() => {
-  void getSessionList();
+  getSessionList();
 });
 
+/** 详情失败时恢复可见会话的选中状态并关闭操作区。 */
+function restoreSelection(id: string) {
+  actionsId.value = '';
+  currentSession.value = id;
+}
+
+/** 清除当前选择，保留历史和后台会话。 */
 const clearSelection = () => {
-  currentSession.value = '';
+  restoreSelection('');
 };
 
-const hasSelectedSession = () => {
-  return currentSession.value !== '';
-};
+/** 判断当前历史列表是否有选中项。 */
+const hasSelectedSession = () => currentSession.value !== '';
 
 /** 新会话占位（与 Chat 内 pending-* 一致）：置顶、选中、summary 为「新会话」 */
 function addPlaceholderSession(clientKey: string) {
@@ -310,6 +375,7 @@ function getCurrentSessionId() {
 }
 
 defineExpose({
+  restoreSelection,
   clearSelection,
   hasSelectedSession,
   getSessionList,
@@ -320,41 +386,6 @@ defineExpose({
   getCurrentSessionId,
 });
 // ---------- 置顶 / 重命名 / 导出 ----------
-
-const PINNED_KEY = 'AI_PINNED_SESSIONS';
-const pinnedIds = ref<string[]>(readPinned());
-
-/** 恢复本地置顶列表，缓存不可读时按空列表处理。 */
-function readPinned(): string[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PINNED_KEY) || '[]');
-    return Array.isArray(raw) ? raw.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** 更新置顶顺序并尝试在浏览器保存。 */
-function writePinned(next: string[]) {
-  pinnedIds.value = next;
-  try {
-    localStorage.setItem(PINNED_KEY, JSON.stringify(next));
-  } catch {
-    // 无 storage（隐私模式/单测）：置顶仅本次会话生效。
-  }
-}
-
-/** 已置顶 = 本地标记或服务端 pinned（服务端为准，本地只是老后端/离线降级）。 */
-function isPinned(id: string, session?: Session): boolean {
-  if (session?.pinned) return true;
-  return pinnedIds.value.includes(id);
-}
-
-/** 用服务端返回的 pinned 覆盖本地缓存：换设备/换浏览器也能看到同样的置顶。 */
-function syncPinnedFromServer(list: Session[]) {
-  if (!list.some((s) => Object.prototype.hasOwnProperty.call(s, 'pinned'))) return;
-  writePinned(list.filter((s) => s.pinned).map((s) => s.session_id));
-}
 
 /**
  * 切换置顶：本地先变（按钮立刻响应），服务端失败再回滚并提示。
@@ -391,6 +422,7 @@ const renameValue = ref('');
 
 /** 以当前会话标题初始化重命名输入框。 */
 function startRename(session: Session) {
+  actionsId.value = '';
   renamingId.value = session.session_id;
   renameValue.value = sessionDisplayTitle(session);
   nextTick(() => {
@@ -420,13 +452,12 @@ function markdownFromMessages(sessionId: string, payload: unknown): string {
   const data = (payload || {}) as Record<string, unknown>;
   const list = Array.isArray(data.messages) ? data.messages : [];
   const lines = [`# 会话 ${sessionId}`, '', `> 导出时间 ${new Date().toLocaleString()}`, ''];
-  for (const raw of list as Array<Record<string, unknown>>) {
+  const labels = new Map([['user', '用户'], ['assistant', '助手'], ['tool', '工具结果']]);
+  list.forEach((raw: Record<string, unknown>) => {
     const role = String(raw.role || '');
     const content = typeof raw.content === 'string' ? raw.content.trim() : '';
-    if (!content) continue;
-    const label = role === 'user' ? '用户' : role === 'assistant' ? '助手' : role === 'tool' ? '工具结果' : role;
-    lines.push(`## ${label}`, '', content, '');
-  }
+    if (content) lines.push(`## ${labels.get(role) || role}`, '', content, '');
+  });
   return lines.join('\n');
 }
 
@@ -449,27 +480,22 @@ async function exportSession(session: Session) {
 
 /** 将选中的对话及列表摘要传递给聊天窗口。 */
 const selectSession = (session: Session) => {
+  actionsId.value = '';
   currentSession.value = session.session_id;
   emit('select', session.session_id, session.title ?? '', session.summary ?? '');
 };
 /** 处理历史会话删除和列表更新。 */
 const deleteSession = async (id: string) => {
-  if (id.startsWith('pending-')) {
-    sessions.value = sessions.value.filter((s) => s.session_id !== id);
+  try {
+    if (!id.startsWith('pending-')) await aiApi.deleteSession(id);
+    sessions.value = sessions.value.filter((session) => session.session_id !== id);
+    if (actionsId.value === id) actionsId.value = '';
+    emit('delete', id);
     if (currentSession.value === id) {
-      currentSession.value = '';
+      clearSelection();
       emit('new-chat');
     }
-    return;
-  }
-  try {
-    await aiApi.deleteSession(id);
-    sessions.value = sessions.value.filter((s) => s.session_id !== id);
-    currentSession.value = '';
-    emit('new-chat');
   } catch (e) {
-    console.error(e);
-    // 删除失败必须给反馈：此前静默吞掉，用户点确定后列表毫无变化。
     MessagePlugin.error(e instanceof Error ? e.message : '删除对话失败');
   }
 };
@@ -495,16 +521,16 @@ const deleteSession = async (id: string) => {
 }
 
 .history-item {
-  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 8px 6px;
-  cursor: pointer;
+  padding: 3px 4px;
   margin: 0 8px;
   border-radius: var(--td-radius-medium);
 }
 
-.history-item:hover {
+.history-item:hover,
+.history-item:focus-within {
   background: var(--chat-history-item-hover);
 }
 
@@ -512,39 +538,42 @@ const deleteSession = async (id: string) => {
   background: var(--chat-history-item-active);
 }
 
-.session-content {
-  flex: 1;
-  overflow: hidden;
-  padding: 0px 4px;
-  display: flex;
-  align-items: center;
-}
-
-.history-item:hover .session-content {
-  padding-right: 28px;
-}
-
-.session-title {
-  font-size: 12px;
+.session-content,
+.session-more {
+  padding: 0 4px;
+  height: 32px;
+  background: transparent;
   color: var(--chat-history-text-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  border: 0;
+  border-radius: var(--td-radius-small);
+  cursor: pointer;
+}
+
+.session-content {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: left;
+}
+
+.session-more {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  font-size: 16px;
+}
+
+.session-more:hover,
+.session-more[aria-expanded='true'] {
+  background: var(--td-bg-color-container);
+  color: var(--td-brand-color);
 }
 
 .session-actions {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-
-.history-item:hover .session-actions {
-  opacity: 1;
-  pointer-events: auto;
+  display: flex;
+  flex: 0 0 100%;
+  justify-content: space-evenly;
+  flex-wrap: wrap;
+  padding-bottom: 2px;
 }
 
 .history-load-more {

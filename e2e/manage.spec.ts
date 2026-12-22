@@ -804,14 +804,59 @@ test('中继管理页控制面签发证书来源、状态展示与一键签发',
   await expect(page.getByText('签发并下发（运维任务 #555）', { exact: false }).first()).toBeVisible();
 });
 
-test('AI 智能助手聊天窗渲染欢迎页', async ({ page, request }) => {
+test('AI 智能助手欢迎页及历史会话切换使用最后选择的内容', async ({ page, request }) => {
   const seed = await seedConsole(request);
   await loginAsSeededUser(page, seed);
-  // 旧 AI 入口收敛到 /manage/ai（聊天窗按需加载，稍等异步组件就绪）
+  // 独立 AI 服务不随临时 Manage 启动。控制两个详情响应的顺序，复现快速切换会话。
+  const waiting = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
+  const unexpected: string[] = [];
+  const sessions = [{ session_id: 'first', title: '集群监控' }, { session_id: 'second', title: '发布验证' }];
+  await page.route('**/api/v2/ai/**', async (route) => {
+    const url = new URL(route.request().url());
+    const ok = (data: object) => route.fulfill({ json: { code: 0, data } });
+    if (url.pathname.endsWith('/models')) return ok({ models: [{ id: 'test', name: '测试模型' }] });
+    if (url.pathname.endsWith('/suggested-questions')) return ok({ questions: [] });
+    if (url.pathname.endsWith('/sessions')) return ok({ sessions });
+    if (url.pathname.endsWith('/sessions/detail')) {
+      const id = url.searchParams.get('session_id');
+      if (id === 'first') {
+        requested.resolve();
+        await waiting.promise;
+        return ok({ title: '旧记录', history: [] });
+      }
+      if (id === 'second') return ok({ session: { title: '联调验收' }, messages: [{ role: 'user', content: '检查研发环境' }] });
+    }
+    unexpected.push(url.pathname);
+    return route.fulfill({ status: 404 });
+  });
   await page.goto('/#/manage/ai');
   await expect(page.getByText('欢迎使用 AI 智能助手', { exact: false }).first()).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('历史记录')).toBeVisible();
-  await expect(page.getByText('新增会话')).toBeVisible();
+  await page.getByText('历史记录', { exact: true }).click();
+  const rows = page.locator('.history-item');
+  await expect(rows).toHaveCount(2);
+  try {
+    await rows.filter({ hasText: '集群监控' }).click();
+    await expect(page.locator('.history-item.active')).toContainText('集群监控');
+    await requested.promise;
+    await rows.filter({ hasText: '发布验证' }).click();
+    await expect(page.locator('.header-title-text')).toHaveText('联调验收');
+  } finally {
+    waiting.resolve();
+  }
+  await expect(page.locator('.history-item.active')).toContainText('发布验证');
+  await expect(page.getByText('检查研发环境', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.header-title-text')).toHaveText('联调验收');
+  const actions = page.getByRole('button', { name: '会话操作 集群监控' });
+  await actions.click();
+  await expect(page.getByRole('button', { name: '重命名', exact: true })).toBeVisible();
+  await expect(page.locator('.history-item.active')).toContainText('发布验证');
+  await actions.press('Escape');
+  await expect(actions).toHaveAttribute('aria-expanded', 'false');
+  await page.getByText('新增会话', { exact: true }).click();
+  await expect(page.locator('.history-item.active')).toHaveCount(0);
+  await expect(page.locator('.header-title-text')).toHaveCount(0);
+  expect(unexpected).toEqual([]);
 });
 
 test('业务归属只统计当前页，翻页更新批次，异常可重试且停用后回到主机', async ({ page }) => {

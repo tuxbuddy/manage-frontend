@@ -66,7 +66,11 @@ describe('AI chat stream cleanup', () => {
       },
     });
     try {
-      const chat = wrapper.vm as unknown as { doNewChat: () => void };
+      const chat = wrapper.vm as unknown as {
+        doNewChat(): void;
+        getVisibleSessionId(): string;
+        resumeSession(id: string): boolean;
+      };
       const send = async (text: string) => {
         wrapper.findComponent(TChatSenderStub).vm.$emit('send', text);
         await flushPromises();
@@ -76,15 +80,24 @@ describe('AI chat stream cleanup', () => {
       await send('two');
       const keys = wrapper.emitted<[{ clientKey: string }]>('session-placeholder')!.map(([item]) => item.clientKey);
       expect(new Set(keys).size).toBe(2);
+      expect(chat.resumeSession(keys[0])).toBe(true);
+      expect(chat.getVisibleSessionId()).toBe(keys[0]);
+      expect(chat.resumeSession(keys[1])).toBe(true);
+      expect(chat.getVisibleSessionId()).toBe(keys[1]);
       const first = 'event: data\ndata: {"session_id":"one"}\n\nevent: text\ndata: {"delta":"background"}\n\n';
       const second = 'event: text\ndata: {"delta":"foreground"}\nevent: data\ndata: {"session_id":"two"}\n';
       pending[0].resolve({ done: false, value: new TextEncoder().encode(first) });
       await flushPromises();
+      expect(chat.resumeSession(keys[0])).toBe(false);
+      expect(chat.getVisibleSessionId()).toBe(keys[1]);
       pending[1].resolve({ done: false, value: new TextEncoder().encode(second) });
       await vi.waitFor(() => expect(wrapper.emitted('session-bound')).toEqual([
         [{ clientKey: keys[0], sessionId: 'one' }],
         [{ clientKey: keys[1], sessionId: 'two' }],
       ]));
+      expect(chat.getVisibleSessionId()).toBe('two');
+      expect(chat.resumeSession('one')).toBe(false);
+      expect(chat.resumeSession('two')).toBe(false);
     } finally {
       wrapper.unmount();
     }
