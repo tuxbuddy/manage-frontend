@@ -1,4 +1,4 @@
-ARG RUNTIME_IMAGE=docker.io/opencloudos/opencloudos9-minimal:9.6-v20260714
+ARG RUNTIME_IMAGE=docker.io/opencloudos/opencloudos9-minimal:9.6-v20261124
 FROM ${RUNTIME_IMAGE}
 ENV ENTRY=/home
 ENV DEST=/usr/share/nginx/html
