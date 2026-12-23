@@ -7,7 +7,7 @@
 
     <el-row :gutter="16">
       <el-col :span="12">
-        <CardInfo card-title="业务层级">
+        <card-info card-title="业务层级">
           <div class="org-toolbar">
             <el-input
               v-model="businessForm.name"
@@ -53,10 +53,10 @@
               <el-button size="small" type="danger" plain @click="confirmRemoveBusiness(row)">删除</el-button>
             </template>
           </MTable>
-        </CardInfo>
+        </card-info>
       </el-col>
       <el-col :span="12">
-        <CardInfo card-title="部门">
+        <card-info card-title="部门">
           <div class="org-toolbar">
             <el-input
               v-model="departmentName"
@@ -96,7 +96,7 @@
               <el-button size="small" type="danger" plain @click="confirmRemoveDepartment(row)">删除</el-button>
             </template>
           </MTable>
-        </CardInfo>
+        </card-info>
       </el-col>
     </el-row>
   </div>
@@ -110,6 +110,8 @@ import { DialogPlugin } from '@/manage/confirm';
 import { orgApi, type BusinessNode, type DepartmentNode } from '@/manage/api';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
+
+defineOptions({ name: 'ManageOrganization' });
 
 const { projectId, bindScope } = useProjectScope();
 const business = ref<BusinessNode[]>([]);
@@ -146,11 +148,6 @@ const ERROR_TEXT: Record<string, string> = {
   'project admin required': '需要项目管理员权限',
   'super admin required': '需要超级管理员权限',
 };
-function errorText(error: any, fallback: string): string {
-  const raw = String(error?.message || '').trim();
-  return ERROR_TEXT[raw] || raw || fallback;
-}
-
 // 层级缩进：让平铺列表也能看出父子关系。
 function indentStyle(row: { level?: number }) {
   const level = Number(row.level || 1);
@@ -200,6 +197,17 @@ async function addBusiness() {
     notifyError(error, '新增失败', ERROR_TEXT);
   }
 }
+
+async function removeBusiness(row: BusinessNode) {
+  try {
+    await orgApi.removeBusiness(row.id);
+    await loadBusiness();
+    MessagePlugin.success('删除成功');
+  } catch (error: any) {
+    notifyError(error, '删除失败', ERROR_TEXT);
+  }
+}
+
 function confirmRemoveBusiness(row: BusinessNode) {
   DialogPlugin.confirm({
     header: '删除业务层级',
@@ -210,15 +218,7 @@ function confirmRemoveBusiness(row: BusinessNode) {
     },
   });
 }
-async function removeBusiness(row: BusinessNode) {
-  try {
-    await orgApi.removeBusiness(row.id);
-    await loadBusiness();
-    MessagePlugin.success('删除成功');
-  } catch (error: any) {
-    notifyError(error, '删除失败', ERROR_TEXT);
-  }
-}
+
 async function loadDepartments() {
   try {
     const data = await orgApi.listDepartments();
@@ -246,6 +246,17 @@ async function addDepartment() {
     notifyError(error, '新增失败', ERROR_TEXT);
   }
 }
+
+async function removeDepartment(row: DepartmentNode) {
+  try {
+    await orgApi.removeDepartment(row.id);
+    await loadDepartments();
+    MessagePlugin.success('删除成功');
+  } catch (error: any) {
+    notifyError(error, '删除失败', ERROR_TEXT);
+  }
+}
+
 function confirmRemoveDepartment(row: DepartmentNode) {
   DialogPlugin.confirm({
     header: '删除部门',
@@ -255,15 +266,6 @@ function confirmRemoveDepartment(row: DepartmentNode) {
       await removeDepartment(row);
     },
   });
-}
-async function removeDepartment(row: DepartmentNode) {
-  try {
-    await orgApi.removeDepartment(row.id);
-    await loadDepartments();
-    MessagePlugin.success('删除成功');
-  } catch (error: any) {
-    notifyError(error, '删除失败', ERROR_TEXT);
-  }
 }
 
 onMounted(async () => {

@@ -55,7 +55,9 @@ const crumbs = computed<Crumb[]>(() => {
   const metaTitle = (route.meta?.title as string | undefined) || '';
   // /manage/projects/list 是部门列表，与 /manage/projects（部门信息）区分标题。
   const isProjectList = page === 'projects' && segments[2] === 'list';
-  const title = route.path === '/manage/instances' && route.query.view === 'ownership' ? '业务归属' : isProjectList ? '全部部门' : TITLES[page] || metaTitle || decodeURIComponent(page);
+  const ownership = route.path === '/manage/instances' && route.query.view === 'ownership';
+  const pageTitle = isProjectList ? '全部部门' : TITLES[page] || metaTitle || decodeURIComponent(page);
+  const title = ownership ? '业务归属' : pageTitle;
   // 分组根节点由 nav.ts 推导（issue #10）：菜单重组后面包屑自动跟随。
   const root = navRootOf(page);
   // 列表页自身就是终点，不再追加「详情」级（此前会渲染出「全部部门 > 全部部门」）。

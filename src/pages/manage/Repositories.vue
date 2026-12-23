@@ -35,7 +35,7 @@
       </el-space>
     </div>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters">
+    <search-box show-reset @query="reload" @reset="clearFilters">
       <el-form-item label="包格式">
         <el-select v-model="formatFilter" clearable :options="formatOptions" style="width: 140px"/>
       </el-form-item>
@@ -48,7 +48,7 @@
       <el-form-item label="关键字">
         <el-input v-model="keyword" clearable placeholder="名称或描述" @enter="reload"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <MTable row-key="id" :data="repos" :columns="columns" :loading="loading" stripe hover>
       <template #empty>
@@ -83,10 +83,11 @@
       </template>
     </MTable>
     <el-pagination
-      v-model="page"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="total"
-      :page-size-options="[20, 50]"
+      layout="total, sizes, prev, pager, next"
+      :page-sizes="[20, 50]"
       style="margin-top: 12px; justify-content: flex-end"
       @change="applyLocalFilters"/>
 
@@ -175,7 +176,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
@@ -191,7 +192,8 @@ import { useProjectScope } from '@/manage/projectScope';
 import { fetchAllPages } from '@/manage/fetchAll';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
-const route = useRoute();
+defineOptions({ name: 'ManageRepositories' });
+
 const router = useRouter();
 const { projectId, bindScope } = useProjectScope();
 
@@ -384,33 +386,16 @@ function previewBatch() {
   }));
 }
 
-// 第二步：用预览通过的完整定义提交（对应原版「确认导入」）。
-async function submitBatch() {
-  if (!projectId.value) return;
-  if (!batchPreview.value.length) {
-    MessagePlugin.warning('请先点击「预览」确认仓库定义');
-    return;
-  }
-  const items = batchItems.value;
-  batching.value = true;
-  try {
-    const res = await repositoryExtraApi.batchApply(projectId.value, items);
-    const ok = res.list?.length || 0;
-    const failures = res.failures || [];
-    if (failures.length) {
-      MessagePlugin.warning(
-        `已应用 ${ok} 个，失败 ${failures.length} 条：${failures.slice(0, 2).map((item) => item.error).join('；')}`,
-      );
-    } else {
-      MessagePlugin.success(`已应用 ${ok} 个仓库`);
-    }
-    batchVisible.value = false;
-    await loadRepos();
-  } catch (error: any) {
-    notifyError(error, '批量配置失败');
-  } finally {
-    batching.value = false;
-  }
+function applyLocalFilters() {
+  const filtered = allRepos.value.filter((item) => {
+    if (archFilter.value && item.arch !== archFilter.value) return false;
+    if (statusFilter.value === 'enabled' && item.status === 'disabled') return false;
+    if (statusFilter.value === 'disabled' && item.status !== 'disabled') return false;
+    return true;
+  });
+  total.value = filtered.length;
+  const start = (page.value - 1) * pageSize.value;
+  repos.value = filtered.slice(start, start + pageSize.value);
 }
 
 async function loadRepos() {
@@ -457,16 +442,33 @@ async function loadRepos() {
   }
 }
 
-function applyLocalFilters() {
-  const filtered = allRepos.value.filter((item) => {
-    if (archFilter.value && item.arch !== archFilter.value) return false;
-    if (statusFilter.value === 'enabled' && item.status === 'disabled') return false;
-    if (statusFilter.value === 'disabled' && item.status !== 'disabled') return false;
-    return true;
-  });
-  total.value = filtered.length;
-  const start = (page.value - 1) * pageSize.value;
-  repos.value = filtered.slice(start, start + pageSize.value);
+// 第二步：用预览通过的完整定义提交（对应原版「确认导入」）。
+async function submitBatch() {
+  if (!projectId.value) return;
+  if (!batchPreview.value.length) {
+    MessagePlugin.warning('请先点击「预览」确认仓库定义');
+    return;
+  }
+  const items = batchItems.value;
+  batching.value = true;
+  try {
+    const res = await repositoryExtraApi.batchApply(projectId.value, items);
+    const ok = res.list?.length || 0;
+    const failures = res.failures || [];
+    if (failures.length) {
+      MessagePlugin.warning(
+        `已应用 ${ok} 个，失败 ${failures.length} 条：${failures.slice(0, 2).map((item) => item.error).join('；')}`,
+      );
+    } else {
+      MessagePlugin.success(`已应用 ${ok} 个仓库`);
+    }
+    batchVisible.value = false;
+    await loadRepos();
+  } catch (error: any) {
+    notifyError(error, '批量配置失败');
+  } finally {
+    batching.value = false;
+  }
 }
 
 function reload() {
@@ -519,6 +521,10 @@ async function publish(row: Repository) {
   }
 }
 
+const deleteVisible = ref(false);
+const deleteRow = ref<Repository | null>(null);
+const deleteName = ref('');
+
 // 安全删除：与原版一致，先核对当前包数与进行中任务，再输入仓库名确认。
 async function onDelete(row: Repository) {
   let packages = 0;
@@ -557,9 +563,6 @@ async function onDelete(row: Repository) {
   deleteVisible.value = true;
 }
 
-const deleteVisible = ref(false);
-const deleteRow = ref<Repository | null>(null);
-const deleteName = ref('');
 const deleteSaving = ref(false);
 const deleteNameMismatch = computed(() => deleteName.value !== (deleteRow.value?.name || ''));
 

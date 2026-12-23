@@ -82,7 +82,7 @@
 										<span v-if="
 											isIpDetail ||
 											true
-										" @click.stop="fetchDetail(item.id, 'custom')">执行命令</span>
+										" @click.stop="fetchDetail(item.id)">执行命令</span>
 										<div v-if="
 											isIpDetail ||
 											true
@@ -170,318 +170,318 @@ import {
 } from './rerun';
 
 export default {
-	name: 'CommandHelper',
-	components: { SearchIcon, DrawerContent, LogsList, confirmForm, SearchBox, AddIcon, CreateForm },
-	props: {
-		sourceType: {
-			type: String,
-			default: '',
-		},
-	},
-	/** data：初始化组件需要的响应式数据。 */
-	data () {
-		return {
-			GLOBAL_TERMS,
-			tldSelect: () => (
-				<t-button id="command-helper-search" theme="default" variant="base" onClick={() => this.onSearch()}>
-					<SearchIcon />
-				</t-button>
-			),
-			dataLoading: false,
+  name: 'CommandHelper',
+  components: { DrawerContent, LogsList, confirmForm, SearchBox, AddIcon, CreateForm },
+  props: {
+    sourceType: {
+      type: String,
+      default: '',
+    },
+  },
+  /** data：初始化组件需要的响应式数据。 */
+  data () {
+    return {
+      GLOBAL_TERMS,
+      tldSelect: () => (
+        <t-button id="command-helper-search" theme="default" variant="base" onClick={() => this.onSearch()}>
+          <SearchIcon />
+        </t-button>
+      ),
+      dataLoading: false,
       previewLoading: false,
       submitLoading: false,
       rerunLoading: false,
-			curTab: '1',
-			typesOptions: [],
-			domainOptions: [],
-			data: [],
-			searchData: {
-				type: 'all',
-				domain: null,
-				title: null,
-			},
-			pagination: {
-				pageSize: 20,
-				total: 0,
-				current: 1,
-			},
-			visible: false,
-			createVisible: false, //  新增/编辑抽屉
-			detailData: null,
-			isShowFormModal: false,
-			confirmData: null,
-			initIp: null, // 初始ip
-			formType: 'create', // 表单类型：create 或 edit
-			username: '',
-		};
-	},
-	computed: {
-		isIpDetail () {
-			return this.$route.path.indexOf('/ipDetail') > -1;
-		},
-	},
-	async mounted () {
-		if (this.sourceType == 'software') {
-			this.searchData.type = '软件包';
-		}
-		this.getTypes();
-		await this.onSearch();
-		const userInfo = getUserStore().userInfo || {};
-		this.username = userInfo?.login_name || userInfo?.user?.login_name || '';
-		const { id, ip } = this.$route.query;
-		this.initIp = ip ?? null;
-		// 如果 URL 中已有 id，直接加载详情，但不触发路由更新（fetchDetail 内部会检查）
-		if (id) {
-			// 使用 nextTick 确保在数据加载完成后再调用，避免路由冲突
-			this.$nextTick(() => {
-				this.fetchDetail(id);
-			});
-		}
-	},
-	methods: {
-		async getTypes () {
-			try {
-				const { types, domains } = await monitorApi.fetchListCmdTypes();
-				this.typesOptions = types.map((v) => ({ label: v, value: v }));
-				this.domainOptions = domains.map((v) => ({ label: v, value: v }));
-			} catch (error) {
-				this.typesOptions = [];
-				this.domainOptions = [];
-				this.$message.error(error.msg);
-			}
-		},
-		onSearch () {
-			this.pagination.current = 1;
-			if (this.curTab === '3') {
-				this.fetchCustomData();
-			} else {
-				this.fetchData();
-			}
-		},
-		onChange (curr) {
-			const { current, pageSize } = curr;
-			this.pagination.current = current;
-			this.pagination.pageSize = pageSize;
-			if (this.curTab === '3') {
-				this.fetchCustomData();
-			} else {
-				this.fetchData();
-			}
-		},
-		onTabChange () {
-			if (this.curTab === '3') {
-				this.fetchCustomData();
-			} else {
-				this.fetchData();
-			}
-		},
-		async fetchData () {
-			this.dataLoading = true;
-			try {
-				this.searchData.title = this.searchData.title?.trim();
-				const { type, domain, title } = this.searchData;
-				const { current, pageSize } = this.pagination;
-				const params = {
-					page_request: {
-						page_size: pageSize,
-						page_number: current,
-					},
-					...(type && type !== 'all' ? { type } : {}),
-					...(title ? { title } : {}),
-					...(domain ? { domain } : {}),
-				};
-				if (this.sourceType == 'software') {
-					params.type = '软件包';
-				}
-				const { cmds = [], page_response } = await monitorApi.fetchListGlobalCmds(params);
-				this.data = cmds;
-				this.pagination.total = Number(page_response.count);
-				this.dataLoading = false;
-			} catch (error) {
-				this.data = [];
-				this.$message.error(error.msg);
-				this.dataLoading = false;
-			}
-		},
-		async fetchCustomData () {
-			this.dataLoading = true;
-			try {
-				this.searchData.title = this.searchData.title?.trim();
-				const { title } = this.searchData;
-				const { current, pageSize } = this.pagination;
-				const { project_id } = this.$route.query;
-				const params = {
-					page_request: {
-						page_size: pageSize,
-						page_number: current,
-					},
-					project_id: Number(project_id),
-					...(this.initIp ? { user: this.username } : {}),
-					...(title ? { title } : {}),
-				};
-				const { cmds = [], page_response } = await monitorApi.fetchListCustomCmds(params);
-				this.data = cmds;
-				this.pagination.total = Number(page_response.count);
-				this.dataLoading = false;
-			} catch (error) {
-				this.data = [];
-				this.$message.error(error.msg);
-				this.dataLoading = false;
-			}
-		},
-		async fetchDetail (id, type = '') {
-			try {
-				const res = await monitorApi.fetchDescribeCmd({ id });
-				this.detailData = res;
-				setTimeout(() => {
-					this.visible = true;
-				}, 500);
-				const { path, query } = this.$route;
-				// 只有当 id 参数不存在或值不同时才更新路由，避免无限重定向
-				const currentId = query.id;
-				const idStr = String(id);
-				if (currentId !== idStr) {
-					this.$router.replace({ path, query: { ...query, id: idStr } });
-				}
-			} catch (error) {
-				this.detailData = null;
-				this.$message.error(error.msg);
-				this.visible = false;
-			}
-		},
-		handlerCreateCommand () {
-			// 初始化表单数据
-			this.detailData = {
-				title: '',
-				type: '自定义',
-				domain: '自定义',
-				detail: '',
-				language: 'shell',
-				demo_code: '',
-				create_time: new Date(),
-				timeout: '2',
-				is_run: false,
-			};
-			this.formType = 'create'; // 设置表单类型为新增
-			this.createVisible = true;
-		},
-		async handlerEditCommand (item, type = 'edit') {
-			const { id, user } = item;
-			if (user !== this.username) {
-				this.$message.error('只能修改自己创建的命令');
-				return;
-			}
-			try {
-				// 调用详情接口获取数据
-				const res = await monitorApi.fetchDescribeCmd({ id });
-				this.detailData = res;
-				this.formType = type;
-				this.createVisible = true;
-			} catch (error) {
-				this.$message.error(error.msg || '获取命令详情失败');
-			}
-		},
-		async handlerDeleteCommand (id, user) {
-			try {
-				if (this.username !== user) {
-					this.$message.error('只能删除自己创建的命令');
-					return;
-				}
-				// 确认删除
-				const confirmDia = this.$dialog.confirm({
-					header: '删除命令',
-					body: `你确定要删除该命令？`,
-					confirmBtn: '确定',
-					cancelBtn: '取消',
-					onConfirm: ({ e }) => {
-						// 请求成功后，销毁弹框
-						monitorApi
-							.deleteCustomCmd({ id, user: this.username })
-							.then(() => {
-								this.$message.success('删除成功！');
-								this.fetchCustomData();
-								confirmDia.destroy();
-							})
-							.catch((error) => {
-								this.$message.error(error.msg);
-								confirmDia.destroy();
-							});
-					},
-					onClose: () => {
-						confirmDia.destroy();
-					},
-				});
-			} catch (error) {
-				if (error !== 'cancel') {
-					this.$message.error(error.msg || '删除失败');
-				}
-			}
-		},
-		async handlerCreateSubmit () {
-			try {
-				// 验证表单
-				const validateRes = await this.$refs.createContent.validateForm();
-				if (Object.keys(validateRes).length > 0) return;
-				// 获取表单数据
-				const formData = this.$refs.createContent.getFormData();
-				const { title, detail, type, domain, language, timeout, demo_code, id } = formData;
-				const { project_id } = this.$route.query;
-				const params = {
-					...(this.formType === 'edit' ? { id: this.detailData?.id } : {}),
-					project_id: Number(project_id),
-					user: this.username,
-					title,
-					detail,
-					type,
-					domain,
-					language,
-					timeout,
-					params: [
-						{
-							name: 'sh',
-							value: formData?.demo_code,
-						},
-					],
-				};
-				const method = this.formType === 'create' ? 'createCustomCmd' : 'updateCustomCmd';
-				const res = await monitorApi[method]({ ...params });
-				if (res) {
-					this.createVisible = false;
-					this.$message.success(`${this.formType === 'create' ? '新增' : '编辑'}成功`);
-					this.fetchCustomData();
-				}
-			} catch (error) {
-				this.$message.error(error?.msg || `${this.formType === 'create' ? '新增' : '编辑'}失败`);
-			}
-		},
-		openUrl (url) {
-			if (url) {
-				window.open(url, '_blank');
-			}
-		},
-		handlerClose () {
+      curTab: '1',
+      typesOptions: [],
+      domainOptions: [],
+      data: [],
+      searchData: {
+        type: 'all',
+        domain: null,
+        title: null,
+      },
+      pagination: {
+        pageSize: 20,
+        total: 0,
+        current: 1,
+      },
+      visible: false,
+      createVisible: false, //  新增/编辑抽屉
+      detailData: null,
+      isShowFormModal: false,
+      confirmData: null,
+      initIp: null, // 初始ip
+      formType: 'create', // 表单类型：create 或 edit
+      username: '',
+    };
+  },
+  computed: {
+    isIpDetail () {
+      return this.$route.path.indexOf('/ipDetail') > -1;
+    },
+  },
+  async mounted () {
+    if (this.sourceType === 'software') {
+      this.searchData.type = '软件包';
+    }
+    this.getTypes();
+    await this.onSearch();
+    const userInfo = getUserStore().userInfo || {};
+    this.username = userInfo?.login_name || userInfo?.user?.login_name || '';
+    const { id, ip } = this.$route.query;
+    this.initIp = ip ?? null;
+    // 如果 URL 中已有 id，直接加载详情，但不触发路由更新（fetchDetail 内部会检查）
+    if (id) {
+      // 使用 nextTick 确保在数据加载完成后再调用，避免路由冲突
+      this.$nextTick(() => {
+        this.fetchDetail(id);
+      });
+    }
+  },
+  methods: {
+    async getTypes () {
+      try {
+        const { types, domains } = await monitorApi.fetchListCmdTypes();
+        this.typesOptions = types.map((v) => ({ label: v, value: v }));
+        this.domainOptions = domains.map((v) => ({ label: v, value: v }));
+      } catch (error) {
+        this.typesOptions = [];
+        this.domainOptions = [];
+        this.$message.error(error.msg);
+      }
+    },
+    onSearch () {
+      this.pagination.current = 1;
+      if (this.curTab === '3') {
+        this.fetchCustomData();
+      } else {
+        this.fetchData();
+      }
+    },
+    onChange (curr) {
+      const { current, pageSize } = curr;
+      this.pagination.current = current;
+      this.pagination.pageSize = pageSize;
+      if (this.curTab === '3') {
+        this.fetchCustomData();
+      } else {
+        this.fetchData();
+      }
+    },
+    onTabChange () {
+      if (this.curTab === '3') {
+        this.fetchCustomData();
+      } else {
+        this.fetchData();
+      }
+    },
+    async fetchData () {
+      this.dataLoading = true;
+      try {
+        this.searchData.title = this.searchData.title?.trim();
+        const { type, domain, title } = this.searchData;
+        const { current, pageSize } = this.pagination;
+        const params = {
+          page_request: {
+            page_size: pageSize,
+            page_number: current,
+          },
+          ...(type && type !== 'all' ? { type } : {}),
+          ...(title ? { title } : {}),
+          ...(domain ? { domain } : {}),
+        };
+        if (this.sourceType === 'software') {
+          params.type = '软件包';
+        }
+        const { cmds = [], page_response } = await monitorApi.fetchListGlobalCmds(params);
+        this.data = cmds;
+        this.pagination.total = Number(page_response.count);
+        this.dataLoading = false;
+      } catch (error) {
+        this.data = [];
+        this.$message.error(error.msg);
+        this.dataLoading = false;
+      }
+    },
+    async fetchCustomData () {
+      this.dataLoading = true;
+      try {
+        this.searchData.title = this.searchData.title?.trim();
+        const { title } = this.searchData;
+        const { current, pageSize } = this.pagination;
+        const { project_id } = this.$route.query;
+        const params = {
+          page_request: {
+            page_size: pageSize,
+            page_number: current,
+          },
+          project_id: Number(project_id),
+          ...(this.initIp ? { user: this.username } : {}),
+          ...(title ? { title } : {}),
+        };
+        const { cmds = [], page_response } = await monitorApi.fetchListCustomCmds(params);
+        this.data = cmds;
+        this.pagination.total = Number(page_response.count);
+        this.dataLoading = false;
+      } catch (error) {
+        this.data = [];
+        this.$message.error(error.msg);
+        this.dataLoading = false;
+      }
+    },
+    async fetchDetail (id) {
+      try {
+        const res = await monitorApi.fetchDescribeCmd({ id });
+        this.detailData = res;
+        setTimeout(() => {
+          this.visible = true;
+        }, 500);
+        const { path, query } = this.$route;
+        // 只有当 id 参数不存在或值不同时才更新路由，避免无限重定向
+        const currentId = query.id;
+        const idStr = String(id);
+        if (currentId !== idStr) {
+          this.$router.replace({ path, query: { ...query, id: idStr } });
+        }
+      } catch (error) {
+        this.detailData = null;
+        this.$message.error(error.msg);
+        this.visible = false;
+      }
+    },
+    handlerCreateCommand () {
+      // 初始化表单数据
+      this.detailData = {
+        title: '',
+        type: '自定义',
+        domain: '自定义',
+        detail: '',
+        language: 'shell',
+        demo_code: '',
+        create_time: new Date(),
+        timeout: '2',
+        is_run: false,
+      };
+      this.formType = 'create'; // 设置表单类型为新增
+      this.createVisible = true;
+    },
+    async handlerEditCommand (item, type = 'edit') {
+      const { id, user } = item;
+      if (user !== this.username) {
+        this.$message.error('只能修改自己创建的命令');
+        return;
+      }
+      try {
+        // 调用详情接口获取数据
+        const res = await monitorApi.fetchDescribeCmd({ id });
+        this.detailData = res;
+        this.formType = type;
+        this.createVisible = true;
+      } catch (error) {
+        this.$message.error(error.msg || '获取命令详情失败');
+      }
+    },
+    async handlerDeleteCommand (id, user) {
+      try {
+        if (this.username !== user) {
+          this.$message.error('只能删除自己创建的命令');
+          return;
+        }
+        // 确认删除
+        const confirmDia = this.$dialog.confirm({
+          header: '删除命令',
+          body: `你确定要删除该命令？`,
+          confirmBtn: '确定',
+          cancelBtn: '取消',
+          onConfirm: () => {
+            // 请求成功后，销毁弹框
+            monitorApi
+              .deleteCustomCmd({ id, user: this.username })
+              .then(() => {
+                this.$message.success('删除成功！');
+                this.fetchCustomData();
+                confirmDia.destroy();
+              })
+              .catch((error) => {
+                this.$message.error(error.msg);
+                confirmDia.destroy();
+              });
+          },
+          onClose: () => {
+            confirmDia.destroy();
+          },
+        });
+      } catch (error) {
+        if (error !== 'cancel') {
+          this.$message.error(error.msg || '删除失败');
+        }
+      }
+    },
+    async handlerCreateSubmit () {
+      try {
+        // 验证表单
+        const validateRes = await this.$refs.createContent.validateForm();
+        if (Object.keys(validateRes).length > 0) return;
+        // 获取表单数据
+        const formData = this.$refs.createContent.getFormData();
+        const { title, detail, type, domain, language, timeout } = formData;
+        const { project_id } = this.$route.query;
+        const params = {
+          ...(this.formType === 'edit' ? { id: this.detailData?.id } : {}),
+          project_id: Number(project_id),
+          user: this.username,
+          title,
+          detail,
+          type,
+          domain,
+          language,
+          timeout,
+          params: [
+            {
+              name: 'sh',
+              value: formData?.demo_code,
+            },
+          ],
+        };
+        const method = this.formType === 'create' ? 'createCustomCmd' : 'updateCustomCmd';
+        const res = await monitorApi[method]({ ...params });
+        if (res) {
+          this.createVisible = false;
+          this.$message.success(`${this.formType === 'create' ? '新增' : '编辑'}成功`);
+          this.fetchCustomData();
+        }
+      } catch (error) {
+        this.$message.error(error?.msg || `${this.formType === 'create' ? '新增' : '编辑'}失败`);
+      }
+    },
+    openUrl (url) {
+      if (url) {
+        window.open(url, '_blank');
+      }
+    },
+    handlerClose () {
       if (this.submitLoading) {
         this.$message.warning('命令正在下发，请等待结果');
         return;
       }
-			const { path, query } = this.$route;
-			const { id, ...newQuery } = query; // 获取除id外的参数作为新query，快速入口有ip和tab参数，需要去除
-			// 只有当 id 存在时才需要更新路由，避免不必要的导航
-			if (id) {
-				this.$router.replace({ path, query: { ...newQuery } });
-			}
-			this.visible = false;
-		},
-		copyText (text) {
-			if (!text) return this.$message.error('复制内容不能为空！');
-			this.$copyText(text)
-				.then(() => {
-					this.$message.success('复制成功');
-				})
-				.catch(() => {
-					this.$message.error('复制失败');
-				});
-		},
+      const { path, query } = this.$route;
+      const { id, ...newQuery } = query; // 获取除id外的参数作为新query，快速入口有ip和tab参数，需要去除
+      // 只有当 id 存在时才需要更新路由，避免不必要的导航
+      if (id) {
+        this.$router.replace({ path, query: { ...newQuery } });
+      }
+      this.visible = false;
+    },
+    copyText (text) {
+      if (!text) return this.$message.error('复制内容不能为空！');
+      this.$copyText(text)
+        .then(() => {
+          this.$message.success('复制成功');
+        })
+        .catch(() => {
+          this.$message.error('复制失败');
+        });
+    },
     commandForm (requireTargets = false) {
       const form = this.$refs.drawerContent;
       if (!form || form.restoringTargets || form.tableLoading) throw new Error('正在准备命令和目标主机，请稍后');
@@ -498,7 +498,7 @@ export default {
         },
         selected, paramsList: form.paramsList.map((param) => ({ ...param })),
       };
-		},
+    },
     async prepareCommand (preview) {
       if (this.previewLoading || this.submitLoading) return;
       this.previewLoading = true;
@@ -518,92 +518,92 @@ export default {
         this.$message.error(commandErrorMessage(error, '生成命令失败，请稍后重试'));
       } finally {
         this.previewLoading = false;
-			}
-		},
+      }
+    },
     handlerPreview () {
       return this.prepareCommand(true);
     },
     handlerConfirm () {
       return this.prepareCommand(false);
     },
-		onClose () {
+    onClose () {
       if (this.submitLoading) {
         this.$message.warning('命令正在下发，请等待结果');
         return;
       }
-			this.isShowFormModal = false;
-			this.confirmData = null;
-		},
-		async onConfirm () {
+      this.isShowFormModal = false;
+      this.confirmData = null;
+    },
+    async onConfirm () {
       if (this.submitLoading) return;
       if (this.confirmData?.type !== 'execute' || !this.confirmData.request) {
         this.$message.error('请先预览并确认执行命令');
         return;
       }
       this.submitLoading = true;
-			try {
+      try {
         const params = this.confirmData.request;
         const ips = params.ip;
-				const { task_id } = await monitorApi.DoActions(params);
+        const { task_id } = await monitorApi.DoActions(params);
         this.submitLoading = false;
         let taskIDs = [];
         if (Array.isArray(task_id)) taskIDs = task_id;
         else if (task_id) taskIDs = [task_id];
         if (!taskIDs.length) throw new Error('下发响应未返回任务标识，请先查询执行记录，勿重复下发');
-				this.onClose();
-				this.handlerClose();
+        this.onClose();
+        this.handlerClose();
         if (taskIDs.length === 1) {
-					// 单个ip跳转任务详情
-					if (this.$route.path === '/monitor/commandHelper') {
-						this.$router.push(
+          // 单个ip跳转任务详情
+          if (this.$route.path === '/monitor/commandHelper') {
+            this.$router.push(
               `/monitor/commandHelper/log?task_id=${taskIDs[0]}&ip=${ips.toString()}&project_id=${params.project_id}`,
-						);
-					} else {
+            );
+          } else {
             this.$router.push(`/ipDetailLog?task_id=${taskIDs[0]}&ip=${ips.toString()}`);
-					}
-				} else {
-					// 多个ip跳转任务记录
-					this.curTab = '2';
-				}
-			} catch (error) {
+          }
+        } else {
+          // 多个ip跳转任务记录
+          this.curTab = '2';
+        }
+      } catch (error) {
         this.$message.error(commandErrorMessage(error, '命令下发失败，请检查执行记录后重试'));
       } finally {
         this.submitLoading = false;
-			}
-		},
-		async handleRerun (row) {
-			if (this.rerunLoading || this.submitLoading || this.previewLoading) return;
+      }
+    },
+    async handleRerun (row) {
+      if (this.rerunLoading || this.submitLoading || this.previewLoading) return;
       this.rerunLoading = true;
-			try {
-				this.dataLoading = true;
-				const actionRes = await monitorApi.fetchDescribeAction({ task_id: String(row.task_id) });
-				if (!actionRes) {
-					throw new Error('获取任务详情失败');
-				}
-				const cmdId = actionRes.cmd_id || row.cmd_id;
-				if (!cmdId) {
-					this.$message.error('无法重跑：任务未关联有效的命令ID');
-					this.dataLoading = false;
-					return;
-				}
+      try {
+        this.dataLoading = true;
+        const actionRes = await monitorApi.fetchDescribeAction({ task_id: String(row.task_id) });
+        if (!actionRes) {
+          throw new Error('获取任务详情失败');
+        }
+        const cmdId = actionRes.cmd_id || row.cmd_id;
+        if (!cmdId) {
+          this.$message.error('无法重跑：任务未关联有效的命令ID');
+          this.dataLoading = false;
+          return;
+        }
 
-				const cmdRes = await monitorApi.fetchDescribeCmd({ id: cmdId });
-				if (!cmdRes) {
-					throw new Error('获取命令详情失败');
-				}
+        const cmdRes = await monitorApi.fetchDescribeCmd({ id: cmdId });
+        if (!cmdRes) {
+          throw new Error('获取命令详情失败');
+        }
 
         this.detailData = prepareCommandRerun(cmdRes, actionRes, row.ip);
         this.curTab = cmdRes.user === 'global' ? '1' : '3';
         await this.$nextTick();
         this.visible = true;
-			} catch (error) {
+      } catch (error) {
         this.$message.error(commandErrorMessage(error, '重跑任务失败'));
       } finally {
-				this.dataLoading = false;
+        this.dataLoading = false;
         this.rerunLoading = false;
-			}
-		},
-	},
+      }
+    },
+  },
 };
 </script>
 

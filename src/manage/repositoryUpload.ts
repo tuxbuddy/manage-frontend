@@ -26,14 +26,16 @@ export default async function uploadRepositoryPackage(
   try {
     if (upload.size !== file.size) throw new Error('上传会话与文件大小不匹配');
     const { size, count } = uploadLayout(file.size, REQUESTED_SIZE, upload.chunk_size, upload.total_chunks);
-    for (let index = 0; index < count; index += 1) {
+    // 每次只读取当前分片。确认写入后再继续，避免中止会话时还有写请求在途。
+    async function sendChunk(index: number): Promise<void> {
+      if (index >= count) return;
       const start = index * size;
       const end = Math.min(start + size, file.size);
-      // 串行提交，保证失败后没有在途请求与中止操作竞争。
-      // eslint-disable-next-line no-await-in-loop
       await api.putChunk(repositoryId, upload.id, index, file.slice(start, end));
       progress(Math.min(99, Math.floor((end / file.size) * 100)));
+      return sendChunk(index + 1);
     }
+    await sendChunk(0);
     await api.completeUpload(repositoryId, upload.id);
     progress(100);
   } catch (error) {

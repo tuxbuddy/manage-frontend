@@ -2,7 +2,7 @@
   <!-- 环境列表：复刻原版 instance/cluster（tool-box 创建环境 + 筛选 + 环境表 +
        删除需输入环境名确认 + 修改名称 + 映射导入 + 内核分布）。 -->
   <div class="page-container">
-    <ToolBox :create-text="`创建${TERMS.CLUSTER}`" @create="openCreate">
+    <tool-box :create-text="`创建${TERMS.CLUSTER}`" @create="openCreate">
       <template #left>
         <el-button plain @click="reload">
           <template #icon><MIcon name="refresh"/></template>
@@ -10,13 +10,13 @@
         </el-button>
       </template>
       <template #right />
-    </ToolBox>
+    </tool-box>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters">
+    <search-box show-reset @query="reload" @reset="clearFilters">
       <el-form-item :label="`${TERMS.CLUSTER}名称`">
         <el-input v-model="keyword" clearable placeholder="按名称过滤" @enter="reload"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <div class="cluster-stats">
       <div class="cluster-stat">
@@ -49,9 +49,9 @@
     </MTable>
 
     <template v-if="visibleKernels.length">
-      <CardInfo card-title="内核分布">
+      <card-info card-title="内核分布">
         <MTable row-key="key" size="small" :data="visibleKernels" :columns="kernelColumns"/>
-      </CardInfo>
+      </card-info>
     </template>
 
     <!-- 创建环境 -->
@@ -144,10 +144,14 @@ import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import CardInfo from '@/manage/components/CardInfo.vue';
 
+defineOptions({ name: 'ManageClusters' });
+
 const router = useRouter();
 const { projectId, bindScope } = useProjectScope();
 
 const rows = ref<Cluster[]>([]);
+const keyword = ref('');
+const renameRow = ref<Cluster | null>(null);
 
 usePublishSelection(() => {
   const row = renameRow.value;
@@ -159,7 +163,6 @@ usePublishSelection(() => {
 const overview = ref<ProjectOverview | null>(null);
 const kernels = ref<KernelStat[]>([]);
 const kernelStats = ref<Array<{ key: string; cluster: string; kernel: string; count: number }>>([]);
-const keyword = ref('');
 const loading = ref(false);
 
 const columns = [
@@ -195,11 +198,6 @@ const unassigned = computed(() => {
   return Math.max(0, totalAgents.value - assigned);
 });
 
-function clearFilters() {
-  keyword.value = '';
-  reload();
-}
-
 async function reload() {
   if (!projectId.value) return;
   loading.value = true;
@@ -231,6 +229,11 @@ async function reload() {
   } finally {
     loading.value = false;
   }
+}
+
+function clearFilters() {
+  keyword.value = '';
+  reload();
 }
 
 // 创建
@@ -267,7 +270,6 @@ async function submitCreate() {
 // 重命名
 const renameVisible = ref(false);
 const renameSaving = ref(false);
-const renameRow = ref<Cluster | null>(null);
 const renameName = ref('');
 function openRename(row: Cluster) {
   renameRow.value = row;

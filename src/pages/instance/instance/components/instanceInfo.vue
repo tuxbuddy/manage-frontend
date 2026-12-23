@@ -7,6 +7,7 @@
           <td>
             <a id="instance-info-project" style="margin-right: 0"
               v-for="(items, index) in detailData?.allProjectData"
+              :key="items.project_id ?? index"
               @click="handleProjectJump(items?.project_id)">
               {{ items?.project_name ?? '' }}
               <template v-if="index !== detailData?.allProjectData.length - 1">, </template>
@@ -196,7 +197,7 @@
 
 <script setup lang="tsx">
 import { ref, reactive, computed, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import dayjs from 'dayjs';
 import { ChevronRightIcon } from 'tdesign-icons-vue-next';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -206,7 +207,6 @@ import TableCard from './tableCard.vue';
 import BaseTable from '@/components/table-ellipsis/BaseTable.vue';
 import TextEllipsis from '@/components/table-ellipsis/TextEllipsis.vue';
 import PaginationTable from '@/components/cust-pagination-table/index.vue';
-import OSUpdate from '@/assets/os-update.svg';
 
 // 定义 props 类型
 interface Props {
@@ -225,11 +225,9 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 // 获取路由实例
-const route = useRoute();
 const router = useRouter();
 
 // 响应式数据
-const loading = ref(false);
 const displayData = ref([]);
 const dataLoading = ref(false);
 
@@ -296,7 +294,6 @@ const expandedRow = (h: any, { row }: any) => (
 
 // 计算属性
 const base_info = computed(() => props.detailData?.base || null);
-const asset_info = computed(() => props.detailData?.asset || null);
 const hardware_info = computed(() => props.detailData?.hardware || null);
 const network_info = computed(() => props.detailData?.network || null);
 const system_info = computed(() => props.detailData?.system || null);
@@ -307,11 +304,8 @@ const last_monitor_time = computed(() =>
     : '--'
 );
 const is_offline_or_stale = computed(() => agent_info.value?.agent === 2 && agent_info.value?.status === 3);
-const instance_ip = computed(() => props.detailData?.ip || route.query?.ip || '');
-const dynamicComponent = computed(() => OSUpdate);
 
 // 方法
-const formatDate = (value: string) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '');
 
 const handleProjectJump = (id: string) => {
   if (id && id !== '-1') {
@@ -321,13 +315,6 @@ const handleProjectJump = (id: string) => {
     });
     router.push(routeData.fullPath);
   }
-};
-
-const rehandlePageChange = (curr: any) => {
-  const { current, pageSize } = curr;
-  pagination.current = current;
-  pagination.pageSize = pageSize;
-  queryData();
 };
 
 const queryData = () => {
@@ -352,6 +339,13 @@ const queryData = () => {
     pagination.total = 0;
     MessagePlugin.error(error.msg);
   }
+};
+
+const rehandlePageChange = (curr: any) => {
+  const { current, pageSize } = curr;
+  pagination.current = current;
+  pagination.pageSize = pageSize;
+  queryData();
 };
 
 // 监听器

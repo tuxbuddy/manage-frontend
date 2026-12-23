@@ -55,8 +55,9 @@ import { projectsApi } from '@/service/index';
 import InstanceInfo from './instanceInfo.vue';
 import CommandHelper from './commandHelper.vue';
 import OsPortrait from '@/pages/osportrait/index.vue';
-import ResultTipsIcon from '@/assets/assets-tips.svg';
 import { GLOBAL_TERMS } from '@/config/global';
+
+defineOptions({ name: 'InstanceDetailPanel' });
 
 const route = useRoute();
 const router = useRouter();
@@ -64,30 +65,12 @@ const curTab = ref('0');
 const detailData = ref(null);
 const detailLoading = ref(false);
 const showEmpty = ref(false);
-const hasData = ref(true);
-
 
 const isSubSystem = false;
 const cpu_info = computed(() => detailData.value?.cpu_info || null);
-const dynamicComponent = computed(() => ResultTipsIcon);
 
-const handleClick = ({ e, href, title }) => e.preventDefault();
-const handleGoCmd = () => {
-  const { ip, project_id } = route.query;
-  router.push({ path: '/ipDetail', query: { ...(project_id ? { project_id } : {}), ip, tab: '5', id: '31' } });
-  setTimeout(() => window.location.reload(true), 200);
-};
-const handChange = (val) => {
-  curTab.value = val;
-  if (val === '0') {
-    onQueryDetailData();
-  }
-  const { path, query } = route;
-  // 只有当 tab 参数不存在或值不同时才更新路由，避免无限重定向
-  if (query.tab !== val) {
-    router.replace({ path, query: { ...query, tab: val } });
-  }
-};
+const handleClick = ({ e }) => e.preventDefault();
+
 // 基础信息
 const onQueryDetailData = async () => {
   const { ip, project_id } = route.query;
@@ -123,6 +106,18 @@ const onQueryDetailData = async () => {
         MessagePlugin.error(error.msg);
       }
     });
+};
+
+const handChange = (val) => {
+  curTab.value = val;
+  if (val === '0') {
+    onQueryDetailData();
+  }
+  const { path, query } = route;
+  // 只有当 tab 参数不存在或值不同时才更新路由，避免无限重定向
+  if (query.tab !== val) {
+    router.replace({ path, query: { ...query, tab: val } });
+  }
 };
 
 onMounted(() => {

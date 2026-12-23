@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <ToolBox @create="openCreate">
+    <tool-box @create="openCreate">
       <template #left>
         <span class="ops-title">运维任务</span>
         <el-button type="primary" @click="openCreate">
@@ -16,9 +16,9 @@
           清理历史
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters">
+    <search-box show-reset @query="reload" @reset="clearFilters">
       <el-form-item label="状态">
         <el-select v-model="status" style="width: 170px">
           <el-option value="" label="全部状态"/>
@@ -36,7 +36,7 @@
           <el-option v-for="item in actions" :key="item.value" :value="item.value" :label="item.label"/>
         </el-select>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <div v-loading="loading">
       <el-empty v-if="!loading && rows.length === 0" description="暂无运维任务"/>
@@ -57,7 +57,7 @@
     </div>
     <el-pagination
       v-if="total > 0"
-      v-model="page"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
@@ -129,15 +129,17 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import { instanceApi, opsApi, type Agent, type OpsTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { useHistoryCleanup } from '@/manage/useHistoryCleanup';
 import { useProjectScope } from '@/manage/projectScope';
 import { actionLabel, failureReason, statusLabel, summaryLabel } from '@/pages/manage/utils/ops-labels';
 import { fetchAllPages } from '@/manage/fetchAll';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
+
+defineOptions({ name: 'ManageOperations' });
 
 const actions = [
   { value: 'upgrade', label: '升级（upgrade）' },
@@ -152,7 +154,7 @@ const actions = [
 ];
 
 const route = useRoute();
-const { projectId, bindScope } = useProjectScope();
+const { projectId, projectName, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
 const rows = ref<OpsTask[]>([]);
 const total = ref(0);
@@ -241,39 +243,11 @@ function clearFilters() {
   reload();
 }
 
-// 归档清理：先 dry-run 看命中数，确认后再真删；在途任务后端一律保留。
-async function cleanupTasks() {
-  if (!projectId.value) return;
-  let matched: number;
-  try {
-    const dry = await opsApi.cleanup(projectId.value, { dry_run: true });
-    matched = dry.matched;
-  } catch (error: any) {
-    notifyError(error, '统计可清理任务失败');
-    return;
-  }
-  if (!matched) {
-    MessagePlugin.info('没有可清理的终态任务（等待执行与执行中的任务不参与清理）');
-    return;
-  }
-  const dialog = DialogPlugin.confirm({
-    header: '清理运维任务',
-    body: `将永久删除 ${matched} 条终态任务（已完成 / 部分成功 / 失败 / 已取消）及其执行明细。等待执行与执行中的任务会保留。`,
-    confirmBtn: '删除',
-    theme: 'danger',
-    onConfirm: async () => {
-      dialog.hide();
-      try {
-        const res = await opsApi.cleanup(projectId.value as number, { dry_run: false });
-        MessagePlugin.success(`已清理 ${res.deleted} 条运维任务`);
-        page.value = 1;
-        await load();
-      } catch (error: any) {
-        notifyError(error, '清理失败');
-      }
-    },
-  });
-}
+const cleanup = useHistoryCleanup(projectId, projectName, async () => {
+  page.value = 1;
+  await load();
+});
+const cleanupTasks = () => cleanup('ops', 'all');
 
 const createVisible = ref(false);
 const creating = ref(false);
@@ -312,23 +286,23 @@ function validatePayload(actionName: string, payload: Record<string, unknown>): 
   const data = payload as Record<string, any>;
   const hasList = (value: unknown) => Array.isArray(value) && value.length > 0;
   switch (actionName) {
-    case 'config_fetch':
-      return hasList(data.paths) ? '' : '配置回取需提供 paths 数组，例如 {"paths":["/etc/os-release"]}';
-    case 'config_push':
-      return hasList(data.files) || hasList(data.commands) ? '' : '配置下发需提供 files 或 commands';
-    case 'upgrade':
-      return String(data.md5 || '').trim() ? '' : '升级需提供制品 md5';
-    case 'plugin_action':
-      if (!String(data.plugin || '').trim()) return '插件操作需要提供 plugin 名称';
-      return String(data.action || '').trim() ? '' : '插件操作需要提供 action（如 status）';
-    case 'file_pull':
-      return String(data.local_path || '').trim() ? '' : '文件拉取需要提供 local_path';
-    case 'package_install':
-      return hasList(data.packages) ? '' : '包安装需要提供 packages 数组';
-    case 'run_artifact':
-      return data.artifact_id ? '' : '物料执行需要提供 artifact_id';
-    default:
-      return '';
+  case 'config_fetch':
+    return hasList(data.paths) ? '' : '配置回取需提供 paths 数组，例如 {"paths":["/etc/os-release"]}';
+  case 'config_push':
+    return hasList(data.files) || hasList(data.commands) ? '' : '配置下发需提供 files 或 commands';
+  case 'upgrade':
+    return String(data.md5 || '').trim() ? '' : '升级需提供制品 md5';
+  case 'plugin_action':
+    if (!String(data.plugin || '').trim()) return '插件操作需要提供 plugin 名称';
+    return String(data.action || '').trim() ? '' : '插件操作需要提供 action（如 status）';
+  case 'file_pull':
+    return String(data.local_path || '').trim() ? '' : '文件拉取需要提供 local_path';
+  case 'package_install':
+    return hasList(data.packages) ? '' : '包安装需要提供 packages 数组';
+  case 'run_artifact':
+    return data.artifact_id ? '' : '物料执行需要提供 artifact_id';
+  default:
+    return '';
   }
 }
 async function submitCreate() {

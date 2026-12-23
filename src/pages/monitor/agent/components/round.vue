@@ -19,6 +19,8 @@ import type { PropType } from 'vue';
 import { computed } from 'vue';
 import Message from './message.vue';
 
+defineOptions({ name: 'MonitorAgentRound' });
+
 const props = defineProps({
   chartList: {
     type: Array as PropType<any[]>,

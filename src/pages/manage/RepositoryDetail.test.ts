@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
   listDistributions: vi.fn(),
   listGPGKeys: vi.fn(),
   taskLogs: vi.fn(),
+  beginUpload: vi.fn(),
+  putChunk: vi.fn(),
+  completeUpload: vi.fn(),
+  abortUpload: vi.fn(),
   analyze: vi.fn(),
   messageError: vi.fn(),
   push: vi.fn(),
@@ -36,7 +40,13 @@ vi.mock('@/manage/api', () => ({
     listRevisions: mocks.listRevisions,
     listDistributions: mocks.listDistributions,
   },
-  repositoryContentApi: { taskLogs: mocks.taskLogs },
+  repositoryContentApi: {
+    taskLogs: mocks.taskLogs,
+    beginUpload: mocks.beginUpload,
+    putChunk: mocks.putChunk,
+    completeUpload: mocks.completeUpload,
+    abortUpload: mocks.abortUpload,
+  },
   repositoryExtraApi: { listGPGKeys: mocks.listGPGKeys },
   repositoryAIApi: { analyze: mocks.analyze },
 }));
@@ -219,6 +229,58 @@ describe('仓库详情页：仓库不存在', () => {
     expect(mocks.listGPGKeys).toHaveBeenCalledTimes(1);
     expect(wrapper.text()).toContain('demo-repo');
     expect(wrapper.text()).not.toContain('仓库不存在或已被删除');
+    wrapper.unmount();
+  });
+});
+
+describe('仓库软件包分片上传', () => {
+  async function prepareUpload() {
+    mocks.get.mockResolvedValue({ repository: { id: 999, name: 'demo', status: 'READY' } });
+    const chunkSize = 4;
+    const file = new File(['12345'], 'test.rpm');
+    vi.spyOn(file, 'slice');
+    mocks.beginUpload.mockResolvedValue({
+      upload: { id: 12, repository_id: 999, size: file.size, chunk_size: chunkSize, total_chunks: 2 },
+    });
+    mocks.abortUpload.mockResolvedValue({ ok: true });
+    const wrapper = mountDetail();
+    await flushPromises();
+    const uploader = wrapper.vm as unknown as {
+      onUploadFile: (event: Event) => Promise<void>;
+      uploadState: { percent: number; done: boolean; error: string };
+    };
+    const event = { target: { files: [file], value: 'test.rpm' } } as unknown as Event;
+    return { wrapper, uploader, event, file, chunkSize };
+  }
+
+  it('首片确认后才发送第二片，全部成功才入库', async () => {
+    const { wrapper, uploader, event, file, chunkSize } = await prepareUpload();
+    const first = Promise.withResolvers<void>();
+    mocks.putChunk.mockReturnValueOnce(first.promise).mockResolvedValueOnce(undefined);
+    const pending = uploader.onUploadFile(event);
+    await flushPromises();
+    expect(mocks.putChunk).toHaveBeenCalledOnce();
+    expect(mocks.putChunk).toHaveBeenCalledWith(999, 12, 0, expect.any(Blob));
+    expect(file.slice).toHaveBeenCalledTimes(1);
+    expect(mocks.completeUpload).not.toHaveBeenCalled();
+    first.resolve();
+    await pending;
+    expect(file.slice).toHaveBeenLastCalledWith(chunkSize, file.size);
+    expect(mocks.putChunk).toHaveBeenLastCalledWith(999, 12, 1, expect.any(Blob));
+    expect(mocks.completeUpload).toHaveBeenCalledWith(999, 12);
+    expect(mocks.abortUpload).not.toHaveBeenCalled();
+    expect(uploader.uploadState).toMatchObject({ percent: 100, done: true, error: '' });
+    wrapper.unmount();
+  });
+
+  it('首片失败时终止上传并清理临时文件', async () => {
+    const { wrapper, uploader, event } = await prepareUpload();
+    mocks.putChunk.mockRejectedValueOnce(new Error('断开连接'));
+    await uploader.onUploadFile(event);
+    expect(mocks.putChunk).toHaveBeenCalledOnce();
+    expect(mocks.completeUpload).not.toHaveBeenCalled();
+    expect(mocks.abortUpload).toHaveBeenCalledWith(999, 12);
+    expect(uploader.uploadState).toMatchObject({ done: false, error: '断开连接' });
     wrapper.unmount();
   });
 });

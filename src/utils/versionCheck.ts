@@ -164,7 +164,7 @@ class VersionCheckService {
     }
 
     if (this.bc) {
-      try { this.bc.close(); } catch (_e) { /* ignore */ }
+      try { this.bc.close(); } catch { /* ignore */ }
       this.bc = null;
     }
 
@@ -200,7 +200,7 @@ class VersionCheckService {
 
     // 场景2：动态 import() 返回的 Promise reject（ChunkLoadError / TypeError: Failed to fetch）
     this.unhandledRejectionHandler = (e: PromiseRejectionEvent) => {
-      const reason = e.reason;
+      const { reason } = e;
       if (this.isChunkLoadError(reason)) {
         e.preventDefault(); // 阻止控制台报错
         console.warn('[VersionCheck] Chunk load error detected, auto-reloading...');
@@ -295,7 +295,7 @@ class VersionCheckService {
       const newUrl = `${origin}${pathname}?${cacheBuster}${hash}`;
 
       window.location.replace(newUrl);
-    } catch (_e) {
+    } catch {
       // 最后的兜底：直接刷新
       window.location.reload();
     }
@@ -457,12 +457,11 @@ class VersionCheckService {
       const scriptSrcPattern = /<script[^>]*type=["']module["'][^>]*src=["']([^"']+)["'][^>]*>/gi;
       const matches = Array.from(htmlContent.matchAll(scriptSrcPattern));
 
-      for (const match of matches) {
-        const src = match[1];
-        if (!src) continue;
+      for (let i = 0; i < matches.length; i += 1) {
+        const [, src] = matches[i];
 
         // 跳过开发环境
-        if (src.includes('/src/') || src.startsWith('/src/')) {
+        if (src.includes('/src/')) {
           return `dev-${Math.floor(Date.now() / (1000 * 60 * 60))}`;
         }
 
@@ -471,7 +470,7 @@ class VersionCheckService {
       }
 
       return null;
-    } catch (_e) {
+    } catch {
       return null;
     }
   }
@@ -532,7 +531,7 @@ class VersionCheckService {
             }));
           }
         };
-      } catch (_e) {
+      } catch {
         this.bc = null;
       }
     }
@@ -563,7 +562,7 @@ class VersionCheckService {
     };
 
     if (this.bc) {
-      try { this.bc.postMessage(payload); } catch (_e) { /* ignore */ }
+      try { this.bc.postMessage(payload); } catch { /* ignore */ }
     }
 
     this.safeSetItem(this.UPDATE_SIGNAL_KEY, JSON.stringify(payload));
@@ -580,26 +579,26 @@ class VersionCheckService {
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
       sessionStorage.setItem(this.TAB_ID_KEY, id);
       return id;
-    } catch (_e) {
+    } catch {
       return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     }
   }
 
   private safeGetItem(key: string): string | null {
-    try { return localStorage.getItem(key); } catch (_e) { return null; }
+    try { return localStorage.getItem(key); } catch { return null; }
   }
 
   private safeSetItem(key: string, value: string): void {
-    try { localStorage.setItem(key, value); } catch (_e) { /* ignore */ }
+    try { localStorage.setItem(key, value); } catch { /* ignore */ }
   }
 
   private safeRemoveItem(key: string): void {
-    try { localStorage.removeItem(key); } catch (_e) { /* ignore */ }
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
   }
 
   private safeJsonParse(value: string | null): any {
     if (!value) return null;
-    try { return JSON.parse(value); } catch (_e) { return null; }
+    try { return JSON.parse(value); } catch { return null; }
   }
 }
 

@@ -4,7 +4,7 @@
     class="monitor-agent-drawer"
     :class="{ 'monitor-agent-drawer--progress': progressVisible }"
     attach="#ipDetailRef"
-    v-model:visible="props.visible"
+    :visible="props.visible"
     :destroyOnClose="true"
     :size="agentSize"
     :mode="mode"
@@ -14,7 +14,7 @@
     :header="false"
     :footer="false"
     :preventScrollThrough="true"
-    @esc-keydown="emit('close')"
+    @close="emit('close')"
   >
     <div class="monitor-agent">
       <monitor-chart
@@ -50,6 +50,8 @@ import MonitorChart from './components/chart.vue';
 import MonitorProgress from './components/progress.vue';
 import useClipboard from 'vue-clipboard3';
 
+defineOptions({ name: 'MonitorAgentPage' });
+
 const { toClipboard } = useClipboard(); // 直接引入
 const props = defineProps({
   visible: {
@@ -73,7 +75,7 @@ const canShare = ref(true);
 const getListCases = async() => {
   try {
     const { ip } = route.query;
-    const { cases = [] } = await monitorApi.fetchListCases({by_ip: ip ? true : false });
+    const { cases = [] } = await monitorApi.fetchListCases({by_ip: !!ip });
     casesList.value = cases;
   } catch (error) {
     casesList.value = [];
@@ -93,7 +95,7 @@ watch(
 const updateRunning = (val) => {
   const { task_id } = route.query;
   canShare.value =!val && !task_id;
-}
+};
 // 获取历史任务
 const getHistoryTasks = async(keyword = '') => {
   try {
@@ -119,7 +121,7 @@ const updateHome = async() => {
 const toggleVisible = (val) => {
   const { outputStr, isLast } = val;
   isLastOutput.value = isLast;
-  progressVisible.value = outputStr.length ? true : false;
+  progressVisible.value = !!outputStr.length;
   mode.value = outputStr ? 'overlay' : 'push';
   output.value = outputStr.length ? outputStr : '';
   agentSize.value = outputStr ? '58vw' : '540px';
@@ -134,7 +136,7 @@ const handlerShare = () => {
     const { ip } = route.query;
     const task_id = select_task_id || '';
     if (task_id) {
-      const result = window.location.href + `${ip || window.location.href.includes('?') ? '&' : '?'}task_id=` + task_id;
+      const result = `${window.location.href}${ip || window.location.href.includes('?') ? '&' : '?'}task_id=${task_id}`;
       toClipboard(result).then(() => {
         MessagePlugin.success('复制成功');
       }).catch(() => {
@@ -151,7 +153,7 @@ const backNew = () => {
 
 watch(
   () => props.visible,
-  (val) => { if (val) updateHome() },
+  (val) => { if (val) updateHome(); },
   { immediate: true }
 );
 

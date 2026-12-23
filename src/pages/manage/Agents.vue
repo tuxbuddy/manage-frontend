@@ -5,7 +5,7 @@
        （推荐 vs 落后）+ 低版本命令通道告警 + 升级入口；列表改为整机群
        客户端筛选（版本分布与版本筛选都要全量视图，服务端没有版本参数）。 -->
   <div class="page-container">
-    <ToolBox tips="封禁后节点心跳与任务下发都会被拒绝。">
+    <tool-box tips="封禁后节点心跳与任务下发都会被拒绝。">
       <template #left>
         <el-button plain @click="load({ withRelease: true })">
           <template #icon><MIcon name="refresh"/></template>
@@ -15,7 +15,7 @@
       <template #right>
         <span class="agents-auto-tip">每 15 秒自动刷新</span>
       </template>
-    </ToolBox>
+    </tool-box>
 
     <div class="agents-stats">
       <div class="agents-stat">
@@ -88,7 +88,7 @@
       </template>
     </el-alert>
 
-    <SearchBox :show-query="false">
+    <search-box :show-query="false">
       <el-form-item label="准入状态">
         <el-select v-model="status" style="width: 170px" @change="reload">
           <el-option value="" label="全部状态"/>
@@ -104,7 +104,7 @@
       <el-form-item label="关键字">
         <el-input v-model="keyword" placeholder="主机名 / IP / MAC" clearable style="width: 240px" @enter="reload" @clear="reload"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <MTable row-key="id" hover stripe :data="rows" :columns="columns" :loading="loading" :empty="'暂无节点'">
       <template #status="{ row }">
@@ -121,7 +121,7 @@
         </span>
       </template>
       <template #online="{ row }">
-        <StatusText :status="agentStatusOf(row)" />
+        <status-text :status="agentStatusOf(row)" />
       </template>
       <template #last_seen_display="{ row }">{{ formatTime(row.last_seen_at, 'm') }}</template>
       <template #action="{ row }">
@@ -132,11 +132,12 @@
       </template>
     </MTable>
     <el-pagination
-      v-if="total > pageSize"
-      v-model="page"
+      v-if="total > 20"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="total"
-      :page-size-options="[20, 50, 100]"
+      layout="total, sizes, prev, pager, next"
+      :page-sizes="[20, 50, 100]"
       style="margin-top: 12px; justify-content: flex-end"/>
     <p class="manage-tip agents-load-tip">
       列表为整机群客户端筛选（最多加载 1000 台{{ fleetCapped ? '，当前已触顶，仅统计前 1000 台' : '' }}）：
@@ -182,6 +183,8 @@ import {
   summarizeAgentVersions,
   type AgentVersionSummary,
 } from '@/pages/manage/utils/agent-version';
+
+defineOptions({ name: 'ManageAgents' });
 
 const loading = ref(false);
 const status = ref('');

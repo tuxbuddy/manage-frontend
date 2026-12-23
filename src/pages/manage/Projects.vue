@@ -33,7 +33,7 @@
     </div>
 
     <div v-if="total > 0" class="manage-pager">
-      <el-pagination v-model="page" v-model:pageSize="pageSize" :total="total" @change="load"/>
+      <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" @change="load"/>
     </div>
   </div>
 
@@ -134,6 +134,8 @@ import { ElMessage as MessagePlugin } from 'element-plus';
 import { manageApi, manageSession, type Project, type ProjectMember } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { fetchAllPages } from '@/manage/fetchAll';
+
+defineOptions({ name: 'ManageProjects' });
 
 const router = useRouter();
 function openDetail(row: { id: number }) {
@@ -309,16 +311,6 @@ function pruneJoinedUsers() {
   userOptions.value = userOptions.value.filter((item) => !joined.has(item.value));
 }
 
-async function openMembers(row: Project) {
-  current.value = row;
-  memberForm.user_id = 1;
-  memberForm.role = 'member';
-  userOptions.value = [];
-  usersLoaded.value = false;
-  membersVisible.value = true;
-  await Promise.all([loadMembers(), loadUserOptions()]);
-  pruneJoinedUsers();
-}
 async function loadMembers() {
   if (!current.value) return;
   membersLoading.value = true;
@@ -331,6 +323,18 @@ async function loadMembers() {
     membersLoading.value = false;
   }
 }
+
+async function openMembers(row: Project) {
+  current.value = row;
+  memberForm.user_id = 1;
+  memberForm.role = 'member';
+  userOptions.value = [];
+  usersLoaded.value = false;
+  membersVisible.value = true;
+  await Promise.all([loadMembers(), loadUserOptions()]);
+  pruneJoinedUsers();
+}
+
 function removeMember(row: ProjectMember) {
   if (!current.value) return;
   const target = row.display_name || row.username || `用户 #${row.user_id}`;

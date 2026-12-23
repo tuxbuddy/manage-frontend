@@ -8,12 +8,22 @@ import {
   isNotPickedUp,
   actionReasonShort,
   commandErrorLabel,
+  canRerun,
 } from './command-action';
 
 const NOT_PICKED_UP = 'timed out waiting for an agent to pick up the command';
 const CREATED_AT = 1_796_807_000;
 
 describe('command-action', () => {
+  it('结果未知时既不允许重跑，也不推断执行失败', () => {
+    expect(canRerun('unknown')).toBe(false);
+    expect(canRerun('running')).toBe(false);
+    expect(canRerun('failed')).toBe(true);
+    expect(canRerun('success')).toBe(true);
+    expect(actionNotice('unknown')?.text).toContain('先到目标节点核实');
+    expect(actionStatusLabel('unknown')).toBe('结果未知');
+  });
+
   it('识别「没人领取」与普通超时', () => {
     expect(isNotPickedUp(NOT_PICKED_UP)).toBe(true);
     expect(isNotPickedUp('context deadline exceeded')).toBe(false);

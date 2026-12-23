@@ -121,11 +121,11 @@
             <template #created_at="{ row }">{{ row.created_at ? formatTime(row.created_at) : '-' }}</template>
           </MTable>
           <el-pagination
-            v-model="packagePage"
+            v-model:current-page="packagePage"
             v-model:page-size="packagePageSize"
             :total="packageTotal"
-            :page-size-options="[20, 50]"
-            show-jumper
+            :page-sizes="[20, 50]"
+            layout="total, sizes, prev, pager, next, jumper"
             style="margin-top: 12px; justify-content: flex-end"
             @change="reloadPackages"/>
         </template>
@@ -161,10 +161,11 @@
           </template>
         </MTable>
         <el-pagination
-          v-model="taskPage"
+          v-model:current-page="taskPage"
           v-model:page-size="taskPageSize"
           :total="taskTotal"
-          :page-size-options="[10, 20, 50]"
+          layout="total, sizes, prev, pager, next"
+          :page-sizes="[10, 20, 50]"
           style="margin-top: 12px; justify-content: flex-end"
           @change="loadTasks"/>
       </el-tab-pane>
@@ -252,7 +253,7 @@
       </el-form>
     </el-dialog>
 
-    <!-- 上传软件包（分片 4MiB + 进度） -->
+    <!-- 上传软件包，分片大小由服务端确认 -->
     <el-drawer v-model="uploadVisible" title="上传软件包" size="480px"  :close-on-overlay-click="false">
       <input ref="uploadInputRef" type="file" style="display: none" @change="onUploadFile" />
       <el-button type="primary" block plain @click="uploadInputRef?.click()">
@@ -261,11 +262,11 @@
       </el-button>
       <div v-if="uploadState.name" class="upload-progress">
         <div class="upload-progress__name">{{ uploadState.name }}（{{ formatBytes(uploadState.size) }}）</div>
-        <el-progress :percentage="(uploadState.percent) * 100" :status="uploadState.error ? 'error' : undefined"/>
+        <el-progress :percentage="uploadState.percent" :status="uploadState.error ? 'error' : undefined"/>
         <div class="upload-progress__hint">
           <template v-if="uploadState.error">{{ uploadState.error }}</template>
-          <template v-else-if="uploadState.percent >= 100">校验入库中…</template>
-          <template v-else>分片上传中（4 MiB/片）</template>
+          <template v-else-if="uploadState.done">上传完成，已入库</template>
+          <template v-else>分片上传中…</template>
         </div>
         <el-space :size="10" style="margin-top: 10px">
           <el-button plain @click="uploadInputRef?.click()">重选文件</el-button>
@@ -360,6 +361,7 @@ import {
 import { formatBytes, formatTime } from '@/manage/format';
 import { fetchAllPages } from '@/manage/fetchAll';
 import { usePolling } from '@/manage/usePolling';
+import uploadRepositoryPackage from '@/manage/repositoryUpload';
 import SearchBox from '@/manage/components/SearchBox.vue';
 import { publishPageSelection } from '@/manage/pageContext';
 
@@ -470,16 +472,6 @@ async function loadRepo() {
   }
 }
 
-async function reloadAll() {
-  await loadRepo();
-  // 仓库不存在：只展示空状态，不再并行请求软件包/任务/版本/分发（否则每个 404 各弹一次错）。
-  if (!repo.value) return;
-  const jobs = [reloadPackages(), loadTasks(), loadRevisions(), loadDistributions()];
-  // 只有用户看过计划面板才刷新它，避免回到页面就产生 404。
-  if (scheduleLoaded.value) jobs.push(loadSchedule());
-  await Promise.all(jobs);
-}
-
 // ---------- 概览 ----------
 const schedule = reactive({ interval_sec_min: 30, enabled: false });
 const scheduleSaving = ref(false);
@@ -487,14 +479,6 @@ const scheduleSaving = ref(false);
  *  /sync-schedule 404（未配置计划时后端就是 404），浏览器网络面板长期有噪音。 */
 const activePanels = ref<Array<string | number>>(['config']);
 const scheduleLoaded = ref(false);
-
-watch(activePanels, (panels) => {
-  const open = Array.isArray(panels) ? panels.includes('schedule') : panels === 'schedule';
-  if (open && !scheduleLoaded.value) {
-    scheduleLoaded.value = true;
-    loadSchedule();
-  }
-});
 
 async function loadSchedule() {
   try {
@@ -508,6 +492,14 @@ async function loadSchedule() {
     // 无计划时保持默认
   }
 }
+
+watch(activePanels, (panels) => {
+  const open = Array.isArray(panels) ? panels.includes('schedule') : panels === 'schedule';
+  if (open && !scheduleLoaded.value) {
+    scheduleLoaded.value = true;
+    loadSchedule();
+  }
+});
 
 async function saveSchedule() {
   scheduleSaving.value = true;
@@ -574,6 +566,18 @@ const quarantineColumns = [
   { colKey: 'action', title: '操作', width: 170 },
 ];
 
+async function loadQuarantine() {
+  quarantineLoading.value = true;
+  try {
+    const data = await repositoryExtraApi.listQuarantine(repositoryId.value);
+    quarantineList.value = data.list || [];
+  } catch (error: any) {
+    notifyError(error, '加载隔离区失败');
+  } finally {
+    quarantineLoading.value = false;
+  }
+}
+
 async function reloadPackages() {
   if (packageView.value === 'quarantine') {
     await loadQuarantine();
@@ -595,18 +599,6 @@ async function reloadPackages() {
   }
 }
 
-async function loadQuarantine() {
-  quarantineLoading.value = true;
-  try {
-    const data = await repositoryExtraApi.listQuarantine(repositoryId.value);
-    quarantineList.value = data.list || [];
-  } catch (error: any) {
-    notifyError(error, '加载隔离区失败');
-  } finally {
-    quarantineLoading.value = false;
-  }
-}
-
 async function releasePackage(row: Record<string, any>) {
   try {
     await repositoryExtraApi.release(repositoryId.value, row.id);
@@ -615,27 +607,6 @@ async function releasePackage(row: Record<string, any>) {
   } catch (error: any) {
     notifyError(error, '操作失败');
   }
-}
-
-async function removePackage(row: Record<string, any>) {
-  const dialog = DialogPlugin.confirm({
-    header: '删除软件包',
-    body: '删除会创建一个删除任务，从当前版本移除该包。确认继续？',
-    confirmBtn: { content: '删除', theme: 'danger' },
-    cancelBtn: '取消',
-    onConfirm: async () => {
-      try {
-        await repositoryExtraApi.removePackage(repositoryId.value, row.id);
-        MessagePlugin.success('删除任务已创建');
-        dialog.destroy();
-        loadQuarantine();
-        loadTasks();
-      } catch (error: any) {
-        notifyError(error, '操作失败');
-      }
-    },
-    onClose: () => dialog.destroy(),
-  });
 }
 
 // ---------- 任务 ----------
@@ -716,20 +687,6 @@ const taskColumns = [
   { colKey: 'action', title: '操作', width: 130 },
 ];
 
-async function loadTasks() {
-  tasksLoading.value = true;
-  try {
-    await refreshTasks();
-    // 有在途任务保持 5s 静默轮询（start 已运行时为 no-op），空闲停轮（issue #25）。
-    if (hasActiveRepoTasks()) taskPoller.start();
-    else taskPoller.stop();
-  } catch (error: any) {
-    notifyError(error, '加载任务失败');
-  } finally {
-    tasksLoading.value = false;
-  }
-}
-
 function hasActiveRepoTasks(): boolean {
   return tasks.value.some((row) => row.status === 'running' || row.status === 'pending');
 }
@@ -749,6 +706,41 @@ const taskPoller = usePolling(
   },
   { interval: 5000, backoffBase: 5000, immediate: false },
 );
+
+async function loadTasks() {
+  tasksLoading.value = true;
+  try {
+    await refreshTasks();
+    // 有在途任务保持 5s 静默轮询（start 已运行时为 no-op），空闲停轮（issue #25）。
+    if (hasActiveRepoTasks()) taskPoller.start();
+    else taskPoller.stop();
+  } catch (error: any) {
+    notifyError(error, '加载任务失败');
+  } finally {
+    tasksLoading.value = false;
+  }
+}
+
+async function removePackage(row: Record<string, any>) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除软件包',
+    body: '删除会创建一个删除任务，从当前版本移除该包。确认继续？',
+    confirmBtn: { content: '删除', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await repositoryExtraApi.removePackage(repositoryId.value, row.id);
+        MessagePlugin.success('删除任务已创建');
+        dialog.destroy();
+        loadQuarantine();
+        loadTasks();
+      } catch (error: any) {
+        notifyError(error, '操作失败');
+      }
+    },
+    onClose: () => dialog.destroy(),
+  });
+}
 
 async function openTaskDetail(row: RepositoryTask) {
   resetTaskDetail();
@@ -831,6 +823,16 @@ async function loadDistributions() {
   } finally {
     distributionsLoading.value = false;
   }
+}
+
+async function reloadAll() {
+  await loadRepo();
+  // 仓库不存在：只展示空状态，不再并行请求软件包/任务/版本/分发（否则每个 404 各弹一次错）。
+  if (!repo.value) return;
+  const jobs = [reloadPackages(), loadTasks(), loadRevisions(), loadDistributions()];
+  // 只有用户看过计划面板才刷新它，避免回到页面就产生 404。
+  if (scheduleLoaded.value) jobs.push(loadSchedule());
+  await Promise.all(jobs);
 }
 
 const agentOptions = computed(() =>
@@ -1020,6 +1022,10 @@ async function onPublish() {
   }
 }
 
+function goBack() {
+  router.push({ path: '/manage/repositories', query: route.query.project_id ? { project_id: route.query.project_id } : {} });
+}
+
 function onMoreAction(value: string | number | object) {
   if (value === 'gc') {
     DialogPlugin.confirm({
@@ -1093,51 +1099,27 @@ async function submitEdit() {
 const uploadVisible = ref(false);
 const uploadInputRef = ref<HTMLInputElement>();
 const uploadState = reactive({ name: '', size: 0, percent: 0, error: '', done: false });
-const CHUNK_SIZE = 4 * 1024 * 1024;
 
 async function onUploadFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0];
   if (!file) return;
   (event.target as HTMLInputElement).value = '';
   Object.assign(uploadState, { name: file.name, size: file.size, percent: 0, error: '', done: false });
-  let uploadId = 0;
   try {
-    const begin = await repositoryContentApi.beginUpload(repositoryId.value, {
-      filename: file.name,
-      size: file.size,
-      chunk_size: CHUNK_SIZE,
+    await uploadRepositoryPackage(repositoryContentApi, repositoryId.value, file, {}, (percent) => {
+      uploadState.percent = percent;
     });
-    uploadId = begin.upload.id;
-    const chunks = Math.ceil(file.size / CHUNK_SIZE);
-    for (let index = 0; index < chunks; index += 1) {
-      const blob = file.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE);
-      await repositoryContentApi.putChunk(repositoryId.value, uploadId, index, blob);
-      uploadState.percent = Math.round(((index + 1) / chunks) * 95);
-    }
-    await repositoryContentApi.completeUpload(repositoryId.value, uploadId);
-    uploadState.percent = 100;
     uploadState.done = true;
     MessagePlugin.success('上传完成，已入库');
     reloadPackages();
   } catch (error: any) {
     uploadState.error = error?.message || '上传失败';
-    if (uploadId) {
-      try {
-        await repositoryContentApi.abortUpload(repositoryId.value, uploadId);
-      } catch {
-        // 忽略清理失败
-      }
-    }
   }
 }
 
 async function abortUpload() {
   MessagePlugin.info('已取消');
   uploadVisible.value = false;
-}
-
-function goBack() {
-  router.push({ path: '/manage/repositories', query: route.query.project_id ? { project_id: route.query.project_id } : {} });
 }
 
 onMounted(async () => {

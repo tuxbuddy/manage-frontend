@@ -6,6 +6,7 @@
 //   - aiApi：ai-service 独立部署（控制台经 Nginx /ai/ 反代，/api/v2/ai），
 //     信封为 { code, msg, data }；JWT 与 manage-service 共用同一密钥签发，
 //     直接透传 manage_token。
+import readTextStream from '@/utils/readTextStream';
 import { authFetchOptions } from '../auth';
 import { BASE_URL, http, del, get, post } from './client';
 
@@ -153,8 +154,6 @@ export const aiLegacyApi = {
       const text = await response.text();
       throw new Error(text || `HTTP ${response.status}`);
     }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
     const parser = createSSEParser((event, data) => {
       if (data.trim() === '[DONE]') return;
       try {
@@ -170,12 +169,7 @@ export const aiLegacyApi = {
         // ignore malformed keep-alive lines
       }
     });
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parser.feed(decoder.decode(value, { stream: true }));
-    }
-    parser.feed(decoder.decode());
+    await readTextStream(response.body.getReader(), parser.feed);
     parser.finish();
   },
 };
@@ -251,7 +245,7 @@ export const aiApi = {
       method: 'POST',
       body: JSON.stringify({ session_id: sessionId }),
     }),
-  chatStream: (
+  chatStream: async (
     payload: {
       session_id?: string;
       messages: { role: string; content: string }[];
@@ -264,57 +258,44 @@ export const aiApi = {
       onTool?: (name: string) => void;
       onError?: (message: string) => void;
     },
-  ): Promise<void> =>
-    new Promise<void>((resolve) => {
-      void (async () => {
+  ): Promise<void> => {
+    try {
+      const response = await fetch(`${AI_BASE}/chat`, {
+        ...authFetchOptions({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }),
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok || !response.body) {
+        const text = await response.text();
+        handlers.onError?.(text || `HTTP ${response.status}`);
+        return;
+      }
+      const parser = createSSEParser((event, data) => {
+        let parsed: Record<string, unknown>;
         try {
-          const response = await fetch(`${AI_BASE}/chat`, {
-            ...authFetchOptions({
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-            }),
-            body: JSON.stringify(payload),
-          });
-          if (!response.ok || !response.body) {
-            const text = await response.text();
-            handlers.onError?.(text || `HTTP ${response.status}`);
-            return;
-          }
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          const parser = createSSEParser((event, data) => {
-            let parsed: Record<string, unknown>;
-            try {
-              parsed = JSON.parse(data) as Record<string, unknown>;
-            } catch {
-              return;
-            }
-            if (event === 'data' && typeof parsed.session_id === 'string') {
-              handlers.onSession?.(parsed.session_id);
-            } else if (event === 'text' && typeof parsed.delta === 'string') {
-              handlers.onDelta(parsed.delta);
-            } else if (event === 'thinking' && typeof parsed.delta === 'string') {
-              handlers.onThinking?.(parsed.delta);
-            } else if (event === 'tool_call' && typeof parsed.tool_name === 'string') {
-              handlers.onTool?.(parsed.tool_name);
-            } else if (event === 'error') {
-              handlers.onError?.(String(parsed.message ?? '对话失败'));
-            }
-          });
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            parser.feed(decoder.decode(value, { stream: true }));
-          }
-          parser.feed(decoder.decode());
-          parser.finish();
-        } catch (error) {
-          // 网络异常 / 读取中断 / 中止：必须回调 onError 并 resolve，
-          // 此前异步 IIFE 未捕获拒绝，Promise 永不结束导致界面一直加载。
-          handlers.onError?.(error instanceof Error ? error.message : String(error));
-        } finally {
-          resolve();
+          parsed = JSON.parse(data) as Record<string, unknown>;
+        } catch {
+          return;
         }
-      })();
-    }),
+        if (event === 'data' && typeof parsed.session_id === 'string') {
+          handlers.onSession?.(parsed.session_id);
+        } else if (event === 'text' && typeof parsed.delta === 'string') {
+          handlers.onDelta(parsed.delta);
+        } else if (event === 'thinking' && typeof parsed.delta === 'string') {
+          handlers.onThinking?.(parsed.delta);
+        } else if (event === 'tool_call' && typeof parsed.tool_name === 'string') {
+          handlers.onTool?.(parsed.tool_name);
+        } else if (event === 'error') {
+          handlers.onError?.(String(parsed.message ?? '对话失败'));
+        }
+      });
+      await readTextStream(response.body.getReader(), parser.feed);
+      parser.finish();
+    } catch (error) {
+      // 网络异常或读取中断时通知调用方并正常结束，避免界面持续加载。
+      handlers.onError?.(error instanceof Error ? error.message : String(error));
+    }
+  },
 };

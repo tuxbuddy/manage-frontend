@@ -44,7 +44,7 @@ export const DialogPlugin = {
       confirmButtonClass: theme === 'danger' ? 'el-button--danger' : undefined,
       closeOnPressEscape: true,
     });
-    void p
+    p
       .then(async () => {
         await opts.onConfirm?.();
       })
@@ -63,7 +63,7 @@ export const DialogPlugin = {
       // alert body 常带多行启动命令，保留换行
       dangerouslyUseHTMLString: false,
     });
-    void p.catch(() => {});
+    p.catch(() => {});
     return { destroy: () => {}, hide: () => {} };
   },
 };

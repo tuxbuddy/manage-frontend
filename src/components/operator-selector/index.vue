@@ -15,10 +15,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import debounce from 'lodash/debounce';
 import { projectsApi } from "@/service/index";
 import { MessagePlugin } from 'tdesign-vue-next';
+
+defineOptions({ name: 'OperatorSelector' });
 
 const props = defineProps({
   value: {

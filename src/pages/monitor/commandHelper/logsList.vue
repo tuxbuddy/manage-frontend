@@ -102,7 +102,7 @@ import { formatDate } from '@/utils/func';
 import { LoadingIcon } from 'tdesign-icons-vue-next';
 import { monitorApi, projectsApi } from '@/service/index';
 import SearchBox from '@/components/table-list/components/search-box.vue';
-import { useDynamicTableHeight } from '@/hooks/useDynamicTableHeight';
+import useDynamicTableHeight from '@/hooks/useDynamicTableHeight';
 
 const dataLoading = ref(false);
 const columns = [
@@ -194,13 +194,11 @@ const remoteMethods = debounce(async (keyword = '') => {
 const hasRunningTasks = (actions) => actions && actions.some((item) => item.status === 'running');
 
 // 启动定时器
-const startPolling = () => {
+const startPolling = (refresh: () => Promise<void>) => {
   if (isPolling.value) return; // 避免重复启动定时器
 
   isPolling.value = true;
-  pollingTimer.value = setInterval(async () => {
-    await queryData();
-  }, 5000); // 每10秒查询一次
+  pollingTimer.value = setInterval(refresh, 5000);
 };
 
 const queryData = async () => {
@@ -226,7 +224,7 @@ const queryData = async () => {
 
     // 检查是否有运行中的任务，如果有则启动定时器
     if (hasRunningTasks(actions)) {
-      startPolling();
+      startPolling(queryData);
     } else {
       clearPollingTimer();
     }

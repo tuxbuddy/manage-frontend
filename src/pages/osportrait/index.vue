@@ -148,7 +148,7 @@
 <script setup lang="ts">
 import { resolveErrorMessage } from '@/manage/notify';
 import dayjs from 'dayjs';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { SearchIcon } from 'tdesign-icons-vue-next';
@@ -163,9 +163,10 @@ import tableDialog from './components/tableDialog.vue';
 import tagsDialog from './components/tagsDialog.vue';
 import { capacityAlarmSeries } from './utils/disk-capacity';
 import { projectsApi, portraitApi } from "@/service/index";
-import ResultTipsIcon from '@/assets/assets-tips.svg';
 import { validateIP } from "@/utils/func";
 import { convertSeriesData, formatValueWithUnit } from './utils/unit';
+
+defineOptions({ name: 'OsPortraitPage' });
 
 // Sparkline 用最小依赖；echarts/core 注册一次即可（chart-line 也注册了，幂等）
 echarts.use([EchartsLineChart, GridComponent, TooltipComponent, CanvasRenderer]);
@@ -173,7 +174,6 @@ echarts.use([EchartsLineChart, GridComponent, TooltipComponent, CanvasRenderer])
 const orderList = ['cpu_load', 'cpu_usage', 'user_usage', 'nice_usage', 'system_usage', 'iowait_usage', 'irq_usage', 'softirq_usage', 'steal_usage', 'guest_usage', 'guest_nice_usage', 'disk_usage', 'disk_util', 'arq_sector', 'await_time', 'svctm_time', 'read_completed', 'write_completed', 'sector_written', 'sector_read', 'mem_used', 'mem_used_app', 'rx_bytes', 'tx_bytes', 'rx_packets', 'tx_packets', 'rx_dropped', 'tx_dropped', 'tgw_rx_bytes', 'tgw_rx_packets', 'tgw_tx_bytes', 'tgw_tx_packets'];
 
 const route = useRoute();
-const router = useRouter();
 // 时间选择器
 const refDatePicker = ref(null);
 const searchHeaderRef = ref(null);
@@ -209,7 +209,6 @@ const metricData = ref([]);
 const metricsListData = ref([]);
 const currentMetricLabels = ref([]);
 const collectLabels = ref([]);
-const dynamicComponent = computed(() => ResultTipsIcon);
 const pathType = computed(() => {
   const { path } = route;
   if (path === '/osportrait/overview' || path.indexOf('/performance/monitor') > -1) return 'osportrait';
@@ -279,6 +278,168 @@ const intervalText = computed(() => {
 const autoRefresh = ref(false);
 const autoRefreshSec = 30;
 let autoRefreshTimer: any = null;
+
+const stopAutoRefresh = () => {
+  if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+};
+
+const searchHeaderHeight = ref(64);
+
+// 锚点滚动
+// 注意：搜索栏 (.search-header.fixed) 是 position:absolute 浮在
+// .monitor-container-content 顶部的，会覆盖滚动容器的 padding-top 区域。
+// 因此把分组标题滚到 viewport 顶部时需要补偿 (search-header 高度 + 留白)，
+// 否则标题会被搜索栏挡住。
+const topOffset = () => searchHeaderHeight.value + 12;
+
+// 滚动时将最后一个越过页头的可见分组设为当前导航项。
+const syncActiveGroupFromScroll = () => {
+  if (!contentRef.value) return;
+  const cTop = contentRef.value.getBoundingClientRect().top;
+  const threshold = topOffset() + 4; // 与跳转锚点保持一致
+  let cur = navGroups.value[0]?.name ?? groupDefs[0].name;
+  groupDefs.forEach((g) => {
+    const el = document.getElementById(`g-${g.name}`);
+    if (!el) return;
+    const top = el.getBoundingClientRect().top - cTop;
+    if (top <= threshold) cur = g.name;
+  });
+  activeGroup.value = cur;
+};
+
+// 不再分页：只对已选指标按 metricData 顺序排序后整体返回。
+const formatList = (data: string[]): string[] => {
+  if (!data?.length) return [];
+  const sortList = metricData.value.map((item: any) => item.metric_name);
+  const orderMap = Object.fromEntries(sortList.map((name: string, i: number) => [name, i]));
+  return [...data].sort((a, b) => (orderMap[a] ?? 999) - (orderMap[b] ?? 999));
+};
+
+// 构造 ListMetricsSeries 的 condition：
+// 若该 metric 的元数据声明了 tag（如 device / period / name 等），默认带上
+// {tag: '__top6_mean'} 触发后端 filterUpdateCondition 展开成 Top N 条独立 series，
+// 这样前端 lineChartBox 才有「多维显示」控件可切（avg/max/多线/面积带）。
+// 没声明 tag 的指标按原来的「单条聚合线」走。
+const buildCondition = (metricName: string, ip: string, interval: number, date: any[]) => {
+  const base: any = {
+    ip,
+    start_time: dayjs(date[0]).format('YYYY-MM-DDTHH:mm:ssZ'),
+    end_time: dayjs(date[1]).format('YYYY-MM-DDTHH:mm:ssZ'),
+    interval,
+    metric_name: metricName,
+    plugin_name: 'os_monitor',
+  };
+  const meta = metricData.value.find((m: any) => m.metric_name === metricName);
+  const tagKey = meta?.tags?.[0];
+  if (tagKey) {
+    base.tags = { [tagKey]: '__top6_mean' };
+  }
+  return base;
+};
+
+// 获取整机数据（主图区，按用户已选指标）
+const fetchData = async () => {
+  try {
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
+    const { metricLabels, interval, date } = searchData.value;
+    currentMetricLabels.value = formatList(metricLabels);
+    if (!currentMetricLabels.value.length) {
+      metricsListData.value = [];
+      lastRefreshTime.value = new Date();
+      loading.value = false;
+      return;
+    }
+    const conditions = currentMetricLabels.value.map(item => buildCondition(item, ip, interval, date));
+    const { data } = await portraitApi.fetchListMetricsData({ conditions });
+    convertSeriesData(data || []);
+    const startTimeMs = new Date(date[0]).getTime();
+    const endTimeMs = new Date(date[1]).getTime();
+    metricsListData.value = currentMetricLabels.value.map(item => ({
+      name: item,
+      topType: '',
+      startTime: startTimeMs,
+      endTime: endTimeMs,
+      data: data.filter(t => t.metric_name === item) || []
+    }));
+    lastRefreshTime.value = new Date();
+    loading.value = false;
+  } catch (error) {
+    metricsListData.value = [];
+    MessagePlugin.error(resolveErrorMessage(error));
+    loading.value = false;
+  }
+};
+
+// KPI 概览：固定 4 个指标，独立查询，与主图区指标无关。
+// 失败时静默清空，不打扰主区域。
+const fetchKpiData = async () => {
+  try {
+    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
+    const { interval, date } = searchData.value;
+    if (!ip || !date || date.length !== 2) { kpiData.value = []; return; }
+    const conditions = KPI_METRICS.map(name => buildCondition(name, ip, interval, date));
+    const { data } = await portraitApi.fetchListMetricsData({ conditions });
+    convertSeriesData(data || []);
+    kpiData.value = data || [];
+  } catch {
+    kpiData.value = [];
+  }
+};
+
+/** 把远程搜索框的输入交给主机查询。 */
+const remoteMethod = async (search) => {
+  try {
+    const { project_id } = route.query;
+    const params = {
+      ...(search ? { ip_list: [search] } : {}),
+      project_id,
+      page_request: {
+        page_size: 10,
+        page_number: 1,
+      },
+    };
+    const { instances } = await projectsApi.getInstanceList(params);
+    return instances.filter(v => v.projects.filter(t => t.project_id === project_id)).length > 0
+    ;
+  } catch (error) {
+    MessagePlugin.error(resolveErrorMessage(error));
+    return false;
+  }
+};
+
+const onSearch = async (isAutoRefresh?: boolean) => {
+  const autoRefreshing = isAutoRefresh === true;
+  if (pathType.value === 'osportrait') {
+    if (!searchData.value.ip || !validateIP(searchData.value.ip)) {
+      if (!autoRefreshing) MessagePlugin.error('请输入正确的IP地址！');
+      isIP.value = false;
+      return false;
+    }
+    const res = await remoteMethod(searchData.value.ip);
+    if (!res) {
+      if (!autoRefreshing) MessagePlugin.error('该IP不在项目内！');
+      isIP.value = false;
+      return false;
+    }
+    isIP.value = true;
+  }
+  loading.value = true;
+  searchData.value.date = refDatePicker?.value ? refDatePicker.value.getResult() : [];
+  if (searchData.value.date.length === 0) return false;
+  const savedScrollTop = autoRefreshing && contentRef.value ? contentRef.value.scrollTop : 0;
+  if (!autoRefreshing) {
+    metricsListData.value = [];
+    activeGroup.value = navGroups.value[0]?.name ?? groupDefs[0].name;
+  }
+  // 主图区与 KPI 并行查询；KPI 失败不影响主区域
+  await Promise.all([fetchData(), fetchKpiData()]);
+  if (autoRefreshing) {
+    await nextTick();
+    if (contentRef.value) contentRef.value.scrollTop = savedScrollTop;
+    syncActiveGroupFromScroll();
+  }
+};
+
 const startAutoRefresh = () => {
   stopAutoRefresh();
   autoRefreshTimer = setInterval(() => {
@@ -287,10 +448,11 @@ const startAutoRefresh = () => {
     onSearch(true);
   }, autoRefreshSec * 1000);
 };
-const stopAutoRefresh = () => {
-  if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
-};
-watch(autoRefresh, (val) => { val ? startAutoRefresh() : stopAutoRefresh(); });
+
+watch(autoRefresh, (val) => {
+  if (val) startAutoRefresh();
+  else stopAutoRefresh();
+});
 
 // 快捷范围 ↔ 日期选择器双向联动：当用户通过日期弹窗修改范围时，
 // 自动同步右侧 1h/6h/24h/3d/7d 的高亮（容差 60s）；非预设区间则全部置灰。
@@ -306,12 +468,6 @@ watch(
   { deep: true }
 );
 
-// 锚点滚动
-// 注意：搜索栏 (.search-header.fixed) 是 position:absolute 浮在
-// .monitor-container-content 顶部的，会覆盖滚动容器的 padding-top 区域。
-// 因此把分组标题滚到 viewport 顶部时需要补偿 (search-header 高度 + 留白)，
-// 否则标题会被搜索栏挡住。
-const topOffset = () => searchHeaderHeight.value + 12;
 const scrollToGroup = (name: string) => {
   const el = document.getElementById(`g-${name}`);
   if (!el || !contentRef.value) return;
@@ -340,26 +496,15 @@ const scrollToMetric = (metricName?: string) => {
     });
     if (groupName) activeGroup.value = groupName;
     target.classList.remove('kpi-target-flash');
-    void target.offsetWidth;
+    // 强制重新计算布局，使连续点击同一指标也能重新播放高亮动画。
+    target.getBoundingClientRect();
     target.classList.add('kpi-target-flash');
     setTimeout(() => target.classList.remove('kpi-target-flash'), 1600);
   } else if (groupName) {
     scrollToGroup(groupName);
   }
 };
-const syncActiveGroupFromScroll = () => {
-  if (!contentRef.value) return;
-  const cTop = contentRef.value.getBoundingClientRect().top;
-  const threshold = topOffset() + 4; // 与跳转锚点保持一致
-  let cur = navGroups.value[0]?.name ?? groupDefs[0].name;
-  for (const g of groupDefs) {
-    const el = document.getElementById(`g-${g.name}`);
-    if (!el) continue;
-    const top = el.getBoundingClientRect().top - cTop;
-    if (top <= threshold) cur = g.name;
-  }
-  activeGroup.value = cur;
-};
+
 let scrollTicking = false;
 const onContentScroll = () => {
   if (scrollTicking) return;
@@ -395,12 +540,13 @@ const findKpiResult = (name: string) => {
 //                            与主图区里某一条具体线 100% 对应得上）
 //   rx_bytes (__sum)  → sum（多网卡每时点求和，与"入方向总流量"语义一致）
 type SparkAgg = 'avg' | 'max' | 'sum' | 'peak';
+/** 收集指定时刻各维度有效的数值，缺失值不参与聚合。 */
 const valuesAt = (m: any, i: number): number[] => {
   const out: number[] = [];
-  for (const s of m.data) {
+  m.data.forEach((s: any) => {
     const v = Number(s.data_series?.[i]);
-    if (!isNaN(v)) out.push(v);
-  }
+    if (!Number.isNaN(v)) out.push(v);
+  });
   return out;
 };
 // 关键约定：sparkline 数据用 null 表示「该时刻无上报」，让 echarts 自然断开线段，
@@ -415,15 +561,15 @@ const peakSeriesData = (m: any): SparkValue[] => {
   let peakMx = -Infinity;
   m.data.forEach((s: any, idx: number) => {
     let mx = -Infinity;
-    for (const v of s.data_series || []) {
+    (s.data_series || []).forEach((v: unknown) => {
       const n = Number(v);
-      if (!isNaN(n) && n > mx) mx = n;
-    }
+      if (!Number.isNaN(n) && n > mx) mx = n;
+    });
     if (mx > peakMx) { peakMx = mx; peakIdx = idx; }
   });
   return (m.data[peakIdx]?.data_series || []).map((v: any) => {
     const n = Number(v);
-    return isNaN(n) ? null : n;
+    return Number.isNaN(n) ? null : n;
   });
 };
 const aggregate = (vals: number[], agg: SparkAgg): number => {
@@ -493,37 +639,33 @@ const KPI_SPECS: KpiSpec[] = [
   { key: 'net',  kind: 'net', label: '入方向流量',     iconSvg: ICON_NET, metric: 'rx_bytes',   agg: 'sum', fallbackUnit: 'MB', badgeMode: 'fixedNet' },
 ];
 
-const kpiList = computed<Kpi[]>(() => {
-  return KPI_SPECS.map<Kpi>(spec => {
-    const m = findKpiResult(spec.metric);
-    const unit = metaOf(spec.metric)?.unit || spec.fallbackUnit;
-    if (!m) {
-      return { key: spec.key, kind: spec.kind, label: spec.label, iconSvg: spec.iconSvg,
-        value: '--', unit, badge: '', theme: 'success', spark: [], targetMetric: spec.metric };
-    }
-    const v = lastValue(m, spec.agg);
-    const fmt = formatValueWithUnit(v, unit);
-    let badge = '';
-    let theme: Kpi['theme'];
-    if (spec.badgeMode === 'cpu' && v != null) {
-      badge = v >= 80 ? '偏高' : v >= 60 ? '注意' : '正常';
-      theme = v >= 80 ? 'danger' : v >= 60 ? 'warning' : 'success';
-    } else if (spec.badgeMode === 'disk' && v != null) {
-      badge = v >= 90 ? '高' : v >= 70 ? '偏高' : '正常';
-      theme = v >= 90 ? 'danger' : v >= 70 ? 'warning' : 'success';
-    } else if (spec.badgeMode === 'fixedNet') {
-      badge = '当前'; theme = 'primary';
-    } else {
-      theme = 'primary';
-    }
-    return {
-      key: spec.key, kind: spec.kind, label: spec.label, iconSvg: spec.iconSvg,
-      value: fmt.value, unit: fmt.unit, badge, theme,
-      spark: sparkSeries(m, spec.agg),
-      targetMetric: spec.metric,
-    };
-  });
-});
+// CPU 与磁盘的展示阈值不同，无采样时保留空标签。
+function kpiBadge(mode: KpiSpec['badgeMode'], value: number | null): Pick<Kpi, 'badge' | 'theme'> {
+  if (mode === 'fixedNet') return { badge: '当前', theme: 'primary' };
+  if (value == null || mode === 'none') return { badge: '', theme: 'primary' };
+  const cpu = mode === 'cpu';
+  if (value >= (cpu ? 80 : 90)) return { badge: cpu ? '偏高' : '高', theme: 'danger' };
+  if (value >= (cpu ? 60 : 70)) return { badge: cpu ? '注意' : '偏高', theme: 'warning' };
+  return { badge: '正常', theme: 'success' };
+}
+
+const kpiList = computed<Kpi[]>(() => KPI_SPECS.map<Kpi>(spec => {
+  const m = findKpiResult(spec.metric);
+  const unit = metaOf(spec.metric)?.unit || spec.fallbackUnit;
+  if (!m) {
+    return { key: spec.key, kind: spec.kind, label: spec.label, iconSvg: spec.iconSvg,
+      value: '--', unit, badge: '', theme: 'success', spark: [], targetMetric: spec.metric };
+  }
+  const v = lastValue(m, spec.agg);
+  const fmt = formatValueWithUnit(v, unit);
+  const { badge, theme } = kpiBadge(spec.badgeMode, v);
+  return {
+    key: spec.key, kind: spec.kind, label: spec.label, iconSvg: spec.iconSvg,
+    value: fmt.value, unit: fmt.unit, badge, theme,
+    spark: sparkSeries(m, spec.agg),
+    targetMetric: spec.metric,
+  };
+}));
 
 const sparkRefs: Record<string, HTMLElement | null> = {};
 const sparkInstances: Record<string, any> = {};
@@ -564,8 +706,6 @@ const renderSparks = () => {
   });
 };
 watch(kpiList, () => nextTick(() => renderSparks()), { deep: true });
-
-const searchHeaderHeight = ref(64);
 
 const updateSearchHeaderHeight = () => {
   nextTick(() => {
@@ -621,6 +761,23 @@ const onOptionClick = (item) => {
 const onPopupVisibleChange = (val) => {
   popupVisible.value = val;
 };
+
+/** 查询主机 IP 候选项，供下拉框选择。 */
+const fetchIPList = async (search) => {
+  try {
+    const { project_id } = route.query;
+    const params = {
+      ...(search ? { keyword: search } : {}),
+      project_id,
+    };
+    const { ips = [] } = await projectsApi.fetchListInstanceIPs(params);
+    inputOptions.value = ips;
+  } catch (error) {
+    inputOptions.value = [];
+    MessagePlugin.error(resolveErrorMessage(error));
+  }
+};
+
 const onInputChange = (val) => {
   searchData.value.ip = val;
   fetchIPList(val);
@@ -630,19 +787,13 @@ const onClear = () => {
   isIP.value = false;
   metricsListData.value = [];
 };
-// 不再分页：只对已选指标按 metricData 顺序排序后整体返回。
-const formatList = (data: string[]): string[] => {
-  if (!data?.length) return [];
-  const sortList = metricData.value.map((item: any) => item.metric_name);
-  const orderMap = Object.fromEntries(sortList.map((name: string, i: number) => [name, i]));
-  return [...data].sort((a, b) => (orderMap[a] ?? 999) - (orderMap[b] ?? 999));
-};
+
 const handlerFull = (data) => {
   selectOne.value = data;
   defaultOptions.value = {
     date: searchData.value.date,
     interval: searchData.value.interval,
-  }
+  };
   showTableModal.value = true;
 };
 /** 切换指标的排序选项，按新的标签重新读取当前时段数据。 */
@@ -652,7 +803,7 @@ const handlerSwitchTop = async (itemData, type) => {
     searchData.value.date = refDatePicker?.value ? refDatePicker.value.getResult() : [];
     const { interval, date } = searchData.value;
     const index = metricsListData.value.findIndex(v => v.name === itemData.name);
-    let tagsObj = {};
+    const tagsObj = {};
     const tags_str = metricData.value.find(t => t.metric_name === itemData.name)?.tags?.[0] || '';
     if (type) {
       tagsObj[tags_str] = type;
@@ -678,7 +829,7 @@ const handlerSwitchTop = async (itemData, type) => {
     MessagePlugin.error(resolveErrorMessage(error));
     loading.value = false;
   }
-}
+};
 /** 按当前查询条件刷新主机画像。 */
 const handlerRefresh = async (itemData) => {
   try {
@@ -687,7 +838,7 @@ const handlerRefresh = async (itemData) => {
     searchData.value.date = refDatePicker?.value ? refDatePicker.value.getResult() : [];
     const { interval, date } = searchData.value;
     const index = metricsListData.value.findIndex(v => v.name === name);
-    let tagsObj = {};
+    const tagsObj = {};
     const tags_str = metricData.value.find(t => t.metric_name === name)?.tags?.[0] || '';
     // 同 handlerSwitchTop：单图刷新也要带 startTime/endTime
     const startTimeMs = new Date(date[0]).getTime();
@@ -704,22 +855,20 @@ const handlerRefresh = async (itemData) => {
         metric_name: name,
         plugin_name: 'os_monitor',
         ...(topType ? { tags: tagsObj } : {})
-      })
-    } else {
+      });
+    } else if (itemData.data.length > 1) {
       // 多 series 时按原 tags 精确刷每一条；单 series 时走默认（带 __top6_mean 或无 tag）
-      if (itemData.data.length > 1) {
-        conditions = itemData.data.map(item => ({
-          ip,
-          start_time: dayjs(date[0]).format('YYYY-MM-DDTHH:mm:ssZ'),
-          end_time: dayjs(date[1]).format('YYYY-MM-DDTHH:mm:ssZ'),
-          interval,
-          metric_name: item.metric_name,
-          plugin_name: 'os_monitor',
-          tags: item.tags,
-        }));
-      } else {
-        conditions = [buildCondition(name, ip, interval, date)];
-      }
+      conditions = itemData.data.map(item => ({
+        ip,
+        start_time: dayjs(date[0]).format('YYYY-MM-DDTHH:mm:ssZ'),
+        end_time: dayjs(date[1]).format('YYYY-MM-DDTHH:mm:ssZ'),
+        interval,
+        metric_name: item.metric_name,
+        plugin_name: 'os_monitor',
+        tags: item.tags,
+      }));
+    } else {
+      conditions = [buildCondition(name, ip, interval, date)];
     }
     const res = await portraitApi.fetchListMetricsData({ conditions });
     convertSeriesData(res.data || []);
@@ -728,113 +877,15 @@ const handlerRefresh = async (itemData) => {
     MessagePlugin.error(resolveErrorMessage(error));
     loading.value = false;
   }
-}
+};
+/** 先更新选中指标，再打开对应的维度选择框。 */
 const handlerShowTag = (data) => {
   selectName.value = data;
-  setTimeout(() => showTagsModal.value = true, 100);
-};
-const onSearch = async (isAutoRefresh?: boolean) => {
-  const autoRefreshing = isAutoRefresh === true;
-  if (pathType.value === 'osportrait') {
-    if (!searchData.value.ip || !validateIP(searchData.value.ip)) {
-      if (!autoRefreshing) MessagePlugin.error('请输入正确的IP地址！');
-      isIP.value = false;
-      return false;
-    }
-    const res = await remoteMethod(searchData.value.ip)
-    if (!res) {
-      if (!autoRefreshing) MessagePlugin.error('该IP不在项目内！');
-      isIP.value = false;
-      return false;
-    }
-    isIP.value = true;
-  }
-  loading.value = true;
-  searchData.value.date = refDatePicker?.value ? refDatePicker.value.getResult() : [];
-  if (searchData.value.date.length === 0) return false;
-  const savedScrollTop = autoRefreshing && contentRef.value ? contentRef.value.scrollTop : 0;
-  if (!autoRefreshing) {
-    metricsListData.value = [];
-    activeGroup.value = navGroups.value[0]?.name ?? groupDefs[0].name;
-  }
-  // 主图区与 KPI 并行查询；KPI 失败不影响主区域
-  await Promise.all([fetchData(), fetchKpiData()]);
-  if (autoRefreshing) {
-    await nextTick();
-    if (contentRef.value) contentRef.value.scrollTop = savedScrollTop;
-    syncActiveGroupFromScroll();
-  }
-};
-// 构造 ListMetricsSeries 的 condition：
-// 若该 metric 的元数据声明了 tag（如 device / period / name 等），默认带上
-// {tag: '__top6_mean'} 触发后端 filterUpdateCondition 展开成 Top N 条独立 series，
-// 这样前端 lineChartBox 才有「多维显示」控件可切（avg/max/多线/面积带）。
-// 没声明 tag 的指标按原来的「单条聚合线」走。
-const buildCondition = (metricName: string, ip: string, interval: number, date: any[]) => {
-  const base: any = {
-    ip,
-    start_time: dayjs(date[0]).format('YYYY-MM-DDTHH:mm:ssZ'),
-    end_time: dayjs(date[1]).format('YYYY-MM-DDTHH:mm:ssZ'),
-    interval,
-    metric_name: metricName,
-    plugin_name: 'os_monitor',
-  };
-  const meta = metricData.value.find((m: any) => m.metric_name === metricName);
-  const tagKey = meta?.tags?.[0];
-  if (tagKey) {
-    base.tags = { [tagKey]: '__top6_mean' };
-  }
-  return base;
+  setTimeout(() => {
+    showTagsModal.value = true;
+  }, 100);
 };
 
-// 获取整机数据（主图区，按用户已选指标）
-const fetchData = async () => {
-  try {
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
-    const { metricLabels, interval, date } = searchData.value;
-    currentMetricLabels.value = formatList(metricLabels);
-    if (!currentMetricLabels.value.length) {
-      metricsListData.value = [];
-      lastRefreshTime.value = new Date();
-      loading.value = false;
-      return;
-    }
-    const conditions = currentMetricLabels.value.map(item => buildCondition(item, ip, interval, date));
-    const { data } = await portraitApi.fetchListMetricsData({ conditions });
-    convertSeriesData(data || []);
-    const startTimeMs = new Date(date[0]).getTime();
-    const endTimeMs = new Date(date[1]).getTime();
-    metricsListData.value = currentMetricLabels.value.map(item => ({
-      name: item,
-      topType: '',
-      startTime: startTimeMs,
-      endTime: endTimeMs,
-      data: data.filter(t => t.metric_name === item) || []
-    }));
-    lastRefreshTime.value = new Date();
-    loading.value = false;
-  } catch (error) {
-    metricsListData.value = [];
-    MessagePlugin.error(resolveErrorMessage(error));
-    loading.value = false;
-  }
-};
-
-// KPI 概览：固定 4 个指标，独立查询，与主图区指标无关。
-// 失败时静默清空，不打扰主区域。
-const fetchKpiData = async () => {
-  try {
-    const ip = pathType.value === 'osportrait' ? searchData.value.ip : (route.query.ip as string) || '';
-    const { interval, date } = searchData.value;
-    if (!ip || !date || date.length !== 2) { kpiData.value = []; return; }
-    const conditions = KPI_METRICS.map(name => buildCondition(name, ip, interval, date));
-    const { data } = await portraitApi.fetchListMetricsData({ conditions });
-    convertSeriesData(data || []);
-    kpiData.value = data || [];
-  } catch (e) {
-    kpiData.value = [];
-  }
-};
 // 获取指标列表
 const fetchMetrics = async () => {
   try {
@@ -877,7 +928,8 @@ const handlerCollect = (name: any) => {
     collectLabels.value.push(name);
   }
   const nextCollectLabels = [...collectLabels.value];
-  const operationId = ++collectOperationId;
+  collectOperationId += 1;
+  const operationId = collectOperationId;
 
   const save = collectSaveQueue.then(async () => {
     const params = {
@@ -905,7 +957,7 @@ const handlerChangeTags = async (val) => {
     const one = metricData.value.find(v => v.metric_name === selectName.value.name);
     const index = metricsListData.value.findIndex(v => v.name === selectName.value.name);
     let conditions = [];
-    let refreshIndexList = [];
+    const refreshIndexList = [];
     if (!sync) {
       conditions = tag.map(item => ({
         ip,
@@ -922,7 +974,7 @@ const handlerChangeTags = async (val) => {
         if (filterList.filter(v => v.metric_name === item.name).length) {
           refreshIndexList.push(idx);
         }
-      })
+      });
       refreshIndexList.forEach(i => {
         const conditionsItem: any = tag.map(subItem => ({
           ip,
@@ -959,57 +1011,12 @@ const handlerChangeTags = async (val) => {
     MessagePlugin.error(resolveErrorMessage(error));
   }
 };
-/** 查询主机 IP 候选项，供下拉框选择。 */
-const fetchIPList = async (search) => {
-  try {
-    const { project_id } = route.query;
-    const params = {
-      ...(search ? { keyword: search } : {}),
-      project_id,
-    };
-    const { ips = [] } = await projectsApi.fetchListInstanceIPs(params);
-    inputOptions.value = ips;
-  } catch (error) {
-    inputOptions.value = [];
-    MessagePlugin.error(resolveErrorMessage(error));
-  }
-};
-/** 把远程搜索框的输入交给主机查询。 */
-const remoteMethod = async (search) => {
-  try {
-    const { project_id } = route.query;
-    const params = {
-      ...(search ? { ip_list: [search] } : {}),
-      project_id,
-      page_request: {
-        page_size: 10,
-        page_number: 1,
-      },
-    };
-    const { instances } = await projectsApi.getInstanceList(params);
-    return instances.filter(v => v.projects.filter(t => t.project_id === project_id)).length > 0
-      ;
-  } catch (error) {
-    MessagePlugin.error(resolveErrorMessage(error));
-    return false;
-  }
+
+const onWindowResize = () => {
+  updateSearchHeaderHeight();
+  Object.values(sparkInstances).forEach((inst: any) => inst?.resize?.());
 };
 
-/** 跳转前校验当前主机标识并保留页面上下文。 */
-const jumpLink = () => {
-  let url: string;
-  if (pathType.value === 'osportrait') {
-    if (!searchData.value.ip || !validateIP(searchData.value.ip)) {
-      MessagePlugin.error('请输入正确的IP地址！');
-      return false;
-    } else {
-      url = `/#/ipOSDetail?ip=${searchData.value.ip}`;
-    }
-  } else {
-    url = `/#/ipOSDetail?ip=${route.query.ip}`;
-  }
-  window.open(url, '_blank');
-};
 onMounted(() => {
   nextTick(async () => {
     await fetchCollect();
@@ -1021,16 +1028,11 @@ onMounted(() => {
   updateSearchHeaderHeight();
   window.addEventListener('resize', onWindowResize);
 });
-
-const onWindowResize = () => {
-  updateSearchHeaderHeight();
-  Object.values(sparkInstances).forEach((inst: any) => inst?.resize?.());
-};
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize);
   stopAutoRefresh();
   Object.values(sparkInstances).forEach((inst: any) => inst?.dispose?.());
-})
+});
 </script>
 
 <style lang="less" scoped>

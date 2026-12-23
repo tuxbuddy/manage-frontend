@@ -4,4 +4,7 @@
 
 <script setup>
 import result from '@/components/result/index.vue';
+
+defineOptions({ name: 'ForbiddenPage' });
+
 </script>

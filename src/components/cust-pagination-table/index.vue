@@ -22,6 +22,8 @@ import { ref, onMounted } from 'vue';
 import type { PropType } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 
+defineOptions({ name: 'PaginatedTable' });
+
 const props = defineProps({
   data: {
     type: Array as PropType<any[]>,
@@ -45,12 +47,6 @@ const pagination = ref({
   current: 1,
 });
 
-const rehandlePageChange = (curr) => {
-  const { current, pageSize } = curr;
-  pagination.value.current = current;
-  pagination.value.pageSize = pageSize;
-  queryData();
-};
 const queryData = async () => {
   try {
     const { current, pageSize } = pagination.value;
@@ -71,6 +67,13 @@ const queryData = async () => {
     dataLoading.value = false;
     MessagePlugin.error(resolveErrorMessage(error));
   }
+};
+
+const rehandlePageChange = (curr) => {
+  const { current, pageSize } = curr;
+  pagination.value.current = current;
+  pagination.value.pageSize = pageSize;
+  queryData();
 };
 
 onMounted(() => queryData());

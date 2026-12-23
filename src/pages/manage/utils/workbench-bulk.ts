@@ -49,6 +49,10 @@ export function partitionBulkRows(
       skip('节点已删除（重试必然 404）');
       return;
     }
+    if (action === 'retry' && row.status === 'unknown') {
+      skip('结果未知，请先核实执行结果');
+      return;
+    }
     if (!row[field]) {
       skip(`当前状态不支持${stateLabel}`);
       return;

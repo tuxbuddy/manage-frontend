@@ -31,7 +31,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { GLOBAL_TERMS } from '@/config/global';
 
@@ -46,7 +46,9 @@ const route = useRoute();
 const project_id = ref(route.query.project_id || '');
 const formData = ref({ name: '' });
 const rules = ref({ name: [{ required: true, message: `${GLOBAL_TERMS.CLUSTER}名称不能为空` }] });
-const onReset = () => (formData.value = { name: '' });
+const onReset = () => {
+  formData.value = { name: '' };
+};
 const onSubmit = ({ validateResult }) => {
   if (validateResult === true) {
     const { name } = formData.value;

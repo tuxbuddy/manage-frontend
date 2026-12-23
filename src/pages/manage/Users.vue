@@ -11,11 +11,11 @@
     <el-alert v-if="!isSuperAdmin" type="warning" title="仅超级管理员可以查看和创建用户"/>
 
     <template v-else>
-      <SearchBox :show-query="false">
+      <search-box :show-query="false">
         <el-form-item label="关键字">
           <el-input v-model="keyword" placeholder="用户名 / 显示名" clearable style="width: 240px" @enter="reload" @clear="reload"/>
         </el-form-item>
-      </SearchBox>
+      </search-box>
 
       <div v-loading="loading">
         <el-empty v-if="!loading && rows.length === 0" description="暂无用户"/>
@@ -41,7 +41,7 @@
 
       <el-pagination
         v-if="total > 0"
-        v-model="page"
+        v-model:current-page="page"
         v-model:page-size="pageSize"
         :total="total"
         style="margin-top: 12px; justify-content: flex-end"
@@ -120,6 +120,8 @@ import { manageApi, manageSession, userPermissionApi, type ManageUser, type User
 import { formatTime } from '@/manage/format';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
+defineOptions({ name: 'ManageUsers' });
+
 const isSuperAdmin = computed(() => manageSession.user()?.is_super_admin === true);
 const loading = ref(false);
 const keyword = ref('');
@@ -127,6 +129,8 @@ const page = ref(1);
 const pageSize = ref(20);
 const total = ref(0);
 const list = ref<ManageUser[]>([]);
+const permissionUser = ref<ManageUser | null>(null);
+const editing = ref<ManageUser | null>(null);
 
 // 页面上下文：正打开的用户（权限/编辑）优先，否则给列表筛选。
 usePublishSelection(() => {
@@ -137,7 +141,6 @@ usePublishSelection(() => {
   return filter;
 });
 const permissionVisible = ref(false);
-const permissionUser = ref<ManageUser | null>(null);
 const permissionList = ref<UserPermission[]>([]);
 const permissionForm = reactive({ path: '', actions: '' });
 const permissionColumns = [
@@ -178,7 +181,6 @@ function reload() {
 
 const editVisible = ref(false);
 const saving = ref(false);
-const editing = ref<ManageUser | null>(null);
 const editForm = reactive({ username: '', display_name: '', is_super_admin: false, enabled: true });
 
 function openEdit(row: ManageUser) {

@@ -225,7 +225,7 @@
               white-space: nowrap;
             "
           >
-            <template v-for="(item, i) in row.business">
+            <template v-for="(item, i) in row.business" :key="i">
               <t-tooltip placement="top-left" :content="getBusinessText(row.business)">
                 <span>
                   {{ item.business_level1_name ? `${item.business_level1_name} - ` : '' }}
@@ -276,10 +276,12 @@ import { INSTANCE_STATUS_OPTIONS, INSTANCE_AGENT_STATUS_OPTIONS, GLOBAL_TERMS } 
 import AddForm from './addForm.vue';
 import { getUserStore } from '@/store/modules/user';
 import { DEFAULT_COLUMNS, DYNAMIC_COLUMNS } from './columns';
-import { useDynamicTableHeight } from '@/hooks/useDynamicTableHeight';
+import useDynamicTableHeight from '@/hooks/useDynamicTableHeight';
 import ToolBox from '@/components/table-list/components/tool-box.vue';
 import SearchBox from '@/components/table-list/components/search-box.vue';
 import getDownloadFilename from './downloadFilename';
+
+defineOptions({ name: 'InstanceList' });
 
 const { tableHeight } = useDynamicTableHeight(['.instance-stats-header', '.tool-box', '.search-box', '.pagination-part'], 220);
 const route = useRoute();
@@ -405,17 +407,26 @@ const canDeleteInstance = (row: any) => {
   if (row.project_id === '1' && row.cluster_id === '2' && row.status === 2) return false;
   return true;
 };
-// 查询
-const onSearch = () => {
-  pagination.value.current = 1;
-  queryData();
-};
+// 查询和导出共用同一套精确版本与模糊搜索规则。
+function osFilters(isFirst = false) {
+  const { os_name, os_kernel } = searchData.value;
+  const filters: Record<string, string[]> = {};
+  if (os_name) {
+    const exact = OSoptions.value.some((option) => option.value === os_name);
+    filters[exact ? 'os_name_version' : 'os_name'] = [os_name];
+  }
+  if (os_kernel) {
+    const exact = isFirst || route.query.os_kernel_version || KernelOptions.value.some((option) => option.value === os_kernel);
+    filters[exact ? 'os_kernel_version' : 'os_kernel'] = [os_kernel];
+  }
+  return filters;
+}
+
 const queryData = async (isFirst = false) => {
   dataLoading.value = true;
   searchData.value.asset_id = searchData.value.asset_id?.trim();
   const { current, pageSize } = pagination.value;
-  const { cluster_id, project_id, os_name, os_kernel, status, ip, asset_id } = searchData.value;
-  const query_os_kernel_version = route.query?.os_kernel_version;
+  const { cluster_id, status, ip, asset_id } = searchData.value;
   const real_project_id = route.query.project_id;
   const params = {
     ...(cluster_id ? { cluster_id } : {}),
@@ -423,35 +434,31 @@ const queryData = async (isFirst = false) => {
     ...(status ? { status: Number(status) } : {}),
     ...(asset_id ? { asset_id } : {}),
     ...(real_project_id ? { project_id: real_project_id } : {}),
-    ...(os_name
-      ? OSoptions.value.findIndex((v) => v.value === os_name) > -1
-        ? { os_name_version: [os_name] }
-        : { os_name: [os_name] }
-      : {}),
-    ...(os_kernel
-      ? KernelOptions.value.findIndex((v) => v.value === os_kernel) > -1 || isFirst
-        ? { os_kernel_version: [os_kernel] }
-        : query_os_kernel_version
-          ? { os_kernel_version: [os_kernel] }
-          : { os_kernel: [os_kernel] }
-      : {}),
+    ...osFilters(isFirst),
     page_request: { page_size: pageSize, page_number: current }
   };
   projectsApi
-      .getClusterInstanceMappingsList({ ...params })
-      .then((data) => {
-        if (data) {
-          dataLoading.value = false;
-          const { instances = [], page_response } = data;
-          tableData = instances;
-          pagination.value.total = Number(page_response.count);
-        }
-      })
-      .catch((error) => {
+    .getClusterInstanceMappingsList({ ...params })
+    .then((data) => {
+      if (data) {
         dataLoading.value = false;
-        MessagePlugin.error(resolveErrorMessage(error));
-      });
+        const { instances = [], page_response } = data;
+        tableData = instances;
+        pagination.value.total = Number(page_response.count);
+      }
+    })
+    .catch((error) => {
+      dataLoading.value = false;
+      MessagePlugin.error(resolveErrorMessage(error));
+    });
 };
+
+// 查询
+const onSearch = () => {
+  pagination.value.current = 1;
+  queryData();
+};
+
 const onQueryClusterData = () => {
   try {
     const real_project_id = route.query.project_id;
@@ -485,7 +492,7 @@ const onReset = () => {
 };
 // 获取发行版列表
 const fetchOSNameList = () => {
-  const { project_id, cluster_id, os_name } = searchData.value;
+  const { cluster_id, os_name } = searchData.value;
   if (os_name) return;
   const real_project_id = route.query.project_id;
   const method = 'getOSNameList';
@@ -509,7 +516,7 @@ const fetchOSNameList = () => {
 };
 // 获取内核版列表
 const fetchListKernelReleases = () => {
-  const { project_id, cluster_id, os_kernel } = searchData.value;
+  const { cluster_id, os_kernel } = searchData.value;
   if (os_kernel) return;
   const real_project_id = route.query.project_id;
   const method = 'getListKernelReleases';
@@ -533,7 +540,7 @@ const fetchListKernelReleases = () => {
 };
 // 获取发行版二级
 const OSload = async (node) => {
-  const { project_id, cluster_id } = searchData.value;
+  const { cluster_id } = searchData.value;
   const real_project_id = route.query.project_id;
   const method = 'getOSNameList';
   const { versions = [] } = await projectsApi[method]({
@@ -548,7 +555,7 @@ const OSload = async (node) => {
 };
 // 获取内核版二级
 const KernelLoad = async (node) => {
-  const { project_id, cluster_id } = searchData.value;
+  const { cluster_id } = searchData.value;
   const real_project_id = route.query.project_id;
   const method = 'getListKernelReleases';
   const { versions = [] } = await projectsApi[method]({
@@ -567,7 +574,7 @@ const formatClusters = (data) => {
     return '...';
   }
   if (data?.projects && data?.projects?.length) {
-    const one = data?.projects[0].clusters.find((v) => v.cluster_id == data.cluster_id);
+    const one = data?.projects[0].clusters.find((v) => String(v.cluster_id) === String(data.cluster_id));
     return one?.cluster_name || '';
   }
   return '';
@@ -619,32 +626,19 @@ const downloadList = async () => {
   columns = columns.filter((c) => !['project_id', 'cluster_id', 'business', 'op'].includes(c));
   try {
     searchData.value.asset_id = searchData.value.asset_id?.trim();
-    const query_os_kernel_version = route.query?.os_kernel_version;
-    const { cluster_id, os_name, os_kernel, status, ip, asset_id } = searchData.value;
+    const { cluster_id, status, ip, asset_id } = searchData.value;
     const ipIndex = columns.indexOf('ip');
-    ipIndex !== -1 ? columns.splice(ipIndex + 1, 0, 'cluster') : columns.push('cluster'); // 集群字段默认放在ip后面
+    // 集群字段默认放在 IP 后面，未显示 IP 时追加到末尾。
+    columns.splice(ipIndex === -1 ? columns.length : ipIndex + 1, 0, 'cluster');
     const params = {
       fields: [...columns],
       ...(ip ? { ip_list: ip.split(/,|\s/) } : {}),
       ...(status ? { status: Number(status) } : {}),
       ...(asset_id ? { asset_id } : {}),
-      ...(os_name
-        ? OSoptions.value.findIndex((v) => v.value === os_name) > -1
-          ? { os_name_version: [os_name] }
-          : { os_name: [os_name] }
-        : {}),
-      ...(os_kernel
-        ? KernelOptions.value.findIndex((v) => v.value === os_kernel) > -1
-          ? { os_kernel_version: [os_kernel] }
-          : query_os_kernel_version
-            ? { os_kernel_version: [os_kernel] }
-            : { os_kernel: [os_kernel] }
-        : {}),
+      ...osFilters(),
       ...(cluster_id ? { cluster_id } : {}),
+      project_id: route.query.project_id,
     };
-    if (true) {
-      (params as any).project_id = route.query.project_id;
-    }
     const method = 'exportProjectInstanceList';
     const res = await projectsApi[method]({ ...params });
     if (res && res.data) {
@@ -669,7 +663,7 @@ const deleteInstance = (row) => {
     body: `你确定要删除该${GLOBAL_TERMS.INSTANCE}？`,
     confirmBtn: '确定',
     cancelBtn: '取消',
-    onConfirm: ({ e }: any) => {
+    onConfirm: () => {
       const { instance_id, project_id, cluster_id, ip } = row;
       const params = { instance_id, project_id: Number(project_id), cluster_id: Number(cluster_id), ip };
       // 请求成功后，销毁弹框

@@ -142,7 +142,6 @@ const options = [
 const route = useRoute();
 const router = useRouter();
 const metricGroups = ref(null);
-const health_score = ref(null);
 const trendLoading = ref(false);
 const dataLoading = ref(false);
 const hasData = ref(true); // 是否有数据
@@ -160,14 +159,8 @@ const pagination = ref({
   total: 0,
   current: 1,
 });
-const noMore = ref(false); // 没有更多数据
 const tableDialogVisible = ref(false);
 const tableDialogData = ref(null);
-const scoreStyle = computed(() => {
-  if(health_score.value >= 0 && health_score.value < 60) return "color: #FC1D1B";
-  if(health_score.value > 60 && health_score.value < 90) return "color: #E37319";
-  return "color: #12BB4E";
-});
 const diffInSeconds = computed(() => {
   const startTimestamp = new Date(dateParams.value[0]).getTime();
   const endTimestamp = new Date(dateParams.value[1]).getTime();
@@ -185,52 +178,21 @@ watch(
     }
   },
 );
-const onSearch = () => {
-  pagination.value.current = 1;
-  pagination.value.total = 0;
-  metricsData.value = [];
-  metricsTrendData.value = [];
-  fetchTrendData();
-};
-const onReset = () => {
-  searchData.value = {
-    dataGranularity: 300,
-    metricLabels: [],
-  }
-  tabChange(metricGroups.value);
-};
-const tabChange = async(val) => {
-  searchData.value.metricLabels = [];
-  await fetchMetricLabels(metricGroups.value, '基础指标');
-  onSearch();
-};
-// 获取指标组
-const fetchMetricGroups = async() => {
-  try {
-    const { group_names = [] } = await portraitApi.getMetricGroupsList({});
-    metricGroupsOptions.value = group_names;
-    metricGroups.value = metricGroupsOptions.value[0] || '';
-  } catch (error) {
-    metricGroupsOptions.value = [];
-    metricGroups.value = '';
-    MessagePlugin.error(error.msg ?? error);
+
+// 初始化数据
+const initLineOptions = (items) => {
+  if (items && items.length > 0) {
+    const newMetricsTrendData = items.map(item => ({
+      label: item.label_ch_name ? `${item.label_ch_name}(${item.label || ''})` : item.label || '',
+      id: item.label || '',
+      desc: item.description,
+      unit: item.unit || '',
+      metrics: item.metrics,
+    }));
+    metricsTrendData.value = (metricsTrendData.value || []).concat(...newMetricsTrendData);
   }
 };
-// 获取指标标签
-const fetchMetricLabels = async(group_name = '', file_name = '') => {
-  try {
-    metricLabelsOptions.value = [];
-    const { labels = [], page_response } = await portraitApi.getMetricLabelsList({
-      ip: route.query.ip,
-      ...(group_name ? { group_name } : {}),
-      ...(file_name ? { file_name } : {}),
-    });
-    metricLabelsOptions.value = labels.map(l => l.label_name);
-  } catch (error) {
-    metricLabelsOptions.value = [];
-    MessagePlugin.error(error.msg ?? error);
-  }
-};
+
 // 获取趋势图数据
 const fetchTrendData = async() => {
   trendLoading.value = true;
@@ -248,38 +210,74 @@ const fetchTrendData = async() => {
     ...(metricGroups.value ? { metric_group: metricGroups.value } : {}),
     metric_file: '基础指标',
     ...(metricLabels && metricLabels.length > 0 ? { metric_names: metricLabels } : {}),
-  }
+  };
   try {
     const { metric_groups = [], page_response } = await portraitApi.getDescribePortrait({ ...params });
-      pagination.value.total = Number(page_response.count) || 0;
-      const new_metric_groups = metricsData.value.concat(metric_groups);
-      metricsData.value = new_metric_groups;
-      initLineOptions(metric_groups || []);
-      trendLoading.value = false;
-  } catch (error) {
+    pagination.value.total = Number(page_response.count) || 0;
+    const new_metric_groups = metricsData.value.concat(metric_groups);
+    metricsData.value = new_metric_groups;
+    initLineOptions(metric_groups || []);
     trendLoading.value = false;
-    // MessagePlugin.error(error.msg ?? error);
+  } catch {
+    trendLoading.value = false;
   }
 };
-// 初始化数据
-const initLineOptions = (items) => {
-  if (items && items.length > 0) {
-    const newMetricsTrendData = items.map(item => {
-      return {
-        label: item.label_ch_name ? `${item.label_ch_name}(${item.label || ''})` : item.label || '',
-        id: item.label || '',
-        desc: item.description,
-        unit: item.unit || '',
-        metrics: item.metrics,
-      }
-    })
-    metricsTrendData.value = (metricsTrendData.value || []).concat(...newMetricsTrendData);
+
+const onSearch = () => {
+  pagination.value.current = 1;
+  pagination.value.total = 0;
+  metricsData.value = [];
+  metricsTrendData.value = [];
+  fetchTrendData();
+};
+
+// 获取指标标签
+const fetchMetricLabels = async(group_name = '', file_name = '') => {
+  try {
+    metricLabelsOptions.value = [];
+    const { labels = [] } = await portraitApi.getMetricLabelsList({
+      ip: route.query.ip,
+      ...(group_name ? { group_name } : {}),
+      ...(file_name ? { file_name } : {}),
+    });
+    metricLabelsOptions.value = labels.map(l => l.label_name);
+  } catch (error) {
+    metricLabelsOptions.value = [];
+    MessagePlugin.error(error.msg ?? error);
   }
 };
+
+const tabChange = async () => {
+  searchData.value.metricLabels = [];
+  await fetchMetricLabels(metricGroups.value, '基础指标');
+  onSearch();
+};
+
+const onReset = () => {
+  searchData.value = {
+    dataGranularity: 300,
+    metricLabels: [],
+  };
+  tabChange();
+};
+
+// 获取指标组
+const fetchMetricGroups = async() => {
+  try {
+    const { group_names = [] } = await portraitApi.getMetricGroupsList({});
+    metricGroupsOptions.value = group_names;
+    metricGroups.value = metricGroupsOptions.value[0] || '';
+  } catch (error) {
+    metricGroupsOptions.value = [];
+    metricGroups.value = '';
+    MessagePlugin.error(error.msg ?? error);
+  }
+};
+
 const clickHandler = (trend) => {
   tableDialogData.value = trend;
   tableDialogVisible.value = true;
-}
+};
 const tableClose = () => {
   tableDialogVisible.value = false;
   setTimeout(() => {

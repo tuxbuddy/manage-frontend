@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <ToolBox>
+    <tool-box>
       <template #left>
         <span class="audit-title">操作记录</span>
       </template>
@@ -10,9 +10,9 @@
           刷新
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters">
+    <search-box show-reset @query="reload" @reset="clearFilters">
       <el-form-item label="动作类型">
         <el-select v-model="action" style="width: 140px">
           <el-option value="" label="全部动作"/>
@@ -48,7 +48,7 @@
           </div>
         </div>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <div v-loading="loading">
       <el-empty v-if="!loading && rows.length === 0" description="暂无记录"/>
@@ -76,7 +76,7 @@
     </div>
     <el-pagination
       v-if="total > 0"
-      v-model="page"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
@@ -88,13 +88,14 @@
 import { computed, onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { usePublishSelection } from '@/manage/pageContext';
-import { ElMessage as MessagePlugin } from 'element-plus';
 import { auditApi, type AuditLog } from '@/manage/api';
 import { buildQuickRange, toUnixSeconds, type AuditQuickRange } from '@/pages/manage/utils/audit-time-range';
 import { auditActionLabel } from '@/pages/manage/utils/ops-labels';
 import { formatTime } from '@/manage/format';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
+
+defineOptions({ name: 'ManageAudit' });
 
 const loading = ref(false);
 const action = ref('');
@@ -161,11 +162,6 @@ function reload() {
   load();
 }
 
-// TDesign 的日期范围面板在 enable-time-picker 下是「两段式确认」：
-// 选开始日期 → 面板「确定」→ 选结束日期 → 面板「确定」。
-function onRangeChange() {
-  // EP datetimerange 选完即赋值，无 TDesign「两次确定」交互，无需辅助提示。
-}
 // 快捷范围：常见窗口一键命中，同时保留时分秒精度（最近1小时）。
 function applyQuickRange(kind: AuditQuickRange) {
   const { from, to } = buildQuickRange(kind);

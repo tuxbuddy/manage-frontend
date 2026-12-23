@@ -53,11 +53,11 @@
                     >&nbsp;- {{ chunk.turnAgentLabel }}</template
                   ></span
                 >
-                <ChevronUpIcon v-if="chunk.expanded" class="turn-timeline-block__chev" aria-hidden="true" />
-                <ChevronDownIcon v-else class="turn-timeline-block__chev" aria-hidden="true" />
+                <chevron-up-icon v-if="chunk.expanded" class="turn-timeline-block__chev" aria-hidden="true" />
+                <chevron-down-icon v-else class="turn-timeline-block__chev" aria-hidden="true" />
               </div>
               <div v-show="chunk.expanded" class="turn-timeline-block__body">
-                <ChatAssistantChunkSegments
+                <chat-assistant-chunk-segments
                   :chunks="chunk.innerChunks"
                   :message-index="realMessageIndex(item)"
                   :message-role="item.role"
@@ -73,7 +73,7 @@
               </div>
             </div>
 
-            <ChatAssistantChunkSegments
+            <chat-assistant-chunk-segments
               v-else
               :chunks="[chunk]"
               :message-index="realMessageIndex(item)"
@@ -97,10 +97,22 @@
         </template>
       </template>
       <template #footer>
+        <div v-if="modelHint" class="model-notice" role="status">
+          <span>{{ modelHint }}</span>
+          <t-button
+            v-if="modelState === 'empty' || modelState === 'error'"
+            size="small"
+            variant="text"
+            @click="fetchModels"
+          >
+            重新加载模型
+          </t-button>
+        </div>
         <t-chat-sender
           v-model="query"
           :loading="isCurrentSessionStreaming"
           :stop-disabled="false"
+          :send-disabled="!hasModel"
           :textarea-props="{
             placeholder: '请输入消息...',
           }"
@@ -117,12 +129,13 @@
                 borderless
                 auto-width
                 size="small"
-                :placeholder="modelPlaceholder"
+                :disabled="modelState !== 'ready'"
+                placeholder="选择模型"
                 :popup-props="{ overlayClassName: 'agent-select-dropdown' }"
               >
                 <template #prefixIcon>
                   <!-- 原为 RobotIcon(0.4.x+)，回退 0.3.4 用 ChatIcon 替代 -->
-                  <ChatIcon class="sender-select__icon" />
+                  <chat-icon class="sender-select__icon" />
                 </template>
                 <t-option v-for="m in modelOptions" :key="m.value" :value="m.value" :label="m.label">
                   <div class="agent-option">
@@ -145,7 +158,7 @@
                   :disabled="!deepThinkSupported"
                   @click="isChecked = !isChecked"
                 >
-                  <template #icon><LightbulbIcon /></template>
+                  <template #icon><lightbulb-icon /></template>
                   深度思考
                 </t-button>
               </t-tooltip>
@@ -159,7 +172,7 @@
                   :class="{ 'is-on': retrievalEnabled }"
                   @click="retrievalEnabled = !retrievalEnabled"
                 >
-                  <template #icon><SearchIcon /></template>
+                  <template #icon><search-icon /></template>
                   知识库
                 </t-button>
               </t-tooltip>
@@ -176,7 +189,7 @@
                   class="chat-sender-chip"
                   :class="{ 'is-on': enabledMcpTools.length > 0 }"
                 >
-                  <template #icon><ToolsIcon /></template>
+                  <template #icon><tools-icon /></template>
                   工具
                 </t-button>
                 <template #content>
@@ -222,7 +235,7 @@
                   :loading="uploading"
                   @click="pickAttachment"
                 >
-                  <template #icon><AttachIcon /></template>
+                  <template #icon><attach-icon /></template>
                   附件
                 </t-button>
               </t-tooltip>
@@ -280,7 +293,7 @@
       @click="onScrollToBottomClick"
     >
       <div class="t-chat__to-bottom-inner">
-        <ArrowDownIcon />
+        <arrow-down-icon />
       </div>
     </t-button>
   </div>
@@ -300,7 +313,6 @@ import {
 } from 'tdesign-icons-vue-next';
 
 import { ChatToast } from '@/pages/ai/utils/ChatToast';
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import ChatAssistantChunkSegments from '@/pages/ai/components/ChatAssistantChunkSegments.vue';
 import TChatList from '@/pages/ai/components/AiChatList.vue';
 import TChatSender from '@/pages/ai/components/AiChatSender.vue';
@@ -308,6 +320,7 @@ import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
 import { normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
 import { createStreamWriter } from '@/pages/ai/utils/streamBlocks';
+import readTextStream from '@/utils/readTextStream';
 import {
   convertAssistantPartsToContent,
   mergeToolMessagesIntoAssistant,
@@ -319,6 +332,9 @@ import '@/pages/ai/style/highlight.css';
 import { useRoute } from 'vue-router';
 import aiApi, { AI_CHAT_STREAM_URL, AI_FETCH_CREDENTIALS, buildAiAuthHeaders } from '@/service/ai';
 import { AiHttpError, formatAiChatError } from '@/pages/ai/utils/aiErrors';
+
+defineOptions({ name: 'AiChatPage' });
+
 // setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
 // 单测/非路由上下文下 useRoute() 可能返回 undefined，取值统一走这个 helper。
 const route = useRoute();
@@ -382,6 +398,12 @@ function migrateStreamingSessionKey(from: string, to: string) {
   next.add(b);
   streamingSessionKeys.value = next;
 }
+
+// 会话管理
+const sessionId = ref<string | null>(null);
+
+/** 侧边栏占位会话 id，收到 SSE 的 session_id 后绑定为真实 id 并清空 */
+const pendingHistoryClientKey = ref<string | null>(null);
 
 /** 当前界面会话是否在流式输出中（仅决定输入区停止按钮，与后台其他会话无关） */
 const isCurrentSessionStreaming = computed(() => {
@@ -502,7 +524,7 @@ function noteUserScrollIntent() {
 /** 监听聊天区内的滚动操作，以免用户回看历史时被拉回底部。 */
 function bindScrollIntent(list: HTMLElement | null) {
   if (!list || scrollIntentBound === list) return;
-  const opts = { passive: true } as AddEventListenerOptions;
+  const opts = { passive: true };
   list.addEventListener('wheel', noteUserScrollIntent, opts);
   list.addEventListener('touchstart', noteUserScrollIntent, opts);
   list.addEventListener('touchmove', noteUserScrollIntent, opts);
@@ -651,57 +673,55 @@ async function onFilesPicked(event: Event) {
   const input = event.target as HTMLInputElement;
   const files = Array.from(input.files || []);
   input.value = '';
-  for (const file of files) {
-    if (file.size > 10 * 1024 * 1024) {
-      ChatToast.error(`${file.name} 超过 10MB，已跳过`);
-      continue;
-    }
-    uploading.value = true;
-    try {
-      const result = await aiApi.uploadAttachment(file);
-      attachments.value = [
-        ...attachments.value,
-        {
-          id: result.attachment.id,
-          name: result.attachment.name,
-          size: result.attachment.size,
-          kind: result.attachment.kind,
-        },
-      ];
-    } catch (err) {
-      ChatToast.error(err instanceof Error ? err.message : '附件上传失败');
-    } finally {
-      uploading.value = false;
-    }
+  if (!files.length) return;
+  uploading.value = true;
+  try {
+    // 保持选择顺序，每次只发送一个文件，单个附件失败不阻断后面的上传。
+    await files.reduce(async (previous, file) => {
+      await previous;
+      if (file.size > 10 * 1024 * 1024) {
+        ChatToast.error(`${file.name} 超过 10MB，已跳过`);
+        return;
+      }
+      try {
+        const { attachment } = await aiApi.uploadAttachment(file);
+        const { id, name, size, kind } = attachment;
+        attachments.value = [...attachments.value, { id, name, size, kind }];
+      } catch (err) {
+        ChatToast.error(err instanceof Error ? err.message : '附件上传失败');
+      }
+    }, Promise.resolve());
+  } finally {
+    uploading.value = false;
   }
 }
 
 /** 附件解析结果要看得见：否则用户不知道 DOCX/PDF 是否已进模型。 */
 function attachmentKindLabel(kind: string): string {
   switch (kind) {
-    case 'text':
-      return '已读取';
-    case 'pdf':
-      return 'PDF 已解析';
-    case 'docx':
-      return 'Word 已解析';
-    case 'xlsx':
-      return 'Excel 已解析';
-    case 'pptx':
-      return 'PPT 已解析';
-    case 'archive':
-      return '压缩包清单';
-    case 'image':
-      return '仅文件名';
-    default:
-      return '无法解析';
+  case 'text':
+    return '已读取';
+  case 'pdf':
+    return 'PDF 已解析';
+  case 'docx':
+    return 'Word 已解析';
+  case 'xlsx':
+    return 'Excel 已解析';
+  case 'pptx':
+    return 'PPT 已解析';
+  case 'archive':
+    return '压缩包清单';
+  case 'image':
+    return '仅文件名';
+  default:
+    return '无法解析';
   }
 }
 
 /** 从待发送列表移除附件，不更改已发送的历史记录。 */
 function removeAttachment(id: string) {
   attachments.value = attachments.value.filter((item) => item.id !== id);
-  void aiApi.deleteAttachment(id).catch(() => undefined);
+  aiApi.deleteAttachment(id).catch(() => undefined);
 }
 
 /** 第一次打开工具目录时加载数据，避免并发请求同一份目录。 */
@@ -730,7 +750,7 @@ function toggleMcpTool(name: string) {
   if (next.has(name)) next.delete(name);
   else next.add(name);
   enabledMcpTools.value = [...next];
-  void aiApi.setPreferences({ enabled_mcp_tools: enabledMcpTools.value }).catch(() => undefined);
+  aiApi.setPreferences({ enabled_mcp_tools: enabledMcpTools.value }).catch(() => undefined);
 }
 
 interface ModelCategoryItem {
@@ -741,7 +761,7 @@ interface ModelCategoryItem {
   provider?: string;
 }
 
-/** 模型分类下拉：value 为 category id，请求里用 enable_external_model */
+/** 模型下拉的 value 是聊天请求使用的模型 ID。 */
 const modelOptions = ref<
   Array<{
     value: string;
@@ -751,10 +771,22 @@ const modelOptions = ref<
   }>
 >([]);
 const selectedModel = ref('');
-// 模型列表加载失败（ai-service 不可用/未配置 LLM）：此前只打 console.warn，
-// 用户在下拉里只看到空白「模型」占位却不知原因——给可见占位与发送拦截提示。
-const modelLoadFailed = ref(false);
-const modelPlaceholder = computed(() => (modelLoadFailed.value ? '模型服务不可用' : '模型'));
+const modelState = ref<'loading' | 'ready' | 'empty' | 'error'>('loading');
+const hasModel = computed(() => modelState.value === 'ready'
+  && modelOptions.value.some((item) => item.value === selectedModel.value));
+const modelHint = computed(() => {
+  if (modelState.value === 'loading') return '正在加载模型…';
+  if (modelState.value === 'error') return '模型列表加载失败，请检查服务连接后重试。';
+  if (modelState.value === 'empty') return '尚未配置可用模型，请联系管理员配置后重新加载。';
+  return hasModel.value ? '' : '请选择可用模型后再发送。';
+});
+
+/** 在改变会话或清空草稿前检查模型，所有发送入口共用。 */
+function checkModel() {
+  if (hasModel.value) return true;
+  ChatToast.warning(modelHint.value);
+  return false;
+}
 
 /** 当前模型是否声明支持深度思考（模型能力以 /models 的 deep_think 为准）。 */
 const deepThinkSupported = computed(
@@ -768,29 +800,39 @@ watch(
   { immediate: true },
 );
 
-/** fetchModels：加载当前可用模型列表。 */
-async function fetchModels() {
+/** 区分空模型列表、服务连接失败和可发送状态。 */
+async function loadModels() {
+  modelState.value = 'loading';
   try {
-    const json = (await aiApi.getModels()) as Record<string, unknown>;
-    // 兼容两种 envelope：{data: {models: []}} 与 {models: []}
-    const models: ModelCategoryItem[] =
-      (json?.data as { models?: ModelCategoryItem[] } | undefined)?.models ??
-      (json?.models as ModelCategoryItem[] | undefined) ??
-      [];
-    if (!Array.isArray(models) || models.length === 0) {
-      return;
-    }
-    modelOptions.value = models.map((m) => ({
-      value: m.id,
-      label: m.name || m.id,
-      description: m.description || '',
-      deep_think: Boolean(m.deep_think),
-    }));
-    selectedModel.value = models[0].id;
-  } catch (e) {
-    modelLoadFailed.value = true;
-    console.warn('fetch models error', e);
+    const json = (await aiApi.getModels()) as { data?: { models?: ModelCategoryItem[] }; models?: ModelCategoryItem[] };
+    const models = json?.data?.models ?? json?.models;
+    if (!Array.isArray(models)) throw new Error('模型列表格式异常');
+    modelOptions.value = models
+      .filter((model) => typeof model?.id === 'string' && model.id.trim())
+      .map((model) => ({
+        value: model.id,
+        label: model.name || model.id,
+        description: model.description || '',
+        deep_think: Boolean(model.deep_think),
+      }));
+    selectedModel.value = modelOptions.value[0]?.value ?? '';
+    modelState.value = selectedModel.value ? 'ready' : 'empty';
+  } catch {
+    modelOptions.value = [];
+    selectedModel.value = '';
+    modelState.value = 'error';
   }
+}
+
+let modelRequest: Promise<void> | undefined;
+
+/** 页面初始化与外部发起的诊断共用一次请求，避免慢响应覆盖新选择。 */
+function fetchModels() {
+  if (modelRequest) return modelRequest;
+  modelRequest = loadModels().finally(() => {
+    modelRequest = undefined;
+  });
+  return modelRequest;
 }
 
 /** 建议问题：category 与 question 分行展示，点击填入 prompt */
@@ -835,18 +877,83 @@ function createWelcomeMessageSnapshot() {
   return JSON.parse(JSON.stringify(buildWelcomeAssistantMessage(cachedSuggestions.value)));
 }
 
-// 会话管理
-const sessionId = ref<string | null>(null);
 const isNewChat = ref(true);
 /** 会话内存态：用于会话切换后恢复未结束 SSE 的实时渲染 */
 const sessionLiveChatMap = new Map<string, any[]>();
-/** 侧边栏占位会话 id，收到 SSE 的 session_id 后绑定为真实 id 并清空 */
-const pendingHistoryClientKey = ref<string | null>(null);
+
 // 输入法组合状态
 const isComposing = ref(false);
 
+// 输入法组合开始
+const handleCompositionStart = () => {
+  isComposing.value = true;
+};
+
+// 输入法组合结束
+const handleCompositionEnd = () => {
+  isComposing.value = false;
+};
+
+const chatList = ref([createWelcomeMessageSnapshot()]);
+
+function applyCachedSuggestionsToWelcomeFirstMessage() {
+  const items = cachedSuggestions.value;
+  const first = chatList.value[0] as
+    | {
+        role?: string;
+        content?: Array<{ type?: string; data?: unknown }>;
+      }
+    | undefined;
+  if (!first || first.role !== 'assistant' || !Array.isArray(first.content)) {
+    return;
+  }
+  const textBlock = first.content.find((c) => c?.type === 'text');
+  const welcomeText = textBlock && typeof textBlock.data === 'string' ? textBlock.data : '';
+  if (welcomeText !== WELCOME_ASSISTANT_TEXT) {
+    return;
+  }
+  const idx = first.content.findIndex((c) => c?.type === 'suggestion');
+  if (idx < 0) return;
+  const block = first.content[idx] as {
+    type: string;
+    status: string;
+    data: SuggestionItem[];
+  };
+  block.data = JSON.parse(JSON.stringify(items));
+  chatList.value = [...chatList.value];
+}
+
+/** 读取欢迎页推荐问题，不阻塞对话发送。 */
+async function fetchSuggestedQuestions() {
+  try {
+    const json = (await aiApi.getSuggestedQuestions()) as Record<string, unknown>;
+    const raw =
+      (json?.data as { questions?: ApiSuggestedQuestion[] } | undefined)?.questions ??
+      (json?.questions as ApiSuggestedQuestion[] | undefined) ??
+      [];
+    if (!Array.isArray(raw)) {
+      return;
+    }
+    const items: SuggestionItem[] = [];
+    (raw as Array<ApiSuggestedQuestion | string>).forEach((q) => {
+      // 推荐问题兼容纯字符串、{ question, category } 和 { prompt, category }。
+      const obj = typeof q === 'string' ? { question: q } : q;
+      const text = typeof obj?.question === 'string' ? obj.question : obj?.prompt;
+      if (typeof text !== 'string' || !text.trim()) return;
+      items.push({
+        category: typeof obj.category === 'string' ? obj.category.trim() : '',
+        prompt: text.trim(),
+      });
+    });
+    cachedSuggestions.value = items;
+    applyCachedSuggestionsToWelcomeFirstMessage();
+  } catch (e) {
+    console.warn('fetch suggested questions error', e);
+  }
+}
+
 onMounted(() => {
-  void Promise.all([fetchModels(), fetchSuggestedQuestions()]);
+  Promise.all([fetchModels(), fetchSuggestedQuestions()]);
   nextTick(() => {
     bindChatListResizeObserver();
     updateScrollToBottomVisibility();
@@ -900,7 +1007,7 @@ function toggleTurnExpanded(messageIndex: number, contentIndex: number) {
 }
 
 /** 根据滚动距离控制跟随状态及返回底部按钮。 */
-const handleChatScroll = function () {
+const handleChatScroll = () => {
   const el = getChatListScrollEl();
   if (el) {
     const nearBottom = isListScrolledToBottom(el);
@@ -939,7 +1046,7 @@ function scrollChatListToBottom() {
 }
 
 // 清空消息（恢复为默认欢迎语 + 建议问题）
-const clearConfirm = function () {
+const clearConfirm = () => {
   chatList.value = [createWelcomeMessageSnapshot()];
   sessionId.value = null;
   pendingHistoryClientKey.value = null;
@@ -960,15 +1067,11 @@ function extractSessionHistoryMessages(data: unknown): unknown[] {
 function extractCancelMessageTextFromApi(item: Record<string, unknown>): string {
   const parts = Array.isArray(item.parts) ? item.parts : null;
   if (parts?.length) {
-    let acc = '';
-    for (const p of parts as SessionHistoryPart[]) {
-      if (p?.type === 'text' && typeof p.content === 'string') {
-        acc += p.content;
-      } else if (p?.type === 'cancel' && typeof p.content === 'string') {
-        acc += p.content;
-      }
-    }
-    const t = acc.trim();
+    const t = (parts as SessionHistoryPart[])
+      .filter((p) => (p?.type === 'text' || p?.type === 'cancel') && typeof p.content === 'string')
+      .map((p) => p.content)
+      .join('')
+      .trim();
     if (t) return t;
   }
   const c = item.content;
@@ -1010,9 +1113,9 @@ function mergeAdjacentAssistantCancelForHistory(apiMessages: any[]): any[] {
         _mergedCancelText: extractCancelMessageTextFromApi(nxt),
       });
       i += 1;
-      continue;
+    } else {
+      out.push(cur);
     }
-    out.push(cur);
   }
   return out;
 }
@@ -1144,6 +1247,27 @@ function assistantHistoryBlocks(item: Record<string, any>, parts: SessionHistory
   return content;
 }
 
+/** 过期确认：按工具名把对应的未完成 tool_call 标成「确认已过期，未执行」。 */
+function expireStaleConfirmCalls(list: any[]) {
+  for (let i = 0; i < list.length; i += 1) {
+    const blocks = Array.isArray(list[i]?.content) ? (list[i].content as Array<Record<string, any>>) : [];
+    blocks.forEach((block) => {
+      if (block?.type !== 'user_confirm' || !(block.data as Record<string, unknown>)?.expired) return;
+      const toolName = (block.data as Record<string, unknown>)?.tool;
+      for (let j = i; j >= 0; j -= 1) {
+        const prevBlocks = Array.isArray(list[j]?.content) ? (list[j].content as Array<Record<string, any>>) : [];
+        const call = [...prevBlocks]
+          .reverse()
+          .find((b) => b?.type === 'tool_call' && b.data?.name === toolName && b.data?.result == null);
+        if (call) {
+          call.data = { ...call.data, result: { success: false, error: '确认已过期，未执行' } };
+          break;
+        }
+      }
+    });
+  }
+}
+
 /** 历史记录保留用户发言、取消提示和助手卡片的顺序。 */
 const convertApiToTDesignFormat = (apiMessages: any[]) => {
   const merged = mergeToolMessagesIntoAssistant(mergeAdjacentAssistantCancelForHistory(apiMessages));
@@ -1168,27 +1292,6 @@ const convertApiToTDesignFormat = (apiMessages: any[]) => {
   expireStaleConfirmCalls(converted);
   return converted;
 };
-
-/** 过期确认：按工具名把对应的未完成 tool_call 标成「确认已过期，未执行」。 */
-function expireStaleConfirmCalls(list: any[]) {
-  for (let i = 0; i < list.length; i += 1) {
-    const blocks = Array.isArray(list[i]?.content) ? (list[i].content as Array<Record<string, any>>) : [];
-    for (const block of blocks) {
-      if (block?.type !== 'user_confirm' || !(block.data as Record<string, unknown>)?.expired) continue;
-      const toolName = (block.data as Record<string, unknown>)?.tool;
-      for (let j = i; j >= 0; j -= 1) {
-        const prevBlocks = Array.isArray(list[j]?.content) ? (list[j].content as Array<Record<string, any>>) : [];
-        const call = [...prevBlocks]
-          .reverse()
-          .find((b) => b?.type === 'tool_call' && b.data?.name === toolName && b.data?.result == null);
-        if (call) {
-          call.data = { ...call.data, result: { success: false, error: '确认已过期，未执行' } };
-          break;
-        }
-      }
-    }
-  }
-}
 
 /** 取得当前正在展示的服务端编号或临时编号。 */
 function getVisibleSessionId() {
@@ -1235,46 +1338,13 @@ const loadSession = (id: string, data: any) => {
   scrollChatListToBottom();
 };
 
-/** 等待模型时用户可能已切换了会话，离开后不再自动发送提示。 */
-async function startPreparedAnalysis(preparedSessionId: string, prompt: string, signal?: AbortSignal) {
-  if (isUnmounted || signal?.aborted) return;
-  clearConfirm();
-  if (!selectedModel.value) await fetchModels();
-  if (isUnmounted || signal?.aborted) return;
-  sessionId.value = preparedSessionId;
-  isNewChat.value = true;
-  inputEnter(prompt);
+/** 向仓库分析调用方回传失败会话，优先保留流请求绑定的会话标识。 */
+function notifyPreparedAnalysisFailure(streamSessionId: string, message: string) {
+  emit('session-failed', { sessionId: streamSessionId || sessionId.value || '', message });
 }
 
-defineExpose({
-  doNewChat: clearConfirm,
-  getVisibleSessionId,
-  forgetSession,
-  resumeSession,
-  loadSession,
-  startPreparedAnalysis,
-  /** 恢复仓库任务会话，只有空会话才需要发送第一条请求。 */
-  async loadPreparedAnalysis(id: string, prompt: string, data: unknown, signal?: AbortSignal) {
-    if (isUnmounted || signal?.aborted) return;
-    if (extractSessionHistoryMessages(data).length) loadSession(id, data);
-    else await startPreparedAnalysis(id, prompt, signal);
-  },
-});
-
-// 打开进展页面（由 AIChatWindow provide）
-const openProgress = inject<() => void>('openProgress', () => {});
 /** 进展侧栏详情：流式 tool_result 等自动推送「应出现在进展里」的最新内容；纯 text 不写入进展面板 */
 const openProgressDetail = inject<SseEventDetailOpener | null>(SSE_EVENT_DETAIL_OPENER_KEY, null);
-
-// 输入法组合开始
-const handleCompositionStart = () => {
-  isComposing.value = true;
-};
-
-// 输入法组合结束
-const handleCompositionEnd = () => {
-  isComposing.value = false;
-};
 
 // 组件卸载时清理事件监听器
 onBeforeUnmount(() => {
@@ -1304,8 +1374,6 @@ const handleSuggestionClick = (sug: SuggestionItem) => {
   suggestionJustFilled.value = true;
 };
 
-const chatList = ref([createWelcomeMessageSnapshot()]);
-
 /** 新会话 & 只有欢迎消息时展示欢迎区；用户发送第一条后 chatList 变长 → 自动隐藏 */
 const showWelcome = computed(() => isNewChat.value && chatList.value.length === 1);
 
@@ -1328,72 +1396,6 @@ function realMessageIndex(item: unknown): number {
   return chatList.value.indexOf(item as Record<string, any>);
 }
 
-function applyCachedSuggestionsToWelcomeFirstMessage() {
-  const items = cachedSuggestions.value;
-  const first = chatList.value[0] as
-    | {
-        role?: string;
-        content?: Array<{ type?: string; data?: unknown }>;
-      }
-    | undefined;
-  if (!first || first.role !== 'assistant' || !Array.isArray(first.content)) {
-    return;
-  }
-  const textBlock = first.content.find((c) => c?.type === 'text');
-  const welcomeText = textBlock && typeof textBlock.data === 'string' ? textBlock.data : '';
-  if (welcomeText !== WELCOME_ASSISTANT_TEXT) {
-    return;
-  }
-  const idx = first.content.findIndex((c) => c?.type === 'suggestion');
-  if (idx < 0) return;
-  const block = first.content[idx] as {
-    type: string;
-    status: string;
-    data: SuggestionItem[];
-  };
-  block.data = JSON.parse(JSON.stringify(items));
-  chatList.value = [...chatList.value];
-}
-
-/** 读取欢迎页推荐问题，不阻塞对话发送。 */
-async function fetchSuggestedQuestions() {
-  try {
-    const json = (await aiApi.getSuggestedQuestions()) as Record<string, unknown>;
-    const raw =
-      (json?.data as { questions?: ApiSuggestedQuestion[] } | undefined)?.questions ??
-      (json?.questions as ApiSuggestedQuestion[] | undefined) ??
-      [];
-    if (!Array.isArray(raw)) {
-      return;
-    }
-    const items: SuggestionItem[] = [];
-    for (const q of raw as Array<ApiSuggestedQuestion | string>) {
-      // 接口可能返回三种形态：纯字符串（后端 AGENT_SUGGESTED_QUESTIONS 是 CSV 字符串列表）、
-      // {question, category} 或 {prompt, category}。任一形态都归一为 SuggestionItem，
-      // 否则推荐问题会被整条丢弃（欢迎区一条都渲染不出来）。
-      const obj = (typeof q === 'string' ? null : (q as ApiSuggestedQuestion)) ?? {};
-      const question =
-        typeof q === 'string'
-          ? q.trim()
-          : typeof obj.question === 'string'
-            ? obj.question.trim()
-            : typeof obj.prompt === 'string'
-              ? obj.prompt.trim()
-              : '';
-      if (!question) continue;
-      const cat = typeof obj.category === 'string' ? obj.category.trim() : '';
-      items.push({
-        category: cat,
-        prompt: question,
-      });
-    }
-    cachedSuggestions.value = items;
-    applyCachedSuggestionsToWelcomeFirstMessage();
-  } catch (e) {
-    console.warn('fetch suggested questions error', e);
-  }
-}
-
 watch(
   () => [chatList.value.length, loading.value, isCurrentSessionStreaming.value],
   () => {
@@ -1405,7 +1407,7 @@ watch(
 );
 
 /** 停止当前会话的回答并关闭尚未结束的展示块。 */
-const onStop = function () {
+const onStop = () => {
   // 先中止浏览器端 fetch/SSE，避免等待 cancel 接口导致流继续写入
   const visibleKeys = new Set([
     typeof sessionId.value === 'string' ? sessionId.value.trim() : '',
@@ -1432,35 +1434,11 @@ const onStop = function () {
 
   const sid = sessionId.value;
   if (sid) {
-    void aiApi.cancelChat({ session_id: sid }).catch((e) => {
+    aiApi.cancelChat({ session_id: sid }).catch((e) => {
       console.warn('cancel chat failed', e);
     });
   }
 };
-
-function handleRetry(assistantMessageIndex: number) {
-  if (isCurrentSessionStreaming.value) return;
-  let userText = '';
-  for (let i = assistantMessageIndex - 1; i >= 0; i--) {
-    const item = chatList.value[i] as Record<string, any>;
-    if (String(item?.role || '').toLowerCase() === 'user') {
-      const content = item.content;
-      if (Array.isArray(content)) {
-        const textBlock = content.find((c: any) => c.type === 'text' && typeof c.data === 'string');
-        if (textBlock) userText = textBlock.data;
-      } else if (typeof content === 'string') {
-        userText = content;
-      }
-      break;
-    }
-  }
-  chatList.value.splice(assistantMessageIndex, 1);
-  const params = { role: 'assistant', variant: 'text', content: [] as any[] };
-  chatList.value.splice(assistantMessageIndex, 0, params);
-  chatList.value = [...chatList.value];
-  scrollChatListToBottom();
-  handleData(userText);
-}
 
 /** 时间轴内一条子片段（不含 turn 分组） */
 type TimelineOrSingleChunk =
@@ -1492,6 +1470,31 @@ function turnAgentLabelFromTurnData(data: unknown): string {
   return '';
 }
 
+/** 需要按类型分组的 SSE 事件类型 */
+const SSE_GROUP_TYPES = [
+  'retrieval',
+  'plan',
+  'todo_update',
+  'tool_call',
+  'tool_result',
+  'citation',
+  'user_confirm',
+  'tool_confirm',
+  'sse_error',
+];
+
+/** tool_call 与 tool_result 视为同一组 */
+function isToolGroupType(type: string) {
+  return type === 'tool_call' || type === 'tool_result';
+}
+
+/** 是否走左侧时间轴（虚线 + 状态圆点），与 SSE 流顺序一致逐条展示、不按类型合并 */
+function isTimelineContentType(type: string) {
+  const t = type || '';
+  if (t === 'thinking' || t === 'markdown') return true;
+  return SSE_GROUP_TYPES.includes(t) || isToolGroupType(t);
+}
+
 function partitionAssistantContentSlice(
   contents: Array<{ type: string }>,
   from: number,
@@ -1516,31 +1519,6 @@ function partitionAssistantContentSlice(
   }
   flushTimeline();
   return chunks;
-}
-
-/** 需要按类型分组的 SSE 事件类型 */
-const SSE_GROUP_TYPES = [
-  'retrieval',
-  'plan',
-  'todo_update',
-  'tool_call',
-  'tool_result',
-  'citation',
-  'user_confirm',
-  'tool_confirm',
-  'sse_error',
-];
-
-/** tool_call 与 tool_result 视为同一组 */
-function isToolGroupType(type: string) {
-  return type === 'tool_call' || type === 'tool_result';
-}
-
-/** 是否走左侧时间轴（虚线 + 状态圆点），与 SSE 流顺序一致逐条展示、不按类型合并 */
-function isTimelineContentType(type: string) {
-  const t = type || '';
-  if (t === 'thinking' || t === 'markdown') return true;
-  return SSE_GROUP_TYPES.includes(t) || isToolGroupType(t);
 }
 
 /**
@@ -1571,10 +1549,10 @@ function getMessageRenderChunks(item: {
       const turn = typeof tr === 'number' && !Number.isNaN(tr) ? tr : Number(tr) || prevTurns + 1;
       const metaContentIndex = i;
       const expanded = c.expanded !== false;
-      i++;
+      i += 1;
       const start = i;
       while (i < contents.length && contents[i].type !== 'turn_start') {
-        i++;
+        i += 1;
       }
       const innerChunks = partitionAssistantContentSlice(contents, start, i);
       const turnAgentLabel = turnAgentLabelFromTurnData(c.data);
@@ -1589,7 +1567,7 @@ function getMessageRenderChunks(item: {
     } else {
       const start = i;
       while (i < contents.length && contents[i].type !== 'turn_start') {
-        i++;
+        i += 1;
       }
       chunks.push(...partitionAssistantContentSlice(contents, start, i));
     }
@@ -1601,47 +1579,47 @@ function getMessageRenderChunks(item: {
 function getEventStatus(content: { type: string; data?: any; status?: string }): 'loading' | 'success' | 'error' {
   const d = content.data || {};
   switch (content.type) {
-    case 'thinking': {
-      const st = content.status;
-      if (st === 'pending') return 'loading';
-      if (st === 'error' || st === 'stop') return 'error';
-      return 'success';
-    }
-    case 'retrieval': {
-      if (d.status === 'searching') return 'loading';
-      if (d.status === 'found') return 'success';
-      return 'error';
-    }
-    case 'tool_call':
-      if (d.result != null) return d.result.success ? 'success' : 'error';
-      return 'loading';
-    case 'tool_result':
-      return d.success ? 'success' : 'error';
-    case 'plan': {
-      const steps = d.steps || [];
-      if (steps.some((s: any) => s.status === 'failed' || s.status === 'cancelled')) return 'error';
-      const hasRunning = steps.some((s: any) => s.status === 'running');
-      const hasCompleted = steps.some((s: any) => s.status === 'completed');
-      if (steps.length && steps.every((s: any) => s.status === 'completed')) return 'success';
-      if (hasRunning) return 'loading';
-      if (hasCompleted) return 'success';
-      return 'loading';
-    }
-    case 'todo_update': {
-      const todos = d.todos || [];
-      if (todos.some((t: any) => t.status === 'in_progress')) return 'loading';
-      if (todos.every((t: any) => t.status === 'completed')) return 'success';
-      return 'loading';
-    }
-    case 'sse_error':
-      return 'error';
+  case 'thinking': {
+    const st = content.status;
+    if (st === 'pending') return 'loading';
+    if (st === 'error' || st === 'stop') return 'error';
+    return 'success';
+  }
+  case 'retrieval': {
+    if (d.status === 'searching') return 'loading';
+    if (d.status === 'found') return 'success';
+    return 'error';
+  }
+  case 'tool_call':
+    if (d.result != null) return d.result.success ? 'success' : 'error';
+    return 'loading';
+  case 'tool_result':
+    return d.success ? 'success' : 'error';
+  case 'plan': {
+    const steps = d.steps || [];
+    if (steps.some((s: any) => s.status === 'failed' || s.status === 'cancelled')) return 'error';
+    const hasRunning = steps.some((s: any) => s.status === 'running');
+    const hasCompleted = steps.some((s: any) => s.status === 'completed');
+    if (steps.length && steps.every((s: any) => s.status === 'completed')) return 'success';
+    if (hasRunning) return 'loading';
+    if (hasCompleted) return 'success';
+    return 'loading';
+  }
+  case 'todo_update': {
+    const todos = d.todos || [];
+    if (todos.some((t: any) => t.status === 'in_progress')) return 'loading';
+    if (todos.every((t: any) => t.status === 'completed')) return 'success';
+    return 'loading';
+  }
+  case 'sse_error':
+    return 'error';
     // markdown / citation / user_confirm / tool_confirm 以及未知类型一律视为 success
-    case 'markdown':
-    case 'citation':
-    case 'user_confirm':
-    case 'tool_confirm':
-    default:
-      return 'success';
+  case 'markdown':
+  case 'citation':
+  case 'user_confirm':
+  case 'tool_confirm':
+  default:
+    return 'success';
   }
 }
 
@@ -1678,143 +1656,13 @@ function ensureMarkdownBlock(lastItem: { content: any[] }) {
   return block;
 }
 
-/** 处理发送事件，跳过输入法仍在组合的按键。 */
-const inputEnter = function (inputValue: string) {
-  if (isComposing.value) return;
-  if (isCurrentSessionStreaming.value) return;
-  if (suggestionJustFilled.value) {
-    suggestionJustFilled.value = false;
-    return;
-  }
-  const typed = inputValue?.trim();
-  const pending = attachments.value;
-  // 允许"只发附件"：空文本用占位指令，服务端把附件正文注入本轮输入。
-  const text = typed || (pending.length > 0 ? '请分析附件' : '');
-  if (!text) return;
-  // 模型服务不可用时明说，而不是让消息发出去换一个后端 500
-  if (!selectedModel.value && modelLoadFailed.value) {
-    MessagePlugin.warning('模型服务不可用（AI 服务未运行或未配置模型），请稍后重试或联系管理员');
-    return;
-  }
-
-  const userContent: Array<Record<string, unknown>> = [{ type: 'text', data: text }];
-  if (pending.length > 0) {
-    userContent.push({
-      type: 'attachment',
-      data: pending.map((item) => ({
-        fileType: item.kind === 'image' ? 'image' : 'file',
-        name: item.name,
-        size: item.size,
-        url: '',
-      })),
-    });
-  }
-  chatList.value.push({
-    role: 'user',
-    variant: 'base',
-    content: userContent,
-  });
-  // 先取出本轮附件 ID 再清空：请求体里的 attachment_ids 要用它，
-  // 否则服务端拿不到任何 attachment（线上实测：附件正文从未进模型）。
-  const pendingAttachmentIds = pending.map((item) => item.id);
-  attachments.value = [];
-  /** 不预置 thinking：严格按 SSE 顺序渲染（常见为 data → turn_start → thinking…），避免首屏多一块空思考 */
-  chatList.value.push({
-    role: 'assistant',
-    variant: 'text',
-    content: [],
-  });
-  /** 同一轮未拿到 session_id 前只保留一个占位，避免快速连发覆盖 pending 导致 session-bound 与侧栏错位 */
-  if (!sessionId.value && !pendingHistoryClientKey.value) {
-    const clientKey = newPendingClientKey();
-    pendingHistoryClientKey.value = clientKey;
-    emit('session-placeholder', { clientKey });
-  }
-  // 新消息发出后回到"跟随最新"状态，即使此前在翻历史。
-  resumeFollowBottom();
-  scrollChatListToBottom();
-  handleData(text, { attachmentIds: pendingAttachmentIds });
-  query.value = '';
-};
-
-/** user_confirm 选项提交：先调 confirm，再在同一助手消息上继续拉取 SSE */
-async function handleUserConfirmSelect(payload: {
-  messageIndex: number;
-  contentIndex: number;
-  selectedValues: string[];
-  displayText: string;
-  inputText?: string;
-}) {
-  if (isCurrentSessionStreaming.value) {
-    ChatToast.warning('回答生成中，请稍候再选择');
-    return;
-  }
-  const { messageIndex, contentIndex, selectedValues, displayText } = payload;
-  const note = (payload.inputText || '').trim();
+/** 只处理当前助手消息中尚未提交的确认选项。 */
+function pendingConfirmation(messageIndex: number, contentIndex: number) {
   const item = chatList.value[messageIndex];
-  if (!item || String(item.role || '').toLowerCase() !== 'assistant') return;
+  if (!item || String(item.role || '').toLowerCase() !== 'assistant') return null;
   const block = item.content[contentIndex];
-  if (!block || block.type !== 'user_confirm') return;
-  if (block.data?.confirm_submitted || block.data?.confirm_submitting) return;
-
-  const confirmId = block.data?.confirm_id;
-  const sid = sessionId.value;
-  if (!confirmId || !sid) {
-    ChatToast.error('缺少确认信息，请重新发起对话');
-    return;
-  }
-
-  // 选项 value 由后端下发：allow=批准，deny=拒绝；旧事件没有 value 时按批准处理。
-  const denied = selectedValues.some((v) => ['deny', 'cancel', 'reject'].includes(String(v).toLowerCase()));
-  block.data = { ...block.data, confirm_submitting: true };
-  block.data = {
-    ...block.data,
-    selected_values: [...selectedValues],
-    selected_display: note ? `${displayText}（${note}）` : displayText,
-    input_text: note,
-  };
-  chatList.value = [...chatList.value];
-
-  try {
-    // 两套契约同时送：approved（现行）+ selected_values/input_text/cancelled（原版）。
-    // 后端以 selected_values/cancelled 为准，兼容只认 approved 的旧实现。
-    await aiApi.confirmChat({
-      confirm_id: String(confirmId),
-      approved: !denied,
-      selected_values: [...selectedValues],
-      input_text: note || null,
-      cancelled: denied,
-    });
-  } catch (err: unknown) {
-    block.data = { ...block.data, confirm_submitting: false };
-    chatList.value = [...chatList.value];
-    const msg = err instanceof Error ? err.message : '确认失败';
-    ChatToast.error(msg);
-    return;
-  }
-
-  block.data = {
-    ...block.data,
-    confirm_submitting: false,
-    confirm_submitted: true,
-    // 成功后不能再写回纯 displayText：会把上一步带补充说明的文案覆盖掉。
-    selected_display: note ? `${displayText}（${note}）` : displayText,
-  };
-  chatList.value = [...chatList.value];
-
-  // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
-  const userMsg = denied
-    ? `我拒绝了这次操作，请停止执行，也不要重试。${note ? `补充说明：${note}` : ''}`
-    : `我选择了 ${displayText}${note ? `，补充说明：${note}` : ''}`;
-  await handleData(userMsg, {
-    continueSameAssistant: true,
-    assistantMessageIndex: messageIndex,
-  });
-}
-
-/** 向仓库分析调用方回传失败会话，优先保留流请求绑定的会话标识。 */
-function notifyPreparedAnalysisFailure(streamSessionId: string, message: string) {
-  emit('session-failed', { sessionId: streamSessionId || sessionId.value || '', message });
+  if (block?.type !== 'user_confirm' || block.data?.confirm_submitted || block.data?.confirm_submitting) return null;
+  return block;
 }
 
 /** 释放已完成的流，保留无服务端编号的失败输入供重试。新一轮回复可能已复用同一编号。 */
@@ -1903,7 +1751,7 @@ const handleData = async (
       stream: true,
       deep_think: isChecked.value,
       // 2026Q2 重构后由 `model` 字段直接选模型，废弃 enable_external_model
-      model: selectedModel.value || '',
+      model: selectedModel.value,
     };
 
     if (sessionId.value) {
@@ -1962,13 +1810,11 @@ const handleData = async (
 
     const reader = response.body.getReader();
     streamHandle.reader = reader;
-    const decoder = new TextDecoder();
 
     let buffer = '';
     const writeBlock = createStreamWriter(lastItem.content, () => sealOpenThinkingBlocks(lastItem, startTime));
     let unboundKey = pkForStream;
     let receivedSessionId: string | null = null; // 接收到的 session_id
-    let isStreamFinished = false; // 标记流是否正常结束
     // 后端每轮结束都会发 done（TerminalEvent）；EOF 却没收到 done = 网关/上游中途断开。
     let receivedTerminalEvent = false;
     /** done 的 finish_reason：stop=正常，forced_final=服务端强制收尾，timed_out=上游超时。 */
@@ -1976,110 +1822,83 @@ const handleData = async (
     /** 当前 SSE 事件类型（标准格式 event: xxx 下一行的 data 按此解析） */
     let currentEventType = '';
 
-    readLoop: while (true) {
-      if (controller.signal.aborted) {
-        break readLoop;
+    // 将回应绑定到发起请求的会话，避免切换页面后把内容写入另一段对话。
+    function bindSession(id: string) {
+      receivedSessionId = id;
+      if (!streamSessionId) {
+        streamSessionId = id;
+        sessionLiveChatMap.set(id, streamChatListRef);
       }
-      const { done, value } = await reader.read();
-      if (done) {
-        isStreamFinished = true;
-        // 冲刷 TextDecoder 与末尾无换行的半行，避免最后一个事件（如 done）被丢弃。
-        buffer += decoder.decode();
-        if (buffer && !buffer.endsWith('\n')) buffer += '\n';
-      } else {
-        if (controller.signal.aborted) {
-          break readLoop;
-        }
-        buffer += decoder.decode(value, { stream: true });
+      if (id && streamTrackingKey !== id && streamTrackingKey.startsWith('pending-')) {
+        sessionLiveChatMap.delete(streamTrackingKey);
+        migrateStreamingSessionKey(streamTrackingKey, id);
+        streamTrackingKey = id;
+        streamHandle.key = id;
       }
+      if (isViewingThisStream()) {
+        sessionId.value = id;
+        isNewChat.value = false;
+      }
+      if (unboundKey && id) {
+        emit('session-bound', { clientKey: unboundKey, sessionId: id });
+        if (pendingHistoryClientKey.value === unboundKey) pendingHistoryClientKey.value = null;
+        unboundKey = '';
+      }
+    }
 
-      // 按行分割处理 SSE：每段为 event: <类型> 下一行 data: {"content": "..."}
+    // 只处理完整的数据行，返回该事件是否改动了消息内容。
+    function processLine(line: string): boolean {
+      if (line.startsWith('event:')) {
+        currentEventType = line.substring(6).trim();
+        return false;
+      }
+      if (!line.startsWith('data:') || currentEventType === 'token_usage' || currentEventType === 'metrics') {
+        return false;
+      }
+      const jsonStr = line.substring(5).trim();
+      if (!jsonStr) return false;
+      try {
+        const data = JSON.parse(jsonStr);
+        if (currentEventType === 'done') {
+          receivedTerminalEvent = true;
+          finishReason = String(data.finish_reason || '');
+        }
+        if (currentEventType === 'data' && data.session_id) bindSession(String(data.session_id));
+
+        const changed = writeBlock(currentEventType, data);
+        // 只有前台会话的第一条工具结果可以自动打开进展面板。
+        if (changed && currentEventType === 'tool_result' && openProgressDetail &&
+            !progressAutoOpened && isViewingThisStream()) {
+          progressAutoOpened = true;
+          openProgressDetail({
+            title: typeof data.name === 'string' && data.name.trim() ? data.name : '工具结果',
+            content: buildToolResultDetailContent({ ...normalizeToolOutcome(data) }),
+            format: 'plaintext',
+          });
+        }
+        return changed;
+      } catch {
+        console.warn('聊天事件无法解析或显示', currentEventType);
+        return false;
+      }
+    }
+
+    await readTextStream(reader, (chunk, done) => {
+      buffer += chunk;
+      // 末尾没有换行时也要派发最后一个事件，尤其是表示正常结束的 done。
+      if (done && buffer && !buffer.endsWith('\n')) buffer += '\n';
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
-
       let changed = false;
-      for (const line of lines) {
-        if (controller.signal.aborted) {
-          break readLoop;
-        }
-        if (!line.trim()) continue;
-
-        // 解析 event 类型（thinking=思考过程，text=正文，data=含 session_id 等元数据）
-        if (line.startsWith('event:')) {
-          currentEventType = line.substring(6).trim();
-          continue;
-        }
-
-        if (currentEventType === 'token_usage' || currentEventType === 'metrics') continue;
-
-        // 解析 data 行：JSON 形如 {"content": "..."}
-        if (line.startsWith('data:')) {
-          try {
-            const jsonStr = line.substring(5).trim();
-            if (jsonStr) {
-              const jsonData = JSON.parse(jsonStr);
-
-              // done = 后端终态事件（finish_reason/session_id/query_id），是"回答完整"的凭据。
-              if (currentEventType === 'done') {
-                receivedTerminalEvent = true;
-                finishReason = String(jsonData.finish_reason || '');
-              }
-
-              // event: data 时保存后端返回的 session_id（供后续请求与取消接口使用）
-              if (currentEventType === 'data' && jsonData.session_id) {
-                receivedSessionId = String(jsonData.session_id);
-                if (!streamSessionId) {
-                  streamSessionId = receivedSessionId;
-                  sessionLiveChatMap.set(streamSessionId, streamChatListRef);
-                }
-                if (
-                  receivedSessionId &&
-                  streamTrackingKey !== receivedSessionId &&
-                  streamTrackingKey.startsWith('pending-')
-                ) {
-                  sessionLiveChatMap.delete(streamTrackingKey);
-                  migrateStreamingSessionKey(streamTrackingKey, receivedSessionId);
-                  streamTrackingKey = receivedSessionId;
-                  streamHandle.key = receivedSessionId;
-                }
-                if (isViewingThisStream()) {
-                  sessionId.value = receivedSessionId;
-                  isNewChat.value = false;
-                }
-                if (unboundKey && receivedSessionId) {
-                  emit('session-bound', { clientKey: unboundKey, sessionId: receivedSessionId });
-                  if (pendingHistoryClientKey.value === unboundKey) pendingHistoryClientKey.value = null;
-                  unboundKey = '';
-                }
-              }
-
-              if (writeBlock(currentEventType, jsonData)) {
-                changed = true;
-                // 只有前台会话的第一条工具结果可以自动打开进展面板。
-                if (currentEventType === 'tool_result' && openProgressDetail &&
-                    !progressAutoOpened && isViewingThisStream()) {
-                  progressAutoOpened = true;
-                  const title = typeof jsonData.name === 'string' && jsonData.name.trim() ? jsonData.name : '工具结果';
-                  openProgressDetail({
-                    title,
-                    content: buildToolResultDetailContent({ ...normalizeToolOutcome(jsonData) }),
-                    format: 'plaintext',
-                  });
-                }
-              }
-            }
-          } catch {
-            console.warn('聊天事件无法解析或显示', currentEventType);
-          }
-        }
-      }
-      // 一次网络读取可能同时包含数十个事件。只刷新前台会话一次。
-      if (changed && isViewingThisStream()) {
+      lines.forEach((line) => {
+        if (!controller.signal.aborted && processLine(line)) changed = true;
+      });
+      // 一次网络读取可能包含数十个事件，只刷新前台会话一次。
+      if (changed && !controller.signal.aborted && isViewingThisStream()) {
         chatList.value = [...chatList.value];
         scheduleAutoFollow();
       }
-      if (done) break readLoop;
-    }
+    }, controller.signal);
 
     if (controller.signal.aborted || isUnmounted) return;
 
@@ -2105,44 +1924,42 @@ const handleData = async (
     }
 
     // 流正常结束后，保存缓存和更新 session_id
-    if (isStreamFinished) {
-      // 三种"非正常结束"都要让用户看见，而不是自己猜：
-      //   1) EOF 却没有 done   → 连接在流式中途断开
-      //   2) done.timed_out    → 上游模型超时，服务端提前收尾
-      //   3) done.forced_final → 服务端按当前进度强制结束
-      // 都保留已收到内容，只追加一条提示，不把整条消息改成错误态。
-      let incompleteNote = '';
-      if (!receivedTerminalEvent) {
-        incompleteNote = '回答未完整返回：连接在流式过程中断开，已保留收到的内容，可重试。';
-      } else if (finishReason === 'timed_out') {
-        incompleteNote = '上游模型超时（timed_out）：回答可能不完整，可重试。';
-      } else if (finishReason === 'forced_final') {
-        incompleteNote = '回答已按当前进度提前结束（forced_final）。';
-      }
-      if (incompleteNote) {
-        sealOpenThinkingBlocks(lastItem, startTime);
-        lastItem.content.push({
-          type: 'sse_error',
-          data: { message: incompleteNote, retryable: true },
-        });
-        if (isViewingThisStream()) chatList.value = [...chatList.value];
-      }
-
-      // 回答完成后收起 retrieval / plan 的展开区域
-      lastItem.content.forEach((c: { type?: string; expanded?: boolean }) => {
-        if ((c.type === 'retrieval' || c.type === 'plan') && c.expanded !== undefined) {
-          c.expanded = false;
-        }
+    // 三种"非正常结束"都要让用户看见，而不是自己猜：
+    //   1) EOF 却没有 done   → 连接在流式中途断开
+    //   2) done.timed_out    → 上游模型超时，服务端提前收尾
+    //   3) done.forced_final → 服务端按当前进度强制结束
+    // 都保留已收到内容，只追加一条提示，不把整条消息改成错误态。
+    let incompleteNote = '';
+    if (!receivedTerminalEvent) {
+      incompleteNote = '回答未完整返回：连接在流式过程中断开，已保留收到的内容，可重试。';
+    } else if (finishReason === 'timed_out') {
+      incompleteNote = '上游模型超时（timed_out）：回答可能不完整，可重试。';
+    } else if (finishReason === 'forced_final') {
+      incompleteNote = '回答已按当前进度提前结束（forced_final）。';
+    }
+    if (incompleteNote) {
+      sealOpenThinkingBlocks(lastItem, startTime);
+      lastItem.content.push({
+        type: 'sse_error',
+        data: { message: incompleteNote, retryable: true },
       });
+      if (isViewingThisStream()) chatList.value = [...chatList.value];
+    }
 
-      // 更新 session_id
-      if (receivedSessionId && isViewingThisStream()) {
-        sessionId.value = receivedSessionId;
-        isNewChat.value = false;
+    // 回答完成后收起 retrieval / plan 的展开区域
+    lastItem.content.forEach((c: { type?: string; expanded?: boolean }) => {
+      if ((c.type === 'retrieval' || c.type === 'plan') && c.expanded !== undefined) {
+        c.expanded = false;
       }
-      if (streamSessionId) {
-        emit('session-finished', { sessionId: streamSessionId });
-      }
+    });
+
+    // 更新 session_id
+    if (receivedSessionId && isViewingThisStream()) {
+      sessionId.value = receivedSessionId;
+      isNewChat.value = false;
+    }
+    if (streamSessionId) {
+      emit('session-finished', { sessionId: streamSessionId });
     }
   } catch (error: unknown) {
     const err = error as { name?: string };
@@ -2172,6 +1989,192 @@ const handleData = async (
     finishStream(streamHandle, streamSessionId, isViewingThisStream());
   }
 };
+
+/** 处理发送事件，跳过输入法仍在组合的按键。 */
+const inputEnter = (inputValue: string) => {
+  if (isComposing.value) return;
+  if (isCurrentSessionStreaming.value) return;
+  if (suggestionJustFilled.value) {
+    suggestionJustFilled.value = false;
+    return;
+  }
+  const typed = inputValue?.trim();
+  const pending = attachments.value;
+  // 允许"只发附件"：空文本用占位指令，服务端把附件正文注入本轮输入。
+  const text = typed || (pending.length > 0 ? '请分析附件' : '');
+  if (!text) return;
+  if (!checkModel()) return;
+
+  const userContent: Array<Record<string, unknown>> = [{ type: 'text', data: text }];
+  if (pending.length > 0) {
+    userContent.push({
+      type: 'attachment',
+      data: pending.map((item) => ({
+        fileType: item.kind === 'image' ? 'image' : 'file',
+        name: item.name,
+        size: item.size,
+        url: '',
+      })),
+    });
+  }
+  chatList.value.push({
+    role: 'user',
+    variant: 'base',
+    content: userContent,
+  });
+  // 先取出本轮附件 ID 再清空：请求体里的 attachment_ids 要用它，
+  // 否则服务端拿不到任何 attachment（线上实测：附件正文从未进模型）。
+  const pendingAttachmentIds = pending.map((item) => item.id);
+  attachments.value = [];
+  /** 不预置 thinking：严格按 SSE 顺序渲染（常见为 data → turn_start → thinking…），避免首屏多一块空思考 */
+  chatList.value.push({
+    role: 'assistant',
+    variant: 'text',
+    content: [],
+  });
+  /** 同一轮未拿到 session_id 前只保留一个占位，避免快速连发覆盖 pending 导致 session-bound 与侧栏错位 */
+  if (!sessionId.value && !pendingHistoryClientKey.value) {
+    const clientKey = newPendingClientKey();
+    pendingHistoryClientKey.value = clientKey;
+    emit('session-placeholder', { clientKey });
+  }
+  // 新消息发出后回到"跟随最新"状态，即使此前在翻历史。
+  resumeFollowBottom();
+  scrollChatListToBottom();
+  handleData(text, { attachmentIds: pendingAttachmentIds });
+  query.value = '';
+};
+
+/** 重试前先确认模型可用，避免丢掉原始回答。 */
+function handleRetry(assistantMessageIndex: number) {
+  if (isCurrentSessionStreaming.value || !checkModel()) return;
+  let userText = '';
+  for (let i = assistantMessageIndex - 1; i >= 0; i--) {
+    const item = chatList.value[i] as Record<string, any>;
+    if (String(item?.role || '').toLowerCase() === 'user') {
+      const { content } = item;
+      if (Array.isArray(content)) {
+        const textBlock = content.find((c: any) => c.type === 'text' && typeof c.data === 'string');
+        if (textBlock) userText = textBlock.data;
+      } else if (typeof content === 'string') {
+        userText = content;
+      }
+      break;
+    }
+  }
+  chatList.value.splice(assistantMessageIndex, 1);
+  const params = { role: 'assistant', variant: 'text', content: [] as any[] };
+  chatList.value.splice(assistantMessageIndex, 0, params);
+  chatList.value = [...chatList.value];
+  scrollChatListToBottom();
+  handleData(userText);
+}
+
+/** user_confirm 选项提交：先调 confirm，再在同一助手消息上继续拉取 SSE */
+async function handleUserConfirmSelect(payload: {
+  messageIndex: number;
+  contentIndex: number;
+  selectedValues: string[];
+  displayText: string;
+  inputText?: string;
+}) {
+  if (isCurrentSessionStreaming.value) {
+    ChatToast.warning('回答生成中，请稍候再选择');
+    return;
+  }
+  const { messageIndex, contentIndex, selectedValues, displayText } = payload;
+  const note = (payload.inputText || '').trim();
+  const block = pendingConfirmation(messageIndex, contentIndex);
+  if (!block) return;
+
+  const confirmId = block.data?.confirm_id;
+  const sid = sessionId.value;
+  if (!confirmId || !sid) {
+    ChatToast.error('缺少确认信息，请重新发起对话');
+    return;
+  }
+
+  // 选项 value 由后端下发：allow=批准，deny=拒绝；旧事件没有 value 时按批准处理。
+  const denied = selectedValues.some((v) => ['deny', 'cancel', 'reject'].includes(String(v).toLowerCase()));
+  // 没有模型时也允许用户拒绝已有操作，但不得发送空模型的后续请求。
+  if (!denied && !checkModel()) return;
+  block.data = { ...block.data, confirm_submitting: true };
+  block.data = {
+    ...block.data,
+    selected_values: [...selectedValues],
+    selected_display: note ? `${displayText}（${note}）` : displayText,
+    input_text: note,
+  };
+  chatList.value = [...chatList.value];
+
+  try {
+    // 两套契约同时送：approved（现行）+ selected_values/input_text/cancelled（原版）。
+    // 后端以 selected_values/cancelled 为准，兼容只认 approved 的旧实现。
+    await aiApi.confirmChat({
+      confirm_id: String(confirmId),
+      approved: !denied,
+      selected_values: [...selectedValues],
+      input_text: note || null,
+      cancelled: denied,
+    });
+  } catch (err: unknown) {
+    block.data = { ...block.data, confirm_submitting: false };
+    chatList.value = [...chatList.value];
+    const msg = err instanceof Error ? err.message : '确认失败';
+    ChatToast.error(msg);
+    return;
+  }
+
+  block.data = {
+    ...block.data,
+    confirm_submitting: false,
+    confirm_submitted: true,
+    // 成功后不能再写回纯 displayText：会把上一步带补充说明的文案覆盖掉。
+    selected_display: note ? `${displayText}（${note}）` : displayText,
+  };
+  chatList.value = [...chatList.value];
+
+  if (!hasModel.value) return;
+  // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
+  const userMsg = denied
+    ? `我拒绝了这次操作，请停止执行，也不要重试。${note ? `补充说明：${note}` : ''}`
+    : `我选择了 ${displayText}${note ? `，补充说明：${note}` : ''}`;
+  await handleData(userMsg, {
+    continueSameAssistant: true,
+    assistantMessageIndex: messageIndex,
+  });
+}
+
+/** 等待模型时用户可能已切换了会话，离开后不再自动发送提示。 */
+async function startPreparedAnalysis(preparedSessionId: string, prompt: string, signal?: AbortSignal) {
+  if (isUnmounted || signal?.aborted) return;
+  clearConfirm();
+  if (!selectedModel.value) await fetchModels();
+  if (isUnmounted || signal?.aborted) return;
+  sessionId.value = preparedSessionId;
+  isNewChat.value = true;
+  if (!hasModel.value) {
+    query.value = prompt;
+    notifyPreparedAnalysisFailure(preparedSessionId, modelHint.value);
+    return;
+  }
+  inputEnter(prompt);
+}
+
+defineExpose({
+  doNewChat: clearConfirm,
+  getVisibleSessionId,
+  forgetSession,
+  resumeSession,
+  loadSession,
+  startPreparedAnalysis,
+  /** 恢复仓库任务会话，只有空会话才需要发送第一条请求。 */
+  async loadPreparedAnalysis(id: string, prompt: string, data: unknown, signal?: AbortSignal) {
+    if (isUnmounted || signal?.aborted) return;
+    if (extractSessionHistoryMessages(data).length) loadSession(id, data);
+    else await startPreparedAnalysis(id, prompt, signal);
+  },
+});
 </script>
 <style lang="less" scoped>
 @import '../style/common.less';
@@ -2250,6 +2253,15 @@ const handleData = async (
 
 ::-webkit-scrollbar-track {
   background-color: var(--td-scroll-track-color);
+}
+
+.model-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
 }
 
 .chat-sender-prefix {

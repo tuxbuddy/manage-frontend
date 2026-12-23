@@ -43,14 +43,14 @@
       </div>
         </div>
 
-        <SearchBox show-reset @query="reload" @reset="clearFilters">
+        <search-box show-reset @query="reload" @reset="clearFilters">
       <el-form-item label="状态">
         <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px"/>
       </el-form-item>
       <el-form-item label="关键字">
         <el-input v-model="keyword" clearable placeholder="名称、地址或根路径" @enter="reload"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <MTable row-key="id" :data="rows" :columns="columns" :loading="loading" stripe hover>
       <template #kind="{ row }">
@@ -83,11 +83,11 @@
       </el-tab-pane>
 
       <el-tab-pane name="sources"  label="节点 RPM 安装源">
-        <SearchBox :show-query="false">
+        <search-box :show-query="false">
           <el-form-item label="仓库">
             <el-select v-model="sourceRepoId" filterable :options="repoOptions" placeholder="选择仓库" style="width: 320px" @change="loadInstallSources"/>
           </el-form-item>
-        </SearchBox>
+        </search-box>
         <div class="node-panel-actions">
           <el-button type="primary" size="small" :disabled="!sourceRepoId" @click="openSourceDialog">
             <template #icon><MIcon name="add"/></template>
@@ -344,12 +344,6 @@ function statusTheme(status: string): 'success' | 'danger' | 'warning' {
   return 'warning';
 }
 
-function clearFilters() {
-  statusFilter.value = '';
-  keyword.value = '';
-  reload();
-}
-
 async function reload() {
   if (!projectId.value) return;
   loading.value = true;
@@ -357,13 +351,11 @@ async function reload() {
     const data = await storageNodeApi.list(projectId.value);
     let list = data.list || [];
     if (statusFilter.value) {
-      list = list.filter((row) =>
-        statusFilter.value === 'error'
-          ? isFailedStatus(row.status)
-          : statusFilter.value === 'ok'
-            ? isOkStatus(row.status)
-            : !isOkStatus(row.status) && !isFailedStatus(row.status),
-      );
+      list = list.filter((row) => {
+        if (statusFilter.value === 'error') return isFailedStatus(row.status);
+        if (statusFilter.value === 'ok') return isOkStatus(row.status);
+        return !isOkStatus(row.status) && !isFailedStatus(row.status);
+      });
     }
     const kw = keyword.value.trim().toLowerCase();
     if (kw) {
@@ -380,6 +372,12 @@ async function reload() {
   } finally {
     loading.value = false;
   }
+}
+
+function clearFilters() {
+  statusFilter.value = '';
+  keyword.value = '';
+  reload();
 }
 
 async function onProbe(row: StorageNode) {
@@ -583,12 +581,9 @@ async function openAccess(row: StorageNode, mode: 'install' | 'upgrade' | 'regis
   accessLoading.value = true;
   accessVisible.value = true;
   try {
-    const res =
-      mode === 'register'
-        ? await storageNodeApi.register(row.id, true)
-        : mode === 'install'
-          ? await storageNodeApi.install(row.id)
-          : await storageNodeApi.upgrade(row.id);
+    const res = mode === 'register'
+      ? await storageNodeApi.register(row.id, true)
+      : await storageNodeApi[mode](row.id);
     access.value = res.access;
     if (mode === 'register') {
       MessagePlugin.success('接入令牌已轮换');

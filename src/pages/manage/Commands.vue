@@ -98,7 +98,7 @@
       </div>
       <el-pagination
         v-if="commandTotal > commandPageSize"
-        v-model="commandPage"
+        v-model:current-page="commandPage"
         v-model:page-size="commandPageSize"
         :total="commandTotal"
         style="margin-top: 12px; justify-content: flex-end"
@@ -125,18 +125,18 @@
           <template #action="{ row }">
             <el-space :size="8" separator="|">
               <el-link underline="never" type="primary" @click="openDetail(row)">查看详情</el-link>
-              <el-link underline="never" type="primary" @click="rerun(row)">重跑</el-link>
+              <el-link v-if="canRerun(row.status)" underline="never" type="primary" @click="rerun(row)">重跑</el-link>
             </el-space>
           </template>
         </MTable>
       </div>
       <el-pagination
         v-if="actionTotal > actionPageSize"
-        v-model="actionPage"
+        v-model:current-page="actionPage"
         v-model:page-size="actionPageSize"
         :total="actionTotal"
         style="margin-top: 12px; justify-content: flex-end"
-        @change="loadActions"/>
+        @change="() => loadActions()"/>
     </template>
 
     <!-- 新建 / 编辑命令 -->
@@ -293,6 +293,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { usePolling } from '@/manage/usePolling';
 import { usePublishSelection } from '@/manage/pageContext';
@@ -307,6 +308,7 @@ import {
   type CommandParam,
 } from '@/manage/api';
 import { formatTime } from '@/manage/format';
+import { useHistoryCleanup } from '@/manage/useHistoryCleanup';
 import { useProjectScope } from '@/manage/projectScope';
 import {
   actionExitCodeText,
@@ -314,23 +316,28 @@ import {
   actionOutputPlaceholder,
   actionReasonShort,
   actionStatusLabel,
+  canRerun,
 } from '@/pages/manage/utils/command-action';
 import { failureReason } from '@/pages/manage/utils/ops-labels';
 import { fetchAllPages } from '@/manage/fetchAll';
+
+defineOptions({ name: 'ManageCommands' });
 
 interface ParamEditor extends CommandParam {
   optionsText?: string;
 }
 
-const { projectId, bindScope } = useProjectScope();
+const { projectId, projectName, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
-const activeTab = ref('1');
+const showUnconfirmed = useRoute().query.status === 'unknown';
+const activeTab = ref(showUnconfirmed ? '2' : '1');
 
 // 命令库
 const loading = ref(false);
 const commandKeyword = ref('');
 const typeFilter = ref('');
 const commands = ref<Command[]>([]);
+const runCommand = ref<Command | null>(null);
 
 usePublishSelection(() => {
   const cmd = runCommand.value;
@@ -498,9 +505,9 @@ async function submitForm() {
       options:
         param.type === 'list'
           ? (param.optionsText || '')
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean)
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean)
           : undefined,
     }));
   const payload = {
@@ -553,7 +560,6 @@ async function removeCommand(row: Command) {
 // 执行
 const runVisible = ref(false);
 const running = ref(false);
-const runCommand = ref<Command | null>(null);
 const runAgentIds = ref<number[]>([]);
 const runParams = reactive<Record<string, string>>({});
 const previewLine = ref('');
@@ -586,9 +592,9 @@ function openRun(row: Command) {
   runCommand.value = row;
   runAgentIds.value = [];
   Object.keys(runParams).forEach((key) => delete runParams[key]);
-  for (const param of row.params || []) {
+  (row.params || []).forEach((param) => {
     runParams[param.name] = param.default || '';
-  }
+  });
   previewLine.value = '';
   hostKeyword.value = '';
   runVisible.value = true;
@@ -596,6 +602,7 @@ function openRun(row: Command) {
 
 // 重跑：按原记录回填参数与目标节点（复刻原版 rerun 流程）
 function rerun(row: CommandAction) {
+  if (!canRerun(row.status) || row.project_id !== projectId.value) return;
   const command = commands.value.find((item) => item.id === row.command_id);
   if (!command) {
     MessagePlugin.warning('原命令已被删除或不在当前列表，无法重跑');
@@ -619,117 +626,31 @@ async function previewCommandLine() {
   }
 }
 
-async function submitRun() {
-  if (!projectId.value || !runCommand.value) return;
-  running.value = true;
-  try {
-    const data = await commandApi.run(projectId.value, runCommand.value.id, {
-      agent_ids: runAgentIds.value,
-      params: { ...runParams },
-    });
-    const batch = data.list?.[0]?.batch_id || '-';
-    MessagePlugin.success(`已下发 ${data.list?.length || 0} 个节点，批次 ${batch}`);
-    runVisible.value = false;
-    activeTab.value = '2';
-    actionPage.value = 1;
-    loadActions();
-  } catch (error: any) {
-    notifyError(error, '下发失败');
-  } finally {
-    running.value = false;
-  }
-}
-
-// 命令确认（复刻原版风险提示弹窗）
-function confirmRun() {
-  if (!runCommand.value) return;
-  if (runAgentIds.value.length === 0) {
-    MessagePlugin.warning('请选择主机');
-    return;
-  }
-  for (const param of runCommand.value.params || []) {
-    if (param.required && !String(runParams[param.name] || '').trim()) {
-      MessagePlugin.warning(`参数 ${param.describe || param.name} 不能为空`);
-      return;
-    }
-  }
-  const dialog = DialogPlugin.confirm({
-    header: '命令确认',
-    body: `本命令操作可能存在引发安全风险或性能损耗等不确定性风险，相关风险将由设备负责人承担。即将向 ${runAgentIds.value.length} 台主机下发「${runCommand.value.title}」，确定执行？`,
-    confirmBtn: { content: '确认', theme: 'danger' },
-    cancelBtn: '取消',
-    onConfirm: () => {
-      dialog.destroy();
-      submitRun();
-    },
-    onClose: () => dialog.destroy(),
-  });
-}
+const actionPage = ref(1);
 
 // 执行记录
 const actionLoading = ref(false);
 const actions = ref<CommandAction[]>([]);
-const actionPage = ref(1);
 const actionPageSize = ref(10);
 const actionTotal = ref(0);
-const actionStatus = ref('');
+const actionStatus = ref(showUnconfirmed ? 'unknown' : '');
 const actionKeyword = ref('');
 const actionIp = ref('');
 const actionOperator = ref('');
 
-const statusOptions = [
-  { value: 'pending', label: '等待执行' },
-  { value: 'running', label: '执行中' },
-  { value: 'success', label: '已完成' },
-  { value: 'failed', label: '执行失败' },
-  { value: 'timeout', label: '超时 / 未执行' },
-];
-const actionColumns = [
-  { colKey: 'index', title: '序号', width: 70 },
-  { colKey: 'command_title', title: '命令标题', width: 190, ellipsis: true },
-  { colKey: 'agent_ip', title: 'IP', width: 130 },
-  { colKey: 'operator_name', title: '操作人', width: 110 },
-  { colKey: 'created_display', title: '操作时间', width: 160 },
-  { colKey: 'status', title: '状态', width: 110 },
-  // 失败/未执行记录直接给出原因，不必逐条打开详情
-  { colKey: 'reason_display', title: '原因', width: 220, ellipsis: true },
-  { colKey: 'action', title: '操作', width: 130, fixed: 'right' },
-];
-const actionRows = computed(() =>
-  actions.value.map((row) => ({
-    ...row,
-    reason_display: actionReasonShort(row.status, row.error),
-  })),
-);
-
-function statusHint(row: CommandAction): string {
-  const notice = actionNotice(row.status, row.error, row.created_at);
-  return notice ? `${notice.title}：${notice.text}` : '';
-}
-
-function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primary' | 'info' {
-  switch (status) {
-    case 'success':
-      return 'success';
-    case 'failed':
-      return 'danger';
-    case 'timeout':
-      return 'warning';
-    case 'running':
-      return 'primary';
-    default:
-      return 'info';
-  }
-}
-
+let actionRevision = 0;
 async function fetchActions() {
-  if (!projectId.value) return;
-  const data = await commandApi.listActions(projectId.value, {
+  const pid = projectId.value;
+  if (!pid) return;
+  actionRevision += 1;
+  const revision = actionRevision;
+  const data = await commandApi.listActions(pid, {
     page: actionPage.value,
     page_size: actionPageSize.value,
     status: actionStatus.value || undefined,
     keyword: [actionKeyword.value, actionIp.value, actionOperator.value].filter(Boolean).join(' ').trim() || undefined,
   });
+  if (pid !== projectId.value || revision !== actionRevision) return;
   actions.value = data.list || [];
   actionTotal.value = data.total;
 }
@@ -763,38 +684,104 @@ async function loadActions(showLoading = true) {
   }
 }
 
-// 归档清理：先 dry-run 看命中数，确认后再真删；在途记录后端一律保留。
-async function cleanupActions() {
-  if (!projectId.value) return;
-  let matched: number;
+async function submitRun() {
+  if (!projectId.value || !runCommand.value) return;
+  running.value = true;
   try {
-    const dry = await commandApi.cleanupActions(projectId.value, { dry_run: true });
-    matched = dry.matched;
+    const data = await commandApi.run(projectId.value, runCommand.value.id, {
+      agent_ids: runAgentIds.value,
+      params: { ...runParams },
+    });
+    const batch = data.list?.[0]?.batch_id || '-';
+    MessagePlugin.success(`已下发 ${data.list?.length || 0} 个节点，批次 ${batch}`);
+    runVisible.value = false;
+    activeTab.value = '2';
+    actionPage.value = 1;
+    loadActions();
   } catch (error: any) {
-    notifyError(error, '统计可清理记录失败');
+    notifyError(error, '下发失败');
+  } finally {
+    running.value = false;
+  }
+}
+
+// 命令确认（复刻原版风险提示弹窗）
+function confirmRun() {
+  if (!runCommand.value) return;
+  if (runAgentIds.value.length === 0) {
+    MessagePlugin.warning('请选择主机');
     return;
   }
-  if (!matched) {
-    MessagePlugin.info('没有可清理的终态记录（执行中与等待执行的记录不参与清理）');
+  const missing = runCommand.value.params?.find((param) => param.required && !String(runParams[param.name] || '').trim());
+  if (missing) {
+    MessagePlugin.warning(`参数 ${missing.describe || missing.name} 不能为空`);
     return;
   }
   const dialog = DialogPlugin.confirm({
-    header: '清理执行记录',
-    body: `将永久删除 ${matched} 条终态记录（已完成 / 执行失败 / 执行超时 / 未执行）。执行中与等待执行的记录会保留。`,
-    confirmBtn: '删除',
-    theme: 'danger',
-    onConfirm: async () => {
-      dialog.hide();
-      try {
-        const res = await commandApi.cleanupActions(projectId.value as number, { dry_run: false });
-        MessagePlugin.success(`已清理 ${res.deleted} 条执行记录`);
-        await loadActions();
-      } catch (error: any) {
-        notifyError(error, '清理失败');
-      }
+    header: '命令确认',
+    body: `本命令操作可能存在引发安全风险或性能损耗等不确定性风险，相关风险将由设备负责人承担。即将向 ${runAgentIds.value.length} 台主机下发「${runCommand.value.title}」，确定执行？`,
+    confirmBtn: { content: '确认', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: () => {
+      dialog.destroy();
+      submitRun();
     },
+    onClose: () => dialog.destroy(),
   });
 }
+
+const statusOptions = [
+  { value: 'pending', label: '等待执行' },
+  { value: 'running', label: '执行中' },
+  { value: 'success', label: '已完成' },
+  { value: 'failed', label: '执行失败' },
+  { value: 'timeout', label: '超时 / 未执行' },
+  { value: 'unknown', label: '结果未知' },
+];
+const actionColumns = [
+  { colKey: 'index', title: '序号', width: 70 },
+  { colKey: 'command_title', title: '命令标题', width: 190, ellipsis: true },
+  { colKey: 'agent_ip', title: 'IP', width: 130 },
+  { colKey: 'operator_name', title: '操作人', width: 110 },
+  { colKey: 'created_display', title: '操作时间', width: 160 },
+  { colKey: 'status', title: '状态', width: 110 },
+  // 失败/未执行记录直接给出原因，不必逐条打开详情
+  { colKey: 'reason_display', title: '原因', width: 220, ellipsis: true },
+  { colKey: 'action', title: '操作', width: 130, fixed: 'right' },
+];
+const actionRows = computed(() =>
+  actions.value.map((row) => ({
+    ...row,
+    reason_display: actionReasonShort(row.status, row.error),
+  })),
+);
+
+function statusHint(row: CommandAction): string {
+  const notice = actionNotice(row.status, row.error, row.created_at);
+  return notice ? `${notice.title}：${notice.text}` : '';
+}
+
+function statusTheme(status: string): 'success' | 'danger' | 'warning' | 'primary' | 'info' {
+  switch (status) {
+  case 'success':
+    return 'success';
+  case 'failed':
+    return 'danger';
+  case 'timeout':
+  case 'unknown':
+    return 'warning';
+  case 'running':
+    return 'primary';
+  default:
+    return 'info';
+  }
+}
+
+const cleanup = useHistoryCleanup(projectId, projectName, async () => {
+  actionPage.value = 1;
+  await loadActions();
+});
+const cleanupActions = () => cleanup('command', 'all');
 
 function reloadActions() {
   actionPage.value = 1;
@@ -820,6 +807,7 @@ const detailPoller = usePolling(
     const current = detail.value;
     if (!current || !detailVisible.value) return false;
     const data = await commandApi.getAction(current.id);
+    if (detail.value?.id !== current.id || !detailVisible.value) return false;
     detail.value = data.action;
     detailLoading.value = false;
     const status = detail.value?.status;

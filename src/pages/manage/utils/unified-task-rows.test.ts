@@ -72,7 +72,7 @@ describe('fromUnifiedRepositoryTask（工作台行）', () => {
     expect(row.statusText).toBe('失败');
   });
 
-  it('投影缺 repository_id：重试/取消禁用、原因为空（服务端补字段后恢复）', () => {
+  it('旧记录无 repository_id 时禁用重试和取消', () => {
     const row = fromUnifiedRepositoryTask(makeItem());
     expect(row.repositoryId).toBeUndefined();
     expect(row.canRetry).toBe(false);
@@ -112,5 +112,37 @@ describe('toRepositoryTaskRow（任务总览行）', () => {
     const a = toRepositoryTaskRow(makeItem({ task_id: 1, created_at: '2026-01-02T00:00:00Z' }));
     const b = toRepositoryTaskRow(makeItem({ task_id: 2, created_at: '2026-01-03T00:00:00Z' }));
     expect(b.created_at - a.created_at).toBeGreaterThan(0);
+  });
+});
+
+describe('仓库任务投影', () => {
+  const item = makeItem({
+    repository_id: 73,
+    repository_name: '研发镜像',
+    storage_node_name: 'mirror-1',
+    trigger: 'schedule',
+    raw_status: 'running',
+    total: 6,
+    succeeded: 4,
+    failed: 1,
+    failure_summary: '读取失败',
+  });
+
+  it('任务详情保留仓库、节点、触发方式和进度', () => {
+    expect(toRepositoryTaskRow(item)).toMatchObject({
+      repository_id: 73, repository_name: '研发镜像', trigger: 'schedule', storage_node_name: 'mirror-1',
+      total: 6, succeeded: 4, failed: 1, failure_summary: '读取失败',
+    });
+  });
+
+  it('工作台按仓库编号和当前状态开放操作', () => {
+    expect(fromUnifiedRepositoryTask(item)).toMatchObject({
+      repositoryId: 73, target: '研发镜像', canCancel: true, canRetry: false, reason: '读取失败',
+    });
+    expect(fromUnifiedRepositoryTask({ ...item, raw_status: 'failed' })).toMatchObject({
+      canCancel: false, canRetry: true,
+    });
+    expect(fromUnifiedRepositoryTask({ ...item, raw_status: 'failed', repository_id: 0 }).canRetry).toBe(false);
+    expect(fromUnifiedRepositoryTask({ ...item, repository_id: undefined }).canCancel).toBe(false);
   });
 });

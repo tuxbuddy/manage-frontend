@@ -40,7 +40,7 @@ vi.mock('@/store/modules/user', () => ({
 }));
 
 vi.mock('@/hooks/useDynamicTableHeight', () => ({
-  useDynamicTableHeight: () => ({ tableHeight: 600 }),
+  default: () => ({ tableHeight: 600 }),
 }));
 
 vi.mock('tdesign-vue-next', () => ({

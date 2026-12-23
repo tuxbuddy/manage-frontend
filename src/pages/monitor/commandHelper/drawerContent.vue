@@ -112,7 +112,7 @@ import {
 
 export default {
   name: 'DrawerContent',
-  components: { CodeEditor, SearchIcon },
+  components: { CodeEditor },
   props: {
     data: {
       type: Object,
@@ -293,11 +293,11 @@ export default {
         const params = {
           ...(ip
             ? {
-                ip_list: ip
-                  .trim()
-                  .split(/[,\s;\\|/]+/)
-                  .filter((ip) => ip !== ''),
-              }
+              ip_list: ip
+                .trim()
+                .split(/[,\s;\\|/]+/)
+                .filter((ip) => ip !== ''),
+            }
             : {}),
           project_id: Number(this.$route.query.project_id),
           status: 2,
@@ -331,14 +331,14 @@ export default {
             message: `${name}不能为空`,
             ...(name === '密码'
               ? [
-                  { required: true, message: '新密码不能为空' },
-                  { min: 8, message: '至少需要8个字符' },
-                  { max: 30, message: '密码字符长度超出' },
-                  {
-                    pattern: /^(?!\/)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[()~!@#$%^&*+\-=_I:<>?/]).+$/,
-                    message: '密码不能以“/”开头，且必须包含小写字母、大写字母、数字和特殊符号。',
-                  },
-                ]
+                { required: true, message: '新密码不能为空' },
+                { min: 8, message: '至少需要8个字符' },
+                { max: 30, message: '密码字符长度超出' },
+                {
+                  pattern: /^(?!\/)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[()~!@#$%^&*+\-=_I:<>?/]).+$/,
+                  message: '密码不能以“/”开头，且必须包含小写字母、大写字母、数字和特殊符号。',
+                },
+              ]
               : []),
           },
         ];

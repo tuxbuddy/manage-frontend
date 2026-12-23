@@ -14,10 +14,6 @@
   </div>
 </template>
 
-<script setup>
-const props = defineProps({});
-</script>
-
 <style>
 .base-table {
   --odd-width: 200px;

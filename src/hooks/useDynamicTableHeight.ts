@@ -2,7 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import debounce from 'lodash/debounce';
 
-export function useDynamicTableHeight(selectors: string[], offset = 160, part = 1) {
+export default function useDynamicTableHeight(selectors: string[], offset = 160, part = 1) {
   const tableHeight = ref('100vh');
   let observer: ResizeObserver;
 
@@ -20,13 +20,14 @@ export function useDynamicTableHeight(selectors: string[], offset = 160, part = 
     observer = new ResizeObserver(calcHeight);
     selectors.forEach((selector) => {
       const el = document.querySelector(selector);
-      el && observer.observe(el);
+      if (el) observer.observe(el);
     });
     calcHeight();
   });
 
   onUnmounted(() => {
     observer?.disconnect();
+    calcHeight.cancel();
   });
 
   return { tableHeight };

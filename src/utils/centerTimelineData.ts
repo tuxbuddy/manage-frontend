@@ -1,7 +1,7 @@
 export interface Timeline {
-  startTime: Number;
-  durationDelta: Number;
-  samples: Array<Number>
+  startTime: number;
+  durationDelta: number;
+  samples: Array<number>
 }
 
 export interface TimelineData {
@@ -27,8 +27,8 @@ function decodeTimelineData(timeline: Timeline) {
 export function centerTimelineData(timelineData: TimelineData) {
   return timelineData.data
     ? decodeTimelineData(timelineData.data).map((x:any[]) => [
-        x[0] + 5000,
-        x[1] === 0 ? 0 : x[1] - 1,
-      ])
+      x[0] + 5000,
+      x[1] === 0 ? 0 : x[1] - 1,
+    ])
     : [[]];
 }

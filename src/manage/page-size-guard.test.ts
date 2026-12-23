@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { findPageSizeOffenders } from '../../scripts/check-page-size.mjs';
+import findPageSizeOffenders from '../../scripts/check-page-size.mjs';
 
 describe('page_size 字面量守卫（issue #24）', () => {
   it('src/manage 与 src/pages/manage 不出现 page_size > 100 的字面量', () => {

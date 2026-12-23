@@ -19,6 +19,8 @@ import { computed } from 'vue';
 import type { PropType } from 'vue';
 import Round from './round.vue';
 
+defineOptions({ name: 'MonitorAgentCounts' });
+
 const props = defineProps({
   chartList: {
     type: Array as PropType<any[]>,

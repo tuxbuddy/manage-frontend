@@ -14,6 +14,9 @@
 </template>
 
 <script setup lang="ts">
+
+defineOptions({ name: 'CardInfo' });
+
 const props = defineProps({
   cardTitle: {
     type: String,

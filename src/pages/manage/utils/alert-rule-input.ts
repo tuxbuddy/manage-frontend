@@ -10,7 +10,7 @@
 import type { AlertRule, AlertRuleInput } from '@/manage/api';
 
 /** 规则行 → 全量更新载荷：包含 row 的全部可编辑字段（含三个高级联动字段）。 */
-export function ruleToInput(row: AlertRule): AlertRuleInput {
+export default function ruleToInput(row: AlertRule): AlertRuleInput {
   const input: AlertRuleInput = {
     name: row.name,
     source: row.source,

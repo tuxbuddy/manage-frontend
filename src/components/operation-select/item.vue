@@ -44,6 +44,7 @@ import { projectsApi } from '@/service/index';
 import { AddIcon, RemoveIcon } from 'tdesign-icons-vue-next';
 
 export default {
+  name: 'OperationSelectItem',
   components: { AddIcon, RemoveIcon },
   props: {
     form: {

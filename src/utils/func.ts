@@ -74,7 +74,7 @@ export function getLast12Months() {
 }
 
 export function validateIP(ip) {
-  const pattern = new RegExp(/^([0-9]{1,3}\.){3}[0-9]{1,3}$/);
+  const pattern = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/;
   if (!pattern.test(ip)) {
     return false;
   }

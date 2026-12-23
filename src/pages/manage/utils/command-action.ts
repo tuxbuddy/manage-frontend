@@ -69,11 +69,17 @@ export function isNotPickedUp(error?: string): boolean {
   return NOT_PICKED_UP_RE.test(error || '');
 }
 
+/** 命令助手允许显式再执行已结束的命令，未知和在途状态都必须等待。 */
+export function canRerun(status: string): boolean {
+  return ['success', 'failed', 'timeout', 'denied'].includes(status);
+}
+
 /** 列表「原因」列：只给一句话，详细解释在详情 alert 里。 */
 export function actionReasonShort(status: string, error?: string): string {
   if (isNotPickedUp(error)) return NOT_PICKED_UP_REASON;
   const text = (error || '').trim();
   if (text) return commandErrorLabel(text);
+  if (status === 'unknown') return '尚未收到回执，请先核实执行结果';
   if (status === 'timeout') return '节点已领取但未回传结果';
   if (status === 'running') return '执行中';
   if (status === 'pending') return '等待节点领取';
@@ -99,6 +105,7 @@ export function actionExitCodeText(exitCode?: number, startedAt?: number): strin
 export function actionOutputPlaceholder(status: string, error?: string): string {
   if (status === 'pending') return '（等待节点领取，命令尚未执行）';
   if (status === 'running') return '（命令执行中，输出会在结束后回传）';
+  if (status === 'unknown') return '（尚未收到节点回执）';
   if (status === 'timeout' && isNotPickedUp(error)) {
     return '（没有任何节点领取这条命令，它从未在目标机器上执行，因此没有输出）';
   }
@@ -112,6 +119,13 @@ export function actionNotice(
   createdAtSec?: number,
   nowMs: number = Date.now(),
 ): ActionNotice | null {
+  if (status === 'unknown') {
+    return {
+      theme: 'warning',
+      title: '执行结果未知',
+      text: '节点已领取命令，可能已经执行。请先到目标节点核实，收到回执前不要重复下发。',
+    };
+  }
   if (status === 'pending') {
     const waitedMinutes = createdAtSec ? Math.floor((nowMs - createdAtSec * 1000) / 60000) : 0;
     const waited = waitedMinutes <= 0 ? '刚刚下发' : `已等待 ${waitedMinutes} 分钟`;

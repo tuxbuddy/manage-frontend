@@ -5,10 +5,7 @@
  * listTasks）替换为一次 taskApi.list({ project_id, domain: 'repository' })，
  * 行映射集中在这里便于测试与两页口径一致。
  *
- * 已知缺口（待 manage-service 补 repository 投影，前端注释同步标注）：
- * TaskItem 的 repository 域不带 repository_id / repository_name / trigger /
- * storage_node_name / failure_summary / total/succeeded/failed 进度——
- * 依赖这些字段的展示与操作在映射里降级（置空 / 禁用），不回退 N+1。
+ * 没有仓库编号的旧记录或项目级任务仍可查看，禁用需要仓库编号的操作。
  */
 import { STATUS_LABEL } from '@/pages/manage/utils/ops-labels';
 import type { UnifiedTaskItem } from '@/manage/api';
@@ -25,7 +22,7 @@ export function parseTimestampSec(value?: string | number | null): number {
 /**
  * 统一任务 → 工作台统一行（repository 域）。
  * raw_status 保留域内状态（pending/running/success/…），与旧 listTasks 口径一致，
- * 工作台的状态分组/统计卡语义不变；投影缺 repository_id，重试/取消先禁用。
+ * 只有能定位仓库的任务才提供重试或取消。
  */
 export function fromUnifiedRepositoryTask(item: UnifiedTaskItem): WorkbenchTaskRow {
   const created = parseTimestampSec(item.created_at);
@@ -36,21 +33,19 @@ export function fromUnifiedRepositoryTask(item: UnifiedTaskItem): WorkbenchTaskR
     key: `repo-${item.task_id}`,
     source: 'repository',
     id: item.task_id,
-    // repository_id 缺失：重试/取消/跳仓库详情带不上仓库维度，先禁用（服务端补投影后恢复）
-    repositoryId: undefined,
-    target: title,
+    repositoryId: item.repository_id || undefined,
+    target: item.repository_name || item.storage_node_name || (item.repository_id ? `仓库 #${item.repository_id}` : title),
     title,
     status,
     statusText: STATUS_LABEL[status] || status,
-    // failure_summary 未投影：原因列暂为空
-    reason: '',
+    reason: item.failure_summary || '',
     nodeDeleted: false,
     creator: item.operator_name || '',
     createdAt: created,
     finishedAt: finished || undefined,
     durationSec: finished && created ? Math.max(finished - created, 0) : undefined,
-    canRetry: false,
-    canCancel: false,
+    canRetry: !!item.repository_id && ['failed', 'canceled'].includes(status),
+    canCancel: !!item.repository_id && ['pending', 'running'].includes(status),
   };
 }
 
@@ -58,7 +53,7 @@ export function fromUnifiedRepositoryTask(item: UnifiedTaskItem): WorkbenchTaskR
 export interface RepositoryTaskRow {
   key: string;
   id: number;
-  /** 统一投影暂缺；补齐前仓库列 / 重试 / 取消 / 日志 / 跳转降级 */
+  /** 项目级节点任务和旧服务可能缺失仓库编号。 */
   repository_id?: number;
   repository_name: string;
   type: string;
@@ -83,17 +78,19 @@ export function toRepositoryTaskRow(item: UnifiedTaskItem): RepositoryTaskRow {
   return {
     key: String(item.task_id),
     id: item.task_id,
-    repository_id: undefined,
-    repository_name: '',
+    repository_id: item.repository_id || undefined,
+    repository_name: item.repository_name || '',
+    storage_node_name: item.storage_node_name,
+    trigger: item.trigger,
+    failure_summary: item.failure_summary,
     type: item.kind,
     status: item.raw_status || item.state,
     summary: item.summary || '',
     created_at: parseTimestampSec(item.created_at),
     started_at: started || undefined,
     finished_at: finished || undefined,
-    // 进度字段未投影：进度列按「无进度信息」处理（total=0 → 显示 '-'）
-    total: 0,
-    succeeded: 0,
-    failed: 0,
+    total: item.total ?? 0,
+    succeeded: item.succeeded ?? 0,
+    failed: item.failed ?? 0,
   };
 }

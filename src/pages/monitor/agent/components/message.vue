@@ -15,7 +15,7 @@
           <div class="image-preview-item">
             <img :src="img" class="image-preview-img" />
             <div class="image-preview-hover" @click="open(index)">
-              <span><BrowseIcon size="1.4em" /></span>
+              <span><browse-icon size="1.4em" /></span>
             </div>
           </div>
         </template>
@@ -29,7 +29,7 @@
     <div v-if="idx == 0" class="message-item mb8">
       <span class="ai-wordmark ai-wordmark--brand" style="font-size: 14px; margin-top: 2px;">AI</span>
       <p style="font-weight: 600;">第{{ props.index }}阶段</p>
-      <ChevronUpIcon
+      <chevron-up-icon
         class="showMore"
         :class="{ 'rotate-180': isRotated }"
         size="20px"
@@ -40,17 +40,17 @@
       <div class="message-item ml8">
         <div class="message-item-left">
           <div class="icon">
-            <CloseIcon
+            <close-icon
               v-if="message.task_status === 'canceled' && props.index === props.roundLast && idx === props.dataList.length - 1"
               size="20px"
               style="color: #D54941"
             />
-            <LoadingIcon
+            <loading-icon
               v-else-if="props.thinking && props.index === props.roundLast && idx === props.dataList.length - 1"
               size="20px"
               :style="{color: formatColor(message)}"
             />
-            <CheckCircleFilledIcon v-else size="20px" style="color: #0052d9" :style="{color: formatColor(message)}" />
+            <check-circle-filled-icon v-else size="20px" style="color: #0052d9" :style="{color: formatColor(message)}" />
           </div>
           <div class="line"></div>
         </div>
@@ -78,6 +78,7 @@ import { monitorApi } from "@/service/index";
 import { MessagePlugin } from 'tdesign-vue-next';
 import MessageResult from './result.vue';
 
+defineOptions({ name: 'MonitorAgentMessage' });
 
 const props = defineProps({
   index: {
@@ -121,7 +122,7 @@ const formatColor = (message) => {
 const onFeedback = async(data, message) => {
   try {
     const { task_count } = message;
-    const res = await (monitorApi as any).feedback({
+    await (monitorApi as any).feedback({
       task_id: props.taskId,
       feedback: data,
       task_count

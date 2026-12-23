@@ -62,7 +62,8 @@ function stamp(date?: string) {
 }
 
 async function load() {
-  const generation = ++request;
+  request += 1;
+  const generation = request;
   item.value = null;
   loading.value = true;
   try {
@@ -79,11 +80,11 @@ async function load() {
 }
 watch(() => [props.project, props.agent, props.resource], load, { immediate: true });
 function openHost() {
-  void router.push({ path: `/manage/instances/${props.agent}`, query: { project_id: props.project } });
+  router.push({ path: `/manage/instances/${props.agent}`, query: { project_id: props.project } });
 }
 function diagnose() {
   if (item.value?.state !== 'linked') return;
-  void router.push({ path: '/manage/ai', query: { project_id: props.project, asset_agent: props.agent, asset_resource: item.value.resource_id, alert_id: props.alertId } });
+  router.push({ path: '/manage/ai', query: { project_id: props.project, asset_agent: props.agent, asset_resource: item.value.resource_id, alert_id: props.alertId } });
 }
 </script>
 

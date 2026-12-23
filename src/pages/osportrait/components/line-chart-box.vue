@@ -15,7 +15,7 @@ const CPU_LIST = ['user', 'user_usage', 'nice', 'nice_usage', 'system', 'system_
 const props = defineProps({
   data: {
     type: Object,
-    default: () => []
+    default: () => ({ metrics: [] })
   },
   curTab: {
     type: String,
@@ -28,17 +28,19 @@ const initLineOptions = (item) => {
   let metricItems;
   if (props.curTab === 'CPU') {
     const map = {};
-    CPU_LIST.forEach((item, index) => map[item] = index);
+    CPU_LIST.forEach((item, index) => {
+      map[item] = index;
+    });
     metricItems = item.metrics.sort((a, b) => {
-      const indexA = map[a['tags']];
-      const indexB = map[b['tags']];
+      const indexA = map[a.tags];
+      const indexB = map[b.tags];
       if (indexA === undefined && indexB === undefined) return 0;
       if (indexA === undefined) return 1;
       if (indexB === undefined) return -1;
       return indexA - indexB;
     });
   } else {
-    metricItems = item.metrics.sort((a, b) => a['tags'].localeCompare(b['tags']));
+    metricItems = item.metrics.sort((a, b) => a.tags.localeCompare(b.tags));
   }
   const legendData = metricItems.map(t => t.tags) || [];
   const xAxisData = metricItems && metricItems.length ? metricItems[0].timestampList.map(x => Number(x) * 1000) : [];
@@ -50,8 +52,8 @@ const initLineOptions = (item) => {
         type: 'line',
         symbol: "none",
         data: mItem.valueList.map((v, index) => [xAxisData[index], parseFloat(v.toFixed(2))])
-      })
-    })
+      });
+    });
   }
   const newOptions = {
     color: echartColorsList,
@@ -60,12 +62,12 @@ const initLineOptions = (item) => {
       padding: 10,
       confine: true,
       formatter: (params) => {
-        const sort_params = params.sort((a, b) => b.value - a.value);
+        params.sort((a, b) => b.value - a.value);
         let tooltipHtml = '<div style="">'; // 设置 tooltip 宽度为 200px
-        tooltipHtml += `<p>${ params[0].axisValueLabel }</p>`
+        tooltipHtml += `<p>${ params[0].axisValueLabel }</p>`;
         params.forEach(param => {
           tooltipHtml += `<div style="width: 100%;display: flex;flex-direction: row;align-items: flex-start;"><p>${ param.marker }</p><p style="flex: 1;white-space: normal;margin-right: 32px;">${ param.seriesName }</p><p><b>${Number(param.value[1]).toFixed(2)}</b></p></div>`;
-        })
+        });
         tooltipHtml += '</div>';
         return tooltipHtml;
       },
@@ -134,14 +136,14 @@ const initLineOptions = (item) => {
       end: 100
     }],
     series: [...seriesData]
-  }
+  };
   if(seriesData && seriesData.length > 0) {
     options.value = newOptions;
   } else {
     options.value = null;
   }
   loading.value = false;
-}
+};
 
 onMounted(() => {
   loading.value = true;

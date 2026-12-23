@@ -19,7 +19,7 @@ import ResultWifiIcon from '@/assets/assets-result-wifi.svg';
 import ResultMaintenanceIcon from '@/assets/assets-result-maintenance.svg';
 
 export default defineComponent({
-  name: 'Result',
+  name: 'ResultPanel',
   props: {
     bgUrl: {
       type: String,
@@ -41,20 +41,20 @@ export default defineComponent({
   computed: {
     dynamicComponent() {
       switch (this.type) {
-        case '403':
-          return Result403Icon;
-        case '404':
-          return Result404Icon;
-        case '500':
-          return Result500Icon;
-        case 'ie':
-          return ResultIeIcon;
-        case 'wifi':
-          return ResultWifiIcon;
-        case 'maintenance':
-          return ResultMaintenanceIcon;
-        default:
-          return Result403Icon;
+      case '403':
+        return Result403Icon;
+      case '404':
+        return Result404Icon;
+      case '500':
+        return Result500Icon;
+      case 'ie':
+        return ResultIeIcon;
+      case 'wifi':
+        return ResultWifiIcon;
+      case 'maintenance':
+        return ResultMaintenanceIcon;
+      default:
+        return Result403Icon;
       }
     },
   },

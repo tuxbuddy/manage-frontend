@@ -13,15 +13,15 @@
         ]"
       >
         <span class="sse-event-row__status">
-          <LoadingIcon
+          <loading-icon
             v-if="getEventStatus(row.content) === 'loading'"
             class="sse-event-row__status-icon sse-event-row__status-icon--loading"
           />
-          <CloseIcon
+          <close-icon
             v-else-if="getEventStatus(row.content) === 'error'"
             class="sse-event-row__status-icon sse-event-row__status-icon--error"
           />
-          <CheckCircleFilledIcon
+          <check-circle-filled-icon
             v-else
             class="sse-event-row__status-icon sse-event-row__status-icon--success"
           />
@@ -48,9 +48,9 @@
             v-else-if="row.content.type === 'markdown'"
             class="sse-text-event-card"
           >
-            <MarkdownRenderer :content="row.content.data" />
+            <markdown-renderer :content="row.content.data" />
           </div>
-          <SseEventCard
+          <sse-event-card
             v-else
             :type="row.content.type"
             :content="row.content"
@@ -82,7 +82,7 @@
         v-else-if="chunk.content.type === 'markdown'"
         class="sse-text-event-card"
       >
-        <MarkdownRenderer :content="chunk.content.data" />
+        <markdown-renderer :content="chunk.content.data" />
       </div>
       <div
         v-else-if="chunk.content.type === 'suggestion'"
@@ -150,7 +150,7 @@
           </a>
         </template>
       </div>
-      <MarkdownRenderer v-else :content="fallbackContent(chunk.content.data)" />
+      <markdown-renderer v-else :content="fallbackContent(chunk.content.data)" />
     </template>
   </template>
 </template>

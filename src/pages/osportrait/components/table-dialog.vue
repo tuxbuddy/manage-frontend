@@ -45,7 +45,7 @@ const props = defineProps({
     default: false
   }
 });
-const emit = defineEmits(['close']);
+defineEmits(['close']);
 const title = ref('');
 const tem_options = ref(null);
 const data = ref([]);
@@ -53,8 +53,8 @@ const columns = ref([]);
 const loading = ref(false);
 
 const initLineOptions = (item) => {
-  const metricItems = item.metrics.sort((a, b) => a['tags'].localeCompare(b['tags']));
-  let new_columns = (metricItems || []).map(v => ({
+  const metricItems = item.metrics.sort((a, b) => a.tags.localeCompare(b.tags));
+  const new_columns = (metricItems || []).map(v => ({
     colKey: v.tags || (item.label.indexOf('(') > -1 ? item.label.split('(')[1].replace(')', '') : item.label),
     title: v.tags || (item.label.indexOf('(') > -1 ? item.label.split('(')[1].replace(')', '') : item.label),
     width: 240,
@@ -71,8 +71,8 @@ const initLineOptions = (item) => {
         type: 'line',
         symbol: "none",
         data: mItem.valueList.map((v, index) => [xAxisData[index], parseFloat(v.toFixed(2))])
-      })
-    })
+      });
+    });
   }
   const options = {
     color: echartColorsList,
@@ -81,12 +81,12 @@ const initLineOptions = (item) => {
       padding: 10,
       confine: true,
       formatter: (params) => {
-        const sort_params = params.sort((a, b) => b.value - a.value);
+        params.sort((a, b) => b.value - a.value);
         let tooltipHtml = '<div style="">'; // 设置 tooltip 宽度为 200px
-        tooltipHtml += `<p>${ params[0].axisValueLabel }</p>`
+        tooltipHtml += `<p>${ params[0].axisValueLabel }</p>`;
         params.forEach(param => {
           tooltipHtml += `<div style="width: 100%;display: flex;flex-direction: row;align-items: flex-start;"><p>${ param.marker }</p><p style="flex: 1;white-space: normal;margin-right: 32px;">${ param.seriesName }</p><p><b>${param.value[1]}</b></p></div>`;
-        })
+        });
         tooltipHtml += '</div>';
         return tooltipHtml;
       },
@@ -155,16 +155,16 @@ const initLineOptions = (item) => {
       end: 100
     }],
     series: [...seriesData]
-  }
+  };
   if(seriesData && seriesData.length > 0) {
     tem_options.value = options;
   } else {
     tem_options.value = null;
   }
 };
-const initTable = (tableData) => {
+const initTable = () => {
   const { metrics, label } = props.tableData;
-  const metricItems = JSON.parse(JSON.stringify(metrics)).sort((a, b) => a['tags'].localeCompare(b['tags']));
+  const metricItems = JSON.parse(JSON.stringify(metrics)).sort((a, b) => a.tags.localeCompare(b.tags));
   const xAxisData = metricItems && metricItems.length ? metricItems[0].timestampList.map(x => dayjs.unix(x).format('M-D HH:mm:ss')) : [];
   const seriesData = [];
   if (metricItems && metricItems.length) {
@@ -172,8 +172,8 @@ const initTable = (tableData) => {
       seriesData.push({
         name: mItem.tags || (label.indexOf('(') > -1 ? label.split('(')[1].replace(')', '') : label),
         data: mItem.valueList.map(v => parseFloat(v.toFixed(2)))
-      })
-    })
+      });
+    });
   }
   (xAxisData || []).forEach((t, index) => {
     const item = {};
@@ -184,21 +184,21 @@ const initTable = (tableData) => {
         if (idx > -1) {
           item[(z.tags || label)] = seriesData[idx]?.data[index];
         }
-      })
+      });
     } else {
       item[(seriesData[0].name)] = seriesData[0].data[index];
     }
     item.index = index + 1;
     data.value.push(item);
   });
-}
+};
 
 onMounted(() => {
   loading.value = true;
   nextTick(async() => {
     title.value = props.tableData?.label || '';
     await initLineOptions(props.tableData);
-    await initTable(props.tableData, true);
+    initTable();
     setTimeout(() => {
       loading.value = false;
     }, 300);

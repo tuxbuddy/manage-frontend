@@ -7,6 +7,8 @@ import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import Vditor from 'vditor';
 import 'vditor/dist/index.css';
 
+defineOptions({ name: 'MarkdownEditor' });
+
 const props = defineProps({
   modelValue: {
     type: String,

@@ -109,6 +109,8 @@ const tab = ref('info');
 const loading = ref(false);
 const saving = ref(false);
 const project = ref<Project | null>(null);
+const overview = ref<ProjectOverview | null>(null);
+const repositories = ref<Repository[]>([]);
 usePublishSelection(() => {
   const p = project.value;
   if (!p) return null;
@@ -123,10 +125,8 @@ usePublishSelection(() => {
     repositories: repositories.value.length,
   };
 });
-const overview = ref<ProjectOverview | null>(null);
 const members = ref<ProjectMember[]>([]);
 const clusters = ref<Cluster[]>([]);
-const repositories = ref<Repository[]>([]);
 const users = ref<ManageUser[]>([]);
 const memberSaving = ref(false);
 const memberForm = reactive({ user_id: undefined as number | undefined, role: 'member' });

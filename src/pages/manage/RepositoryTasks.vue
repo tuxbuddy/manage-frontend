@@ -1,8 +1,5 @@
 <template>
-  <!-- 任务总览：统计卡切换过滤 + 类型/状态筛选 + 任务表 + 详情抽屉。
-       数据源为统一任务接口 GET /api/v1/tasks?domain=repository（issue #21：
-       一轮 1 个请求替换旧的逐仓库 N+1）；仓库列 / 按仓库筛选 / 取消重试日志
-       依赖 TaskItem 尚未投影的 repository_id，服务端补字段后恢复。 -->
+  <!-- 统一任务查询一次返回仓库名称、进度和操作所需的仓库编号。 -->
   <div class="page-container">
     <div class="repo-page-header">
       <div class="repo-page-header__left">
@@ -34,9 +31,12 @@
       </div>
     </div>
 
-    <SearchBox show-reset @query="applyFilters" @reset="resetFilters">
-      <!-- 仓库筛选待服务端 TaskItem 补 repository_id 投影后恢复（issue #21，
-           统一任务行当前无法按仓库过滤/跳转）。 -->
+    <search-box show-reset @query="applyFilters" @reset="resetFilters">
+      <el-form-item label="仓库">
+        <el-select v-model="repositoryFilter" clearable filterable placeholder="全部仓库" style="width: 180px" @change="applyFilters">
+          <el-option v-for="[id, name] in repositoryOptions" :key="id" :value="id" :label="name"/>
+        </el-select>
+      </el-form-item>
       <el-form-item label="类型">
         <el-select v-model="typeFilter" clearable :options="typeOptions" style="width: 180px"/>
       </el-form-item>
@@ -44,9 +44,9 @@
         <el-select v-model="statusSelect" clearable :options="statusOptions" style="width: 160px"/>
       </el-form-item>
       <el-form-item label="关键字">
-        <el-input v-model="keyword" clearable placeholder="摘要关键字" @enter="applyFilters"/>
+        <el-input v-model="keyword" clearable placeholder="仓库名或摘要" @keyup.enter="applyFilters"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <el-dialog v-model="taskColumnVisible" title="列配置"  width="560px" :close-on-click-modal="false">
       <el-checkbox-group v-model="taskVisibleColumns" :options="taskColumnOptions" @change="saveTaskColumns"/>
@@ -70,7 +70,7 @@
       <template #progress="{ row }">
         <el-progress
           v-if="row.total > 0"
-          :percentage="(row.succeeded / row.total) * 100"
+          :percentage="Math.round((row.succeeded / row.total) * 100)"
           :status="row.failed > 0 ? 'exception' : undefined"
           :stroke-width="8"
           style="width: 130px"/>
@@ -82,11 +82,11 @@
       </template>
     </MTable>
     <el-pagination
-      v-model="page"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="filteredRows.length"
-      :page-size-options="[20, 50, 100]"
-      show-jumper
+      :page-sizes="[20, 50, 100]"
+      layout="total, sizes, prev, pager, next, jumper"
       style="margin-top: 12px; justify-content: flex-end"/>
 
     <!-- 任务详情抽屉 -->
@@ -107,13 +107,12 @@
           <el-descriptions-item label="触发方式">{{ TRIGGER_LABEL[current.trigger || ''] || '-' }}</el-descriptions-item>
           <el-descriptions-item label="执行节点">{{ current.storage_node_name || '-' }}</el-descriptions-item>
           <el-descriptions-item label="处理进度" :span="2">
-            {{ current.succeeded }} 成功 / {{ current.failed }} 失败 / 共 {{ current.total }}
+            <template v-if="current.total > 0">{{ current.succeeded }} 成功 / {{ current.failed }} 失败 / 共 {{ current.total }}</template>
+            <span v-else>暂无进度</span>
           </el-descriptions-item>
           <el-descriptions-item label="摘要" :span="2">{{ current.summary || '-' }}</el-descriptions-item>
         </el-descriptions>
         <div class="drawer-actions">
-          <!-- 统一投影暂缺 repository_id（issue #21）：取消/重试/日志需要
-               (repository_id, task_id) 二元组，服务端补投影前隐藏。 -->
           <el-space :size="10">
             <el-button
               v-if="current.repository_id && (current.status === 'pending' || current.status === 'running')"
@@ -133,9 +132,10 @@
             </el-button>
           </el-space>
         </div>
-        <div v-loading="detailLoading">
+        <div v-if="current.repository_id" v-loading="detailLoading">
           <pre v-if="detailLogs" class="task-log-pre">{{ detailLogs }}</pre>
-          <div v-else class="task-log-empty">任务日志尚未生成或已过期</div>
+          <div v-else-if="logError" class="task-log-empty">任务日志加载失败，请重试</div>
+          <div v-else-if="!detailLoading" class="task-log-empty">任务日志尚未生成或已过期</div>
         </div>
       </template>
     </el-drawer>
@@ -143,9 +143,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import {
@@ -161,10 +161,21 @@ import SearchBox from '@/manage/components/SearchBox.vue';
 import { toRepositoryTaskRow, type RepositoryTaskRow } from '@/pages/manage/utils/unified-task-rows';
 
 const router = useRouter();
+const route = useRoute();
 const { projectId, bindScope } = useProjectScope();
 
 const rows = ref<RepositoryTaskRow[]>([]);
+const drawerVisible = ref(false);
+const current = ref<RepositoryTaskRow | null>(null);
 const loading = ref(false);
+const repositoryFilter = ref<number | undefined>(Number(route.query.repository_id) || undefined);
+const repositoryOptions = computed(() => {
+  const options = new Map<number, string>();
+  rows.value.forEach((row) => {
+    if (row.repository_id) options.set(row.repository_id, row.repository_name || `仓库 #${row.repository_id}`);
+  });
+  return Array.from(options);
+});
 const typeFilter = ref('');
 const statusFilter = ref('');
 const statusSelect = ref('');
@@ -293,14 +304,24 @@ function hasActiveTasks(): boolean {
   return rows.value.some((row) => row.status === 'pending' || row.status === 'running');
 }
 
+let rowsRevision = 0;
 async function refreshRows() {
+  const pid = projectId.value;
+  rowsRevision += 1;
+  const revision = rowsRevision;
   // 统一任务接口一轮一个请求（issue #21），替换旧的「列仓库 + 逐仓库 listTasks」N+1。
   const data = await taskApi.list({
-    project_id: projectId.value as number,
+    project_id: pid,
     domain: 'repository',
     limit: 200,
   });
+  if (revision !== rowsRevision || pid !== projectId.value) return;
   rows.value = (data.list || []).map(toRepositoryTaskRow);
+  const detail = current.value;
+  if (drawerVisible.value && detail) {
+    const next = rows.value.find((row) => row.id === detail.id && row.repository_id === detail.repository_id);
+    if (next) current.value = next;
+  }
 }
 
 // 轮询改统一入口（issue #21）：有在途任务 5s、空闲降到 30s；in-flight 守卫、
@@ -322,6 +343,7 @@ function applyFilters() {
 }
 
 function resetFilters() {
+  repositoryFilter.value = undefined;
   typeFilter.value = '';
   statusSelect.value = '';
   keyword.value = '';
@@ -341,13 +363,14 @@ const filteredRows = computed(() => {
   const statusKey = statusSelect.value || statusFilter.value;
   return rows.value
     .filter((row) => {
+      if (repositoryFilter.value && row.repository_id !== repositoryFilter.value) return false;
       if (typeFilter.value && row.type !== typeFilter.value) return false;
       if (statusKey) {
         if (statusKey === 'failed' ? !['failed', 'partial_success'].includes(row.status) : row.status !== statusKey) {
           return false;
         }
       }
-      if (kw && !(row.summary || '').toLowerCase().includes(kw)) return false;
+      if (kw && !`${row.repository_name} ${row.summary}`.toLowerCase().includes(kw)) return false;
       return true;
     })
     .sort((a, b) => b.created_at - a.created_at);
@@ -407,12 +430,10 @@ async function reload() {
 
 onMounted(async () => {
   await bindScope();
-  reload();
+  await reload();
   tasksPoller.start();
 });
 
-const drawerVisible = ref(false);
-const current = ref<RepositoryTaskRow | null>(null);
 usePublishSelection(() => {
   const t = current.value;
   if (t) {
@@ -434,19 +455,26 @@ usePublishSelection(() => {
 });
 const detailLoading = ref(false);
 const detailLogs = ref('');
+const logError = ref(false);
+let logRevision = 0;
 
 async function loadDetailLogs(row: RepositoryTaskRow) {
+  logRevision += 1;
+  const revision = logRevision;
+  logError.value = false;
+  detailLoading.value = false;
   if (!row.repository_id) return;
   detailLoading.value = true;
   try {
     const data = await repositoryContentApi.taskLogs(row.repository_id, row.id);
+    if (revision !== logRevision) return;
     detailLogs.value = (data.list || [])
       .map((entry) => `[${formatTime(entry.created_at as number)}] [${entry.level}] ${entry.message}`)
       .join('\n');
   } catch {
-    detailLogs.value = '';
+    if (revision === logRevision) logError.value = true;
   } finally {
-    detailLoading.value = false;
+    if (revision === logRevision) detailLoading.value = false;
   }
 }
 
@@ -493,9 +521,9 @@ function goDetail(row: RepositoryTaskRow) {
   router.push({ path: `/manage/repositories/${row.repository_id}`, query: { project_id: String(projectId.value) } });
 }
 
-onMounted(async () => {
-  await bindScope();
-  reload();
+watch(() => route.query.repository_id, (value) => {
+  repositoryFilter.value = Number(value) || undefined;
+  applyFilters();
 });
 </script>
 

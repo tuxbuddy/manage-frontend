@@ -23,7 +23,7 @@
       </el-space>
     </div>
 
-    <SearchBox show-reset @query="reload" @reset="clearFilters">
+    <search-box show-reset @query="reload" @reset="clearFilters">
       <el-form-item label="关键字">
         <el-input v-model="keyword" clearable placeholder="名称、通道或描述" @enter="reload"/>
       </el-form-item>
@@ -32,7 +32,7 @@
           <el-option v-for="item in productOptions" :key="item" :value="item" :label="item"/>
         </el-select>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <MTable
       row-key="id"
@@ -204,11 +204,7 @@ const cascadeProducts = computed(() =>
   Array.from(new Set(allRows.value.map((row) => row.system_product).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
 );
 const cascadeProfiles = computed(() => allRows.value.filter((row) => row.system_product === cascadeProduct.value));
-const cascadeVersions = computed(() => {
-  const set = new Set<string>();
-  cascadeProfiles.value.forEach((row) => parseVersions(row.supported_versions).forEach((v) => set.add(v)));
-  return Array.from(set);
-});
+
 // API 里 supported_versions 可能是数组或 JSON 字符串（DB 列直接透传），统一归一为数组
 function parseVersions(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String);
@@ -222,6 +218,13 @@ function parseVersions(value: unknown): string[] {
   }
   return [];
 }
+
+const cascadeVersions = computed(() => {
+  const set = new Set<string>();
+  cascadeProfiles.value.forEach((row) => parseVersions(row.supported_versions).forEach((v) => set.add(v)));
+  return Array.from(set);
+});
+
 // 代号 → 人类可读版本（Ubuntu 套件代号；rpm 系主版本原样展示）
 const VERSION_LABELS: Record<string, string> = {
   jammy: '22.04 LTS (jammy)',
@@ -251,12 +254,6 @@ const columns = [
 
 const enabledCount = computed(() => rows.value.filter((row) => row.enabled).length);
 
-function clearFilters() {
-  keyword.value = '';
-  productFilter.value = '';
-  reload();
-}
-
 async function reload() {
   if (!projectId.value) return;
   loading.value = true;
@@ -269,6 +266,12 @@ async function reload() {
   } finally {
     loading.value = false;
   }
+}
+
+function clearFilters() {
+  keyword.value = '';
+  productFilter.value = '';
+  reload();
 }
 
 const formVisible = ref(false);

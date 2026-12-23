@@ -19,8 +19,8 @@ function readServiceBase(): string {
   // 注意必须直接写 import.meta.env 成员访问：Vite dev 的 importAnalysis 与
   // 生产构建的 define 只识别字面形态；解构 `const { env } = import.meta`
   // 会被原样保留导致运行时 env 恒 undefined。
-  const env = (import.meta as unknown as { env?: Record<string, string> }).env;
-  if (env && env.VITE_SERVICE_API !== undefined) return env.VITE_SERVICE_API;
+  const viteEnv = import.meta.env as Record<string, string> | undefined;
+  if (viteEnv?.VITE_SERVICE_API !== undefined) return viteEnv.VITE_SERVICE_API;
   const proc = (globalThis as { process?: { env?: Record<string, string> } }).process;
   return proc?.env?.VITE_SERVICE_API ?? '';
 }

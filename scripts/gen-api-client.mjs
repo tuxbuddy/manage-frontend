@@ -102,11 +102,11 @@ export function locateManageService() {
 export function collectIdlFiles(idlDir) {
   const out = [];
   const walk = (dir) => {
-    for (const name of readdirSync(dir).sort()) {
+    readdirSync(dir).sort().forEach((name) => {
       const full = path.join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
       else if (/\.proto$/i.test(name)) out.push(path.relative(idlDir, full).split(path.sep).join('/'));
-    }
+    });
   };
   walk(idlDir);
   return out;
@@ -125,11 +125,10 @@ function idlImportClosure(idlDir, entryRel) {
   const visit = (rel) => {
     const source = readFileSync(path.join(idlDir, rel), 'utf8');
     seen.set(rel, sha256(source));
-    for (const match of source.matchAll(/^\s*import\s+"([^"]+)"/gm)) {
-      const imp = match[1];
-      if (imp.startsWith('google/protobuf/')) continue;
+    [...source.matchAll(/^\s*import\s+"([^"]+)"/gm)].forEach(([, imp]) => {
+      if (imp.startsWith('google/protobuf/')) return;
       if (!seen.has(imp)) visit(imp);
-    }
+    });
   };
   visit(entryRel);
   return [...seen.entries()]
@@ -140,20 +139,17 @@ function idlImportClosure(idlDir, entryRel) {
 /** 字段的 hz 绑定类别：显式注解优先，未注解字段按 hz 默认进 body。 */
 function fieldBinding(field) {
   const options = field.options || {};
-  for (const kind of FIELD_BINDINGS) {
-    if (`(api.${kind})` in options) return kind;
-  }
-  return 'body';
+  return FIELD_BINDINGS.find((kind) => `(api.${kind})` in options) ?? 'body';
 }
 
 /** 字段的线格式键名：任一 api.* 注解值优先，否则 proto 字段名（keepCase）。 */
 function wireKey(field) {
   const options = field.options || {};
-  for (const kind of FIELD_BINDINGS) {
-    const annotated = options[`(api.${kind})`];
-    if (typeof annotated === 'string' && annotated.length > 0) return annotated;
-  }
-  return field.name;
+  const kind = FIELD_BINDINGS.find((binding) => {
+    const annotated = options[`(api.${binding})`];
+    return typeof annotated === 'string' && annotated.length > 0;
+  });
+  return kind ? options[`(api.${kind})`] : field.name;
 }
 
 /** proto3 显式 optional（合成字段带 proto3_optional 标记）→ TS `?:`。 */
@@ -178,10 +174,10 @@ function tsFieldType(field) {
 function emitMessageInterfaces(messages) {
   const blocks = messages.map((msg) => {
     const lines = [`export interface ${msg.name} {`];
-    for (const field of Object.values(msg.fields)) {
+    Object.values(msg.fields).forEach((field) => {
       const optionalMark = isProto3Optional(field) ? '?' : '';
       lines.push(`  ${wireKey(field)}${optionalMark}: ${tsFieldType(field)};`);
-    }
+    });
     lines.push('}');
     return lines.join('\n');
   });
@@ -191,38 +187,34 @@ function emitMessageInterfaces(messages) {
 /** 解析 rpc 的 HTTP 注解 → { verb, template }。 */
 function httpBinding(method, rpcName) {
   const options = method.options || {};
-  for (const verb of HTTP_VERBS) {
-    const template = options[`(api.${verb})`];
-    if (typeof template === 'string') return { verb: verb.toUpperCase(), template };
-  }
+  const verb = HTTP_VERBS.find((key) => typeof options[`(api.${key})`] === 'string');
+  if (verb) return { verb: verb.toUpperCase(), template: options[`(api.${verb})`] };
   throw new Error(`rpc ${rpcName} 缺少 api.get/post/put/delete/patch 注解，无法生成端点`);
 }
 
 function groupFieldsByBinding(reqType) {
   const groups = { path: [], query: [], raw_body: [], header: [], cookie: [], form: [], body: [] };
-  for (const field of Object.values(reqType.fields)) {
+  Object.values(reqType.fields).forEach((field) => {
     groups[fieldBinding(field)].push(wireKey(field));
-  }
+  });
   return groups;
 }
 
 function endpointData(serviceDef, root) {
-  const result = [];
-  for (const [rpcName, method] of Object.entries(serviceDef.methods)) {
+  return Object.entries(serviceDef.methods).map(([rpcName, method]) => {
     const binding = httpBinding(method, rpcName);
     const req = root.lookupType(method.requestType);
     const resp = root.lookupType(method.responseType);
     if (!req || !resp) throw new Error(`rpc ${rpcName} 的请求/响应 message 无法解析`);
-    result.push({
+    return {
       rpc: rpcName,
       verb: binding.verb,
       template: binding.template,
       request: req.name,
       response: resp.name,
       bindings: groupFieldsByBinding(req),
-    });
-  }
-  return result;
+    };
+  });
 }
 
 function emitEndpointDescriptors(endpoints, cfg) {
@@ -242,7 +234,7 @@ function emitEndpointDescriptors(endpoints, cfg) {
   lines.push('}');
   lines.push('');
   lines.push(`export const ${cfg.endpointsConstName}: readonly ${cfg.descriptorTypeName}[] = [`);
-  for (const endpoint of endpoints) {
+  endpoints.forEach((endpoint) => {
     lines.push('  {');
     lines.push(`    rpc: '${endpoint.rpc}',`);
     lines.push(`    method: '${endpoint.verb}',`);
@@ -255,7 +247,7 @@ function emitEndpointDescriptors(endpoints, cfg) {
     lines.push(`    rawBodyFields: [${endpoint.bindings.raw_body.map((k) => `'${k}'`).join(', ')}],`);
     lines.push(`    headerFields: [${endpoint.bindings.header.map((k) => `'${k}'`).join(', ')}],`);
     lines.push('  },');
-  }
+  });
   lines.push('];');
   return lines.join('\n');
 }
@@ -263,7 +255,7 @@ function emitEndpointDescriptors(endpoints, cfg) {
 /** 每个端点的请求体 / 查询参数 / 路径参数 Pick 别名（手写层入参类型的派生源）。 */
 function emitEndpointAliases(endpoints) {
   const lines = [];
-  for (const endpoint of endpoints) {
+  endpoints.forEach((endpoint) => {
     const { rpc, request, bindings } = endpoint;
     if (bindings.path.length > 0) {
       lines.push(`export type ${rpc}PathParams = Pick<${request}, ${bindings.path.map((k) => `'${k}'`).join(' | ')}>;`);
@@ -279,7 +271,7 @@ function emitEndpointAliases(endpoints) {
     }
     lines.push(`export type ${rpc}Response = ${endpoint.response};`);
     lines.push('');
-  }
+  });
   return lines.join('\n').trimEnd();
 }
 
@@ -413,10 +405,8 @@ export async function generateRepositoryClient({ serviceDir, outDir } = {}) {
   ];
 
   const targetDir = outDir || path.join(root, cfg.outDir);
-  const written = [];
-  for (const [filename, raw] of files) {
-    written.push(await writeGenerated(targetDir, filename, await formatTs(raw, filename)));
-  }
+  const formatted = await Promise.all(files.map(([filename, raw]) => formatTs(raw, filename)));
+  const written = files.map(([filename], index) => writeGenerated(targetDir, filename, formatted[index]));
   return { outDir: targetDir, files: written, inputFiles: manifest };
 }
 
@@ -425,6 +415,41 @@ export function locateRepositoryIdl() {
   const service = locateManageService();
   const idlDir = service ? path.join(service, 'idl') : null;
   return idlDir && existsSync(path.join(idlDir, DOMAINS.repository.entrypoint)) ? idlDir : null;
+}
+
+function rmAndMakeTempDir() {
+  const dir = path.join(os.tmpdir(), `repository-idl-gen-${process.pid}-${Date.now()}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** 递归列出目录下文件的相对路径（POSIX 分隔符，排序稳定）。 */
+function listTree(dir) {
+  const out = [];
+  const walk = (current) => {
+    readdirSync(current).sort().forEach((name) => {
+      const full = path.join(current, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else out.push(path.relative(dir, full).split(path.sep).join('/'));
+    });
+  };
+  walk(dir);
+  return out;
+}
+
+/** 比较两棵产物树：返回仅存在于已提交侧 / 仅存在于再生成侧 / 内容不一致的文件。 */
+export function compareTrees(committedDir, regeneratedDir) {
+  const committed = new Set(listTree(committedDir));
+  const regenerated = new Set(listTree(regeneratedDir));
+  const onlyInCommitted = [...committed].filter((f) => !regenerated.has(f));
+  const onlyInRegenerated = [...regenerated].filter((f) => !committed.has(f));
+  const differing = [...committed].filter(
+    (f) =>
+      regenerated.has(f) &&
+      readFileSync(path.join(committedDir, f), 'utf8') !== readFileSync(path.join(regeneratedDir, f), 'utf8'),
+  );
+  return { onlyInCommitted, onlyInRegenerated, differing };
 }
 
 /**
@@ -458,34 +483,6 @@ export async function verifyRepositoryContract() {
   }
 }
 
-/** 递归列出目录下文件的相对路径（POSIX 分隔符，排序稳定）。 */
-function listTree(dir) {
-  const out = [];
-  const walk = (current) => {
-    for (const name of readdirSync(current).sort()) {
-      const full = path.join(current, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else out.push(path.relative(dir, full).split(path.sep).join('/'));
-    }
-  };
-  walk(dir);
-  return out;
-}
-
-/** 比较两棵产物树：返回仅存在于已提交侧 / 仅存在于再生成侧 / 内容不一致的文件。 */
-export function compareTrees(committedDir, regeneratedDir) {
-  const committed = new Set(listTree(committedDir));
-  const regenerated = new Set(listTree(regeneratedDir));
-  const onlyInCommitted = [...committed].filter((f) => !regenerated.has(f));
-  const onlyInRegenerated = [...regenerated].filter((f) => !committed.has(f));
-  const differing = [...committed].filter(
-    (f) =>
-      regenerated.has(f) &&
-      readFileSync(path.join(committedDir, f), 'utf8') !== readFileSync(path.join(regeneratedDir, f), 'utf8'),
-  );
-  return { onlyInCommitted, onlyInRegenerated, differing };
-}
-
 async function checkCommittedOutput() {
   const cfg = DOMAINS.repository;
   const committedDir = path.join(root, cfg.outDir);
@@ -499,18 +496,10 @@ async function checkCommittedOutput() {
     return;
   }
   console.error('gen-api-client --check: 检测到契约漂移，已提交产物与 IDL 再生成结果不一致：');
-  for (const line of [...report, ...missingHeaders.map((file) => `missing generated header: ${file}`)]) {
-    console.error(`  ${line}`);
-  }
+  const issues = [...report, ...missingHeaders.map((file) => `missing generated header: ${file}`)];
+  issues.forEach((line) => console.error(`  ${line}`));
   console.error('请运行 npm run gen:api-client 同步产物，并让 src/manage/api/repository.ts 适配新契约。');
   process.exit(1);
-}
-
-function rmAndMakeTempDir() {
-  const dir = path.join(os.tmpdir(), `repository-idl-gen-${process.pid}-${Date.now()}`);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  return dir;
 }
 
 async function main() {
@@ -522,9 +511,9 @@ async function main() {
   const outDirFlag = args.indexOf('--out-dir');
   const outDir = outDirFlag >= 0 ? path.resolve(args[outDirFlag + 1]) : undefined;
   try {
-    const { outDir: target, files, inputFiles } = await generateRepositoryClient({ outDir });
+    const { files, inputFiles } = await generateRepositoryClient({ outDir });
     console.log(`gen-api-client: repository 域契约已生成（输入 ${inputFiles.map((f) => f.path).join(', ')}）：`);
-    for (const file of files) console.log(`  - ${path.relative(root, file)}`);
+    files.forEach((file) => console.log(`  - ${path.relative(root, file)}`));
   } catch (error) {
     console.error(`gen-api-client: ${error.message}`);
     process.exit(1);

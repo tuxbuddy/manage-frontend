@@ -10,6 +10,8 @@ import { PieChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
+defineOptions({ name: 'PieChart' });
+
 // 注册必要组件
 echarts.use([PieChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
@@ -39,16 +41,6 @@ const chartInstance = shallowRef(null);
 const containerRef = computed(() => document.getElementById(props.id));
 const setting = computed(() => getSettingStore());
 
-// 初始化图表
-const initChart = () => {
-  if (!containerRef.value) return;
-
-  chartInstance.value = echarts.init(containerRef.value);
-
-  updateChart();
-  emit('chart-mounted', chartInstance.value); // 抛出实例供父组件使用
-};
-
 // 更新图表配置
 const updateChart = () => {
   if (!chartInstance.value) return;
@@ -58,6 +50,16 @@ const updateChart = () => {
     },
     true,
   ); // 使用 true 清空旧配置
+};
+
+// 初始化图表
+const initChart = () => {
+  if (!containerRef.value) return;
+
+  chartInstance.value = echarts.init(containerRef.value);
+
+  updateChart();
+  emit('chart-mounted', chartInstance.value); // 抛出实例供父组件使用
 };
 
 // 自适应窗口大小

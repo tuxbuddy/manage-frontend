@@ -8,10 +8,7 @@
 // kind/state/raw_status/summary/operator_name/agent_id/resource_id/node_id/
 // created_at/started_at/finished_at（时间为 RFC3339 UTC 字符串）。
 //
-// 注意（issue #21）：repository 域投影（dao/task_unified.go ListUnified）目前
-// 不带 repository_id / repository_name / trigger / storage_node / failure_summary /
-// total/succeeded/failed 进度字段。依赖这些字段的展示与操作（按仓库重试/取消、
-// 任务日志、仓库跳转）在服务端补投影前需要降级处理。
+// 仓库专属字段在老版本、项目级节点任务或计数为零时可能省略。
 import { get } from './client';
 
 export interface UnifiedTaskItem {
@@ -34,6 +31,14 @@ export interface UnifiedTaskItem {
   agent_id?: number;
   resource_id?: string;
   node_id?: number;
+  repository_id?: number;
+  repository_name?: string;
+  storage_node_name?: string;
+  trigger?: string;
+  failure_summary?: string;
+  total?: number;
+  succeeded?: number;
+  failed?: number;
   created_at?: string;
   started_at?: string;
   finished_at?: string;

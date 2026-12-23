@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia';
 import { Color } from 'tvision-color';
-import { pinia } from '@/store';
+import pinia from '@/store';
 import STYLE_CONFIG from '@/config/style';
 import { TColorSeries, TColorToken, LIGHT_CHART_COLORS, DARK_CHART_COLORS } from '@/config/color';
 import { insertThemeStylesheet, generateColorMap } from '@/utils/color';
 
-const useSettingStore = defineStore('setting', {
+export const useSettingStore = defineStore('setting', {
   state: () => ({
     ...STYLE_CONFIG,
     showSettingPanel: false,

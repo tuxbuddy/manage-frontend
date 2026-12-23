@@ -133,16 +133,16 @@ const onSubmit = ({ validateResult }) => {
   if (validateResult === true) {
     const formDataObj = props.isEdit
       ? {
-          project_id: formData.value.id,
-          name: formData.value.name,
-          en_name: formData.value.en_name,
-          organization: formData.value.organization,
-        }
+        project_id: formData.value.id,
+        name: formData.value.name,
+        en_name: formData.value.en_name,
+        organization: formData.value.organization,
+      }
       : {
-          name: formData.value.name,
-          en_name: formData.value.en_name,
-          organization: formData.value.organization,
-        };
+        name: formData.value.name,
+        en_name: formData.value.en_name,
+        organization: formData.value.organization,
+      };
     emit('confirm', { isEdit: props.isEdit, formData: formDataObj });
   }
 };

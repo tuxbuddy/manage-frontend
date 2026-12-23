@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <ToolBox>
+    <tool-box>
       <template #left>
         <span class="plugins-title">插件管理</span>
         <el-button plain :loading="loading" @click="load">
@@ -15,7 +15,7 @@
           安装插件
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
     <el-alert
       type="info"
@@ -28,7 +28,7 @@
       <div class="plugins-stat"><div class="plugins-stat__label">失败</div><div class="plugins-stat__num" :class="{ bad: failedCount > 0 }">{{ failedCount }}</div></div>
     </div>
 
-    <SearchBox :show-query="false">
+    <search-box :show-query="false">
       <el-form-item label="节点">
         <el-select v-model="agentId" style="width: 260px" clearable placeholder="全部节点" @change="applyFilter">
           <el-option v-for="agent in agents" :key="agent.id" :value="agent.id"
@@ -47,7 +47,7 @@
       <el-form-item label="关键字">
         <el-input v-model="keyword" placeholder="插件名 / 节点" clearable style="width: 220px" @enter="applyFilter" @clear="applyFilter"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <div v-loading="loading">
       <el-empty v-if="!loading && filtered.length === 0"
@@ -129,8 +129,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
+import useOpsTaskWait from '@/manage/useOpsTaskWait';
 import { usePublishSelection } from '@/manage/pageContext';
 import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
@@ -138,7 +139,6 @@ import {
   artifactApi,
   instanceApi,
   manageApi,
-  opsApi,
   type Agent,
   type Artifact,
   type OpsTask,
@@ -150,6 +150,8 @@ import { fetchAllPages } from '@/manage/fetchAll';
 import { useProjectScope } from '@/manage/projectScope';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
+
+defineOptions({ name: 'ManagePlugins' });
 
 const { projectId, bindScope } = useProjectScope();
 const agents = ref<Agent[]>([]);
@@ -192,11 +194,6 @@ const ERROR_TEXT: Record<string, string> = {
 };
 const pluginNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-function errorText(error: any, fallback: string): string {
-  const raw = String(error?.message || '').trim();
-  return ERROR_TEXT[raw] || raw || fallback;
-}
-
 const columns = [
   { colKey: 'agent', title: '节点', width: 170 },
   { colKey: 'plugin', title: '插件', width: 180 },
@@ -226,21 +223,21 @@ const failedCount = computed(() => filtered.value.filter((row) => row.status ===
 
 function statusTheme(status: string) {
   switch (status) {
-    case 'running': return 'success';
-    case 'failed': return 'danger';
-    case 'disabled': return 'info';
-    case 'idle': return 'primary';
-    default: return 'warning';
+  case 'running': return 'success';
+  case 'failed': return 'danger';
+  case 'disabled': return 'info';
+  case 'idle': return 'primary';
+  default: return 'warning';
   }
 }
 function statusLabel(status: string) {
   switch (status) {
-    case 'running': return '运行中';
-    case 'idle': return '空闲';
-    case 'failed': return '失败';
-    case 'disabled': return '已禁用';
-    case 'installed': return '仅安装';
-    default: return status || '-';
+  case 'running': return '运行中';
+  case 'idle': return '空闲';
+  case 'failed': return '失败';
+  case 'disabled': return '已禁用';
+  case 'installed': return '仅安装';
+  default: return status || '-';
   }
 }
 function applyFilter() {
@@ -271,36 +268,12 @@ async function load() {
   }
 }
 
-const terminalStatuses = ['success', 'failed', 'partial_success', 'canceled'];
-
-// 卸载取消（issue #25）：离开页面后等待循环最多再跑 40s 并触发一次全量刷新，
-// 置位后 wait/收尾立即放弃。
-let taskWaitAborted = false;
-onBeforeUnmount(() => {
-  taskWaitAborted = true;
-});
-
-async function waitForTask(task?: OpsTask): Promise<OpsTask | null> {
-  if (!task?.id) return null;
-  // agent 默认 10s 轮询一次运维任务；最多等 40s。
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (taskWaitAborted) return null;
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (taskWaitAborted) return null;
-    try {
-      const data = await opsApi.get(task.id);
-      if (terminalStatuses.includes(data.task.status)) return data.task;
-    } catch {
-      // 轮询失败继续重试，最终由超时兜底。
-    }
-  }
-  return null;
-}
+const { waitForTask, signal: taskWaitSignal } = useOpsTaskWait();
 
 async function finishAction(task?: OpsTask) {
   const done = await waitForTask(task);
   // 离开页面后不再触发全量刷新
-  if (taskWaitAborted) return;
+  if (taskWaitSignal.aborted) return;
   if (done?.status === 'failed') {
     MessagePlugin.warning(`任务 #${done.id} 执行失败，请查看运维任务详情`);
   } else if (done) {

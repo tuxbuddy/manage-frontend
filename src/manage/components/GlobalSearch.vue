@@ -73,7 +73,8 @@ let searchSeq = 0;
 // 记录最近一次已完成搜索的关键字：同关键字回车命中空结果时无需重复请求。
 let lastSearchedKeyword = '';
 async function fetchHosts(keyword: string): Promise<SearchRow[]> {
-  const seq = ++searchSeq;
+  searchSeq += 1;
+  const seq = searchSeq;
   loading.value = true;
   try {
     const data = await instanceApi.quickSearch(keyword);
@@ -106,7 +107,7 @@ async function fetchHosts(keyword: string): Promise<SearchRow[]> {
 }
 
 const remoteSearch = debounce((keyword: string) => {
-  void fetchHosts(keyword);
+  fetchHosts(keyword);
 }, 300);
 
 function onInputChange(value: string | number) {
@@ -124,16 +125,6 @@ function onInputChange(value: string | number) {
   if (text !== lastSearchedKeyword) lastSearchedKeyword = '';
   popupVisible.value = true;
   remoteSearch(text);
-}
-
-function clearInput() {
-  ipInput.value = '';
-  options.value = [];
-  popupVisible.value = false;
-  loading.value = false;
-  remoteSearch.cancel();
-  searchSeq += 1;
-  lastSearchedKeyword = '';
 }
 
 function handlePick(item: SearchRow) {

@@ -17,7 +17,7 @@
       <t-button
         shape="circle"
         :theme="loading ? 'default' : 'primary'"
-        :disabled="!loading && (disabled || !modelValue.trim())"
+        :disabled="!loading && !canSend"
         :aria-label="loading ? '停止生成' : '发送消息'"
         @click="handleAction"
       >
@@ -39,6 +39,7 @@ const props = withDefaults(
     modelValue?: string;
     loading?: boolean;
     stopDisabled?: boolean;
+    sendDisabled?: boolean;
     disabled?: boolean;
     textareaProps?: { placeholder?: string };
   }>(),
@@ -46,6 +47,7 @@ const props = withDefaults(
     modelValue: '',
     loading: false,
     stopDisabled: false,
+    sendDisabled: false,
     disabled: false,
     /** textareaProps：组合聊天输入框的尺寸和交互属性。 */
     textareaProps: () => ({}),
@@ -59,6 +61,8 @@ const emit = defineEmits<{
   focus: [];
 }>();
 
+const canSend = computed(() => !props.disabled && !props.sendDisabled && !!props.modelValue.trim());
+
 const inputValue = computed({
   /** get：读取由父组件传入的当前值。 */
   get: () => props.modelValue,
@@ -71,7 +75,7 @@ function handleKeydown(_value: string, context: { e?: KeyboardEvent }) {
   const event = context?.e;
   if (!event || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
   event.preventDefault();
-  if (!props.loading && !props.disabled && props.modelValue.trim()) emit('send', props.modelValue);
+  if (!props.loading && canSend.value) emit('send', props.modelValue);
 }
 
 /** handleAction：处理发送或停止分析操作。 */
@@ -80,7 +84,7 @@ function handleAction() {
     if (!props.stopDisabled) emit('stop', props.modelValue);
     return;
   }
-  if (!props.disabled && props.modelValue.trim()) emit('send', props.modelValue);
+  if (canSend.value) emit('send', props.modelValue);
 }
 </script>
 

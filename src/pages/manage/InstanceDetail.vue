@@ -9,7 +9,7 @@
         </el-button>
         <span class="detail-ip">{{ agent.ip || '-' }}</span>
         <span class="detail-host">{{ agent.hostname || '' }}</span>
-        <StatusText :status="agentStatusOf(agent)" />
+        <status-text :status="agentStatusOf(agent)" />
         <el-tag v-if="agent.status === 'blocked'" type="danger" light>已封禁</el-tag>
       </div>
       <el-button plain :loading="loading" @click="reloadAll">刷新</el-button>
@@ -19,7 +19,7 @@
       <el-tab-pane name="0"  :label="`${TERMS.INSTANCE}信息`">
         <div class="detail-body">
           <div class="detail-scroll" ref="scrollDivRef">
-            <CardInfo card-title="基础信息" id="basic">
+            <card-info card-title="基础信息" id="basic">
               <div class="flex-info-group">
                 <div class="flex-info"><span class="info-label">IP</span><span class="info-value">{{ agent.ip || '-' }}</span></div>
                 <div class="flex-info"><span class="info-label">所属环境</span><span class="info-value">{{ clusterName }}</span></div>
@@ -31,7 +31,7 @@
                 <div class="flex-info"><span class="info-label">CPU</span><span class="info-value">{{ agent.cpu_count || '-' }}</span></div>
                 <div class="flex-info"><span class="info-label">内存</span><span class="info-value">{{ formatKB(agent.memory_kb) }}</span></div>
                 <div class="flex-info"><span class="info-label">磁盘</span><span class="info-value">{{ formatKB(agent.disk_kb) }}</span></div>
-                <div class="flex-info"><span class="info-label">Agent 状态</span><span class="info-value"><StatusText :status="agentStatusOf(agent)" /></span></div>
+                <div class="flex-info"><span class="info-label">Agent 状态</span><span class="info-value"><status-text :status="agentStatusOf(agent)" /></span></div>
                 <div class="flex-info">
                   <span class="info-label">Agent 版本</span>
                   <span class="info-value">
@@ -46,14 +46,14 @@
                 <div class="flex-info"><span class="info-label">固资</span><span class="info-value">{{ agent.asset_id || '-' }}</span></div>
                 <div class="flex-info"><span class="info-label">负责人</span><span class="info-value">{{ agent.maintainer || '-' }}</span></div>
               </div>
-            </CardInfo>
+            </card-info>
 
-            <AssetContextPanel v-if="agent.project_id && agent.id === Number(route.params.id)" id="ownership"
+            <asset-context-panel v-if="agent.project_id && agent.id === Number(route.params.id)" id="ownership"
               :key="agent.id" :agent="agent.id" :project="agent.project_id" :resource="agent.agent_uuid"
               :host="agent.hostname || agent.ip" />
 
             <!-- 能力矩阵（issue #13 判据 2）：下发前先看这台节点能不能领任务，避免误下发等超时 -->
-            <CardInfo card-title="Agent 能力" id="capability">
+            <card-info card-title="Agent 能力" id="capability">
               <p class="detail-capability__tip">
                 按版本号的前端判定；推荐版本取自控制面升级清单{{ releaseLatest ? `（${releaseLatest}）` : '（未配置，落后判定暂不可用）' }}。
                 服务端能力门禁生效前，命令/运维下发请先核对下表。
@@ -66,9 +66,9 @@
                   <span class="detail-capability__note">{{ row.note }}</span>
                 </template>
               </MTable>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="资产信息" id="asset">
+            <card-info card-title="资产信息" id="asset">
               <el-form :model="assetForm" label-position="top">
                 <div class="detail-form-grid">
                   <el-form-item label="主机名"><el-input v-model="assetForm.hostname"/></el-form-item>
@@ -100,9 +100,9 @@
                   <el-link underline="never" type="danger" @click="removeIP(row)">删除</el-link>
                 </template>
               </MTable>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="用户" id="users">
+            <card-info card-title="用户" id="users">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.users?.length || 0 }} 个账号（最近登录取自宿主 lastlog；没有登录记录的账号显示「从未登录」）</span>
               </div>
@@ -110,9 +110,9 @@
               <MTable v-else row-key="id" size="small" :data="inventory.users" :columns="userColumns" max-height="400">
                 <template #last_login="{ row }">{{ userLastLogin(row) }}</template>
               </MTable>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="网卡" id="nics">
+            <card-info card-title="网卡" id="nics">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.nics?.length || 0 }} 块网卡</span>
               </div>
@@ -124,9 +124,9 @@
                 <template #mac="{ row }">{{ row.mac || '-' }}</template>
                 <template #ips="{ row }">{{ row.ips || '-' }}</template>
               </MTable>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="PCI" id="pci">
+            <card-info card-title="PCI" id="pci">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.pci?.length || 0 }} 个设备（无 lspci 时读 /sys/bus/pci，只显示类别与厂商:设备 ID）</span>
               </div>
@@ -134,9 +134,9 @@
               <MTable v-else row-key="id" size="small" :data="inventory.pci" :columns="pciColumns" max-height="400">
                 <template #type="{ row }">{{ pciDeviceClassLabel(row.type) }}</template>
               </MTable>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="磁盘" id="disks">
+            <card-info card-title="磁盘" id="disks">
               <div class="detail-toolbar">
                 <span class="detail-muted">共 {{ inventory?.disks?.length || 0 }} 个挂载点</span>
               </div>
@@ -147,9 +147,9 @@
                 <template #avail_bytes="{ row }">{{ formatBytes(row.avail_bytes) }}</template>
                 <template #usage="{ row }">{{ diskUsage(row) }}</template>
               </MTable>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="软件包" id="packages">
+            <card-info card-title="软件包" id="packages">
               <div class="detail-toolbar">
                 <el-input v-model="packageKeyword" placeholder="搜索包名 / 版本 / 架构" clearable style="width: 260px"/>
                 <span class="detail-muted">
@@ -159,15 +159,16 @@
               <el-empty v-if="!filteredPackages.length" description="没有匹配的软件包（换个关键字试试）"/>
               <MTable v-else row-key="id" size="small" :data="pagedPackages" :columns="packageColumns"/>
               <el-pagination
-                v-if="filteredPackages.length > packagePageSize"
-                v-model="packagePage"
+                v-if="filteredPackages.length > 50"
+                v-model:current-page="packagePage"
                 v-model:page-size="packagePageSize"
                 :total="filteredPackages.length"
-                :page-size-options="[50, 100, 200]"
+                layout="total, sizes, prev, pager, next"
+                :page-sizes="[50, 100, 200]"
                 style="margin-top: 12px; justify-content: flex-end"/>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="系统信息" id="sysinfo">
+            <card-info card-title="系统信息" id="sysinfo">
               <el-collapse :model="['mods']">
                 <el-collapse-item name="mods"  :title="`内核模块（${inventory?.patches?.length || 0}）`">
                   <MTable row-key="id" size="small" :data="inventory?.patches || []" :columns="patchColumns">
@@ -193,9 +194,9 @@
                   <MTable v-else row-key="id" size="small" :data="pluginRows" :columns="pluginDataColumns" max-height="360"/>
                 </el-collapse-item>
               </el-collapse>
-            </CardInfo>
+            </card-info>
 
-            <CardInfo card-title="插件管理" id="plugins">
+            <card-info card-title="插件管理" id="plugins">
               <div class="detail-toolbar">
                 <span class="detail-muted">启用/禁用/运行通过运维任务下发，节点 agent 需开启运维与插件管理能力（enable_ops / allow_plugin_management）。</span>
               </div>
@@ -214,34 +215,34 @@
                   </el-space>
                 </template>
               </MTable>
-            </CardInfo>
+            </card-info>
           </div>
           <div class="detail-anchor">
             <!-- EP anchor 不做 preventDefault（click 给的是原生 MouseEvent），hash 路由下
      原生 #x 跳转会砸掉 SPA 路由，必须在回调里手动拦截 -->
-<ElAnchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
-              <ElAnchorLink href="#basic" title="基础信息"/>
-              <ElAnchorLink v-if="agent.project_id" href="#ownership" title="业务归属"/>
-              <ElAnchorLink href="#asset" title="资产信息"/>
-              <ElAnchorLink href="#users" title="用户"/>
-              <ElAnchorLink href="#nics" title="网卡"/>
-              <ElAnchorLink href="#pci" title="PCI"/>
-              <ElAnchorLink href="#disks" title="磁盘"/>
-              <ElAnchorLink href="#packages" title="软件包"/>
-              <ElAnchorLink href="#sysinfo" title="系统信息"/>
-              <ElAnchorLink href="#plugins" title="插件管理"/>
-            </ElAnchor>
+<el-anchor container=".detail-scroll" @click="(e: MouseEvent) => e.preventDefault()">
+              <el-anchor-link href="#basic" title="基础信息"/>
+              <el-anchor-link v-if="agent.project_id" href="#ownership" title="业务归属"/>
+              <el-anchor-link href="#asset" title="资产信息"/>
+              <el-anchor-link href="#users" title="用户"/>
+              <el-anchor-link href="#nics" title="网卡"/>
+              <el-anchor-link href="#pci" title="PCI"/>
+              <el-anchor-link href="#disks" title="磁盘"/>
+              <el-anchor-link href="#packages" title="软件包"/>
+              <el-anchor-link href="#sysinfo" title="系统信息"/>
+              <el-anchor-link href="#plugins" title="插件管理"/>
+            </el-anchor>
           </div>
         </div>
       </el-tab-pane>
 
       <el-tab-pane name="1"  label="整机监控">
         <!-- 整机监控：状态概览 + 分组趋势图 + 分组明细表（对齐原版 osportrait）。 -->
-        <InstanceMonitorPanel :agent-id="agentId" :project-id="agent.project_id" />
+        <instance-monitor-panel :agent-id="agentId" :project-id="agent.project_id" />
       </el-tab-pane>
 
       <el-tab-pane name="5"  label="命令助手">
-        <CardInfo card-title="执行记录">
+        <card-info card-title="执行记录">
           <div class="detail-toolbar">
             <el-input v-model="commandKeyword" placeholder="搜索命令 / 命令行" clearable style="width: 240px"/>
             <el-select v-model="commandStatus" :options="commandStatusOptions" placeholder="全部状态" clearable style="width: 170px"/>
@@ -254,8 +255,8 @@
             </template>
             <template #exit_code="{ row }">{{ actionExitCodeText(row.exit_code, row.started_at) }}</template>
           </MTable>
-        </CardInfo>
-        <CardInfo card-title="运维任务">
+        </card-info>
+        <card-info card-title="运维任务">
           <div class="detail-toolbar">
             <span class="detail-muted">共 {{ opsTasks.length }} 条任务</span>
           </div>
@@ -265,7 +266,7 @@
               <el-tag :type="opsStatusTheme(row.status)" light>{{ statusLabel(row.status) }}</el-tag>
             </template>
           </MTable>
-        </CardInfo>
+        </card-info>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -277,13 +278,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
+import useOpsTaskWait from '@/manage/useOpsTaskWait';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { ElMessage as MessagePlugin } from 'element-plus';
 // ElementPlusResolver 对 el-anchor-link 的按需映射有误（anchor-item），显式引入绕过
-import { ElAnchor, ElAnchorLink } from 'element-plus';
+import { ElAnchor, ElAnchorLink, ElMessage as MessagePlugin } from 'element-plus';
 import {
   commandApi,
   instanceApi,
@@ -593,6 +594,17 @@ const pluginDataColumns = [
   { colKey: 'tags_display', title: '标签', ellipsis: true, width: 320 },
   { colKey: 'ts_display', title: '采集时间', width: 180 },
 ];
+
+function formatPluginTags(raw: string) {
+  if (!raw) return '-';
+  try {
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return Object.entries(parsed).map(([key, value]) => `${key}=${value}`).join('，') || '-';
+  } catch {
+    return raw;
+  }
+}
+
 const pluginRows = computed(() =>
   pluginRowsRaw.value.map((row) => ({
     ...row,
@@ -618,12 +630,12 @@ function pluginStatusTheme(status: string) {
 }
 function pluginStatusLabel(status: string) {
   switch (status) {
-    case 'running': return '运行中';
-    case 'idle': return '空闲';
-    case 'failed': return '失败';
-    case 'disabled': return '已禁用';
-    case 'installed': return '仅安装';
-    default: return status || '-';
+  case 'running': return '运行中';
+  case 'idle': return '空闲';
+  case 'failed': return '失败';
+  case 'disabled': return '已禁用';
+  case 'installed': return '仅安装';
+  default: return status || '-';
   }
 }
 function opsStatusTheme(status: string) {
@@ -654,15 +666,23 @@ async function loadInventory() {
   packages.value = inventory.value.packages || [];
   plugins.value = inventory.value.plugins || [];
 }
-function formatPluginTags(raw: string) {
-  if (!raw) return '-';
+
+async function loadPluginData() {
+  if (!pluginName.value) return;
   try {
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    return Object.entries(parsed).map(([key, value]) => `${key}=${value}`).join('，') || '-';
-  } catch {
-    return raw;
+    const data = await instanceApi.pluginData(agentId, {
+      plugin: pluginName.value,
+      group: pluginGroup.value || undefined,
+      keyword: pluginKeyword.value || undefined,
+      latest: pluginLatest.value,
+      limit: 2000,
+    });
+    pluginRowsRaw.value = data.list || [];
+  } catch (error: any) {
+    notifyError(error, '加载插件数据失败');
   }
 }
+
 async function loadPluginGroups() {
   const data = await instanceApi.pluginGroups(agentId);
   pluginGroups.value = data.list || [];
@@ -684,21 +704,7 @@ function onPluginChange() {
   pluginGroup.value = pluginGroupOptions.value[0] || '';
   loadPluginData();
 }
-async function loadPluginData() {
-  if (!pluginName.value) return;
-  try {
-    const data = await instanceApi.pluginData(agentId, {
-      plugin: pluginName.value,
-      group: pluginGroup.value || undefined,
-      keyword: pluginKeyword.value || undefined,
-      latest: pluginLatest.value,
-      limit: 2000,
-    });
-    pluginRowsRaw.value = data.list || [];
-  } catch (error: any) {
-    notifyError(error, '加载插件数据失败');
-  }
-}
+
 async function loadIPs() {
   try {
     const data = await instanceApi.listIPs(agentId);
@@ -770,38 +776,15 @@ async function saveAsset() {
     saving.value = false;
   }
 }
-// 卸载取消（issue #25）：离开页面后等待循环最多再跑 40s 并触发一次全量刷新，
-// 置位后 wait/收尾立即放弃。
-let pluginWaitAborted = false;
-onBeforeUnmount(() => {
-  pluginWaitAborted = true;
-});
-
-async function waitPluginTask(task?: OpsTask): Promise<OpsTask | null> {
-  if (!task?.id) return null;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (pluginWaitAborted) return null;
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (pluginWaitAborted) return null;
-    try {
-      const data = await opsApi.get(task.id);
-      if (['success', 'failed', 'partial_success', 'canceled'].includes(data.task.status)) {
-        return data.task;
-      }
-    } catch {
-      // 继续轮询，最终由超时兜底。
-    }
-  }
-  return null;
-}
+const { waitForTask, signal: pluginWaitSignal } = useOpsTaskWait();
 
 async function pluginAct(row: InventoryPlugin, action: string) {
   try {
     const data = await instanceApi.pluginAction(agentId, row.name, action);
     MessagePlugin.info(`已下发运维任务 #${data.task?.id || ''}`);
-    const done = await waitPluginTask(data.task);
+    const done = await waitForTask(data.task);
     // 离开页面后不再触发全量刷新
-    if (pluginWaitAborted) return;
+    if (pluginWaitSignal.aborted) return;
     if (done?.status === 'failed') {
       MessagePlugin.warning(`任务 #${done.id} 执行失败，请查看运维任务详情`);
     } else if (done) {

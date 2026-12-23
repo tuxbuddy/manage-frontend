@@ -71,7 +71,6 @@ export function generateColorMap(
   const isDarkMode = mode === 'dark';
 
   if (isDarkMode) {
-    // eslint-disable-next-line no-use-before-define
     colorPalette.reverse().map((color) => {
       const [h, s, l] = Color.colorTransform(color, 'hex', 'hsl');
       return Color.colorTransform([h, Number(s) - 4, l], 'hsl', 'hex');

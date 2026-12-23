@@ -12,9 +12,9 @@
 </template>
 
 <script>
-import dayjs from 'dayjs'
+import dayjs from 'dayjs';
 import LineChart from '@/components/charts/chart-line/index.vue';
-import {pluginApi} from '@/service/index'
+import {pluginApi} from '@/service/index';
 
 export default {
   name: 'ColumnSpan',
@@ -26,7 +26,7 @@ export default {
       xAxisData: [],
       seriesData: [],
       lineChartOptions: null
-    }
+    };
   },
   computed: {
     project_id() {
@@ -66,7 +66,7 @@ export default {
           date: this.day,
           plugin_name,
           project_id: this.project_id,
-        }
+        };
         const { trend_info } = await pluginApi.fetchPluginVersionCountTrend({...params});
         if (trend_info && trend_info.length) {
           this.xAxisData = trend_info.map(v => dayjs(v.date).format("YYYY-MM-DD"));
@@ -123,10 +123,10 @@ export default {
             type: 'line',
           },
         ],
-      }
+      };
     },
   }
-}
+};
 </script>
 
 <style lang="less" scoped>

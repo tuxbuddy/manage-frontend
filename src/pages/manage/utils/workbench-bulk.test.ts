@@ -52,6 +52,13 @@ describe('partitionBulkRows 选择集拆分', () => {
     expect(skipped).toEqual({ '当前状态不支持重试': 1 });
   });
 
+  it('重试始终跳过结果未知的记录', () => {
+    const rows = [cmdRow({ status: 'unknown' }), opsRow({ status: 'unknown' }), opsRow({ id: 2 })];
+    const { eligible, skipped } = partitionBulkRows(rows, ['cmd-21', 'ops-1', 'ops-2'], 'retry');
+    expect(eligible.map((row) => row.key)).toEqual(['ops-2']);
+    expect(skipped).toEqual({ '结果未知，请先核实执行结果': 2 });
+  });
+
   it('节点已删除优先归因：不让「状态不支持」掩盖真正的根因', () => {
     const deleted = opsRow({ id: 3, status: 'timeout', reason: '节点已删除，该目标从未被领取（不会执行）' });
     const { eligible, skipped } = partitionBulkRows([deleted], ['ops-3'], 'retry');

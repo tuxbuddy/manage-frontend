@@ -48,10 +48,9 @@ import { ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { projectsApi } from '@/service/index';
 import { SearchIcon, CloseIcon } from 'tdesign-icons-vue-next';
-import { validateIP } from '@/utils/func';
 import { useRouter } from 'vue-router';
 // 定义事件
-const emit = defineEmits<{
+defineEmits<{
   search: [ip: string | string[]];
 }>();
 
@@ -90,7 +89,10 @@ const onPopupVisibleChange = (val: boolean) => {
 const handleInstanceOptionClick = (item: any) => {
   if (router.currentRoute.value.path === '/ipDetail') {
     const { ip, project_id } = router.currentRoute.value.query;
-    if (ip === item.ip && project_id === item.project_id) return popupVisible.value = false;
+    if (ip === item.ip && project_id === item.project_id) {
+      popupVisible.value = false;
+      return;
+    }
     router.replace({ path: '/ipDetail', query: { ip: item.ip, project_id: item.project_id } });
     setTimeout(() => window.location.reload(), 500);
   } else {

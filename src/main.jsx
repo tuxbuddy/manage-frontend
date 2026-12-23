@@ -2,7 +2,7 @@ import { createApp, defineAsyncComponent } from 'vue';
 import useClipboard from 'vue-clipboard3';
 import App from './App.vue';
 import router from './router';
-import { pinia } from './store';
+import pinia from './store';
 
 // TDesign 基础 token 样式；组件本体与组件级样式由 vite.config.mts 里的
 // unplugin-vue-components + TDesignResolver 按需注入，不再全量注册

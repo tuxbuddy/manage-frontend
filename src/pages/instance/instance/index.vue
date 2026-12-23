@@ -6,6 +6,6 @@
 import List from './components/list.vue';
 
 defineOptions({
-  name: 'Instance',
+  name: 'InstancePage',
 });
 </script>

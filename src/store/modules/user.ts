@@ -6,7 +6,6 @@ import router from '@/router/index';
 // HTTP 拦截器会读取用户状态。服务总入口还会初始化正在加载的仓库等模块。
 import projectsApi from '@/service/project';
 import userApi from '@/service/user';
-import { pinia } from '@/store';
 
 interface UserInfo {
   id?: number;
@@ -115,11 +114,10 @@ export const useUserStore = defineStore('user', {
               forme: true,
             });
             const real_projects = mergeProjectList(projectData);
-            const redirectUrl: any = router.currentRoute.value.query?.redirect
-              ? router.currentRoute.value.query?.redirect
-              : real_projects.length > 0
-                ? `/overview/dashboard?project_id=${real_projects[0].id}`
-                : '/result/403';
+            const fallback = real_projects.length > 0
+              ? `/overview/dashboard?project_id=${real_projects[0].id}`
+              : '/result/403';
+            const redirectUrl: any = router.currentRoute.value.query?.redirect || fallback;
             router.replace(redirectUrl);
           }, 500);
         }

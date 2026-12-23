@@ -122,7 +122,7 @@ describe('summaryLabel', () => {
 
   it('覆盖全部已知动作', () => {
     Object.keys(ACTION_LABEL).forEach((code) => {
-      expect(summaryLabel(code + ' to 2 agents')).toContain('→ 2 台主机');
+      expect(summaryLabel(`${code} to 2 agents`)).toContain('→ 2 台主机');
     });
   });
 });

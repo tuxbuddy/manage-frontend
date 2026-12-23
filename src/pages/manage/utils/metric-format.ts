@@ -74,37 +74,6 @@ export function parseCounterSource(tags: string): string {
 }
 
 /**
- * 累计计数器的速率序列（字节/秒）。
- *
- * 一条 agent 记录可能承载多台克隆机的上报（克隆虚拟机共用 machine-id，
- * 注册到控制面的同一条 agent 记录）。这些物理机各自开机累计的字节数基线不同，
- * 采样点在时间轴上交织到达；若按时间相邻差分，「从 A 机基线跳到 B 机基线」
- * 会被当成一次流量爆发，算出数百 GB/s 的假速率（实测 agent 18 峰值 728 GB/s）。
- *
- * 因此按数据来源分两档处理：
- *
- * 1. **带来源标识**（agent 上报的 tags 里有 boot_id / node）：按来源分组后
- *    各自做相邻差分。这是根治档——分组不依赖任何数值启发式，基线不同、值域重叠
- *    都不会互相干扰。
- * 2. **没有来源标识**（历史数据、尚未升级的 agent）：退回「同源前驱」配对，
- *    见 counterRatesByPredecessor 的说明。
- *
- * 两档之间不做交叉差分，避免把带标签的采样点和历史采样点混在一起算。
- *
- * 只做展示层的速率换算，不改变落库的原始采样点。
- */
-export function toCounterRates(samples: MetricSample[]): MetricSample[] {
-  const tagged: MetricSample[] = [];
-  const untagged: MetricSample[] = [];
-  samples.forEach((row) => {
-    if (parseCounterSource(row.tags)) tagged.push(row);
-    else untagged.push(row);
-  });
-  const out = [...counterRatesBySource(tagged), ...counterRatesByPredecessor(untagged)];
-  return out.sort((a, b) => a.ts - b.ts);
-}
-
-/**
  * 来源明确（带 tag）的采样点：按来源分组后各自做相邻差分。
  *
  * 这是最精确的一档：分组靠 agent 上报的来源标识，不依赖任何数值启发式，
@@ -125,10 +94,8 @@ function counterRatesBySource(samples: MetricSample[]): MetricSample[] {
       .sort((a, b) => a.ts - b.ts);
     for (let i = 1; i < sorted.length; i += 1) {
       const span = sorted[i].ts - sorted[i - 1].ts;
-      if (span <= 0) continue;
       const delta = sorted[i].value - sorted[i - 1].value;
-      if (delta <= 0) continue;
-      out.push({ ...sorted[i], value: delta / span });
+      if (span > 0 && delta > 0) out.push({ ...sorted[i], value: delta / span });
     }
   });
   return out;
@@ -167,10 +134,9 @@ function counterRatesByPredecessor(samples: MetricSample[]): MetricSample[] {
       if (cur.ts - prev.ts > COUNTER_LOOKBACK_SECONDS) break;
       if (prev.value <= cur.value && (best === null || prev.value > best.value)) best = prev;
     }
-    if (!best) continue;
-    const span = cur.ts - best.ts;
-    if (span <= 0) continue;
-    paired.push({ index: i, rate: (cur.value - best.value) / span });
+    if (best && cur.ts > best.ts) {
+      paired.push({ index: i, rate: (cur.value - best.value) / (cur.ts - best.ts) });
+    }
   }
 
   const positives = paired.map((item) => item.rate).filter((rate) => rate > 0).sort((a, b) => a - b);
@@ -184,6 +150,37 @@ function counterRatesByPredecessor(samples: MetricSample[]): MetricSample[] {
     out.push({ ...sorted[item.index], value: item.rate });
   });
   return out;
+}
+
+/**
+ * 累计计数器的速率序列（字节/秒）。
+ *
+ * 一条 agent 记录可能承载多台克隆机的上报（克隆虚拟机共用 machine-id，
+ * 注册到控制面的同一条 agent 记录）。这些物理机各自开机累计的字节数基线不同，
+ * 采样点在时间轴上交织到达；若按时间相邻差分，「从 A 机基线跳到 B 机基线」
+ * 会被当成一次流量爆发，算出数百 GB/s 的假速率（实测 agent 18 峰值 728 GB/s）。
+ *
+ * 因此按数据来源分两档处理：
+ *
+ * 1. **带来源标识**（agent 上报的 tags 里有 boot_id / node）：按来源分组后
+ *    各自做相邻差分。这是根治档——分组不依赖任何数值启发式，基线不同、值域重叠
+ *    都不会互相干扰。
+ * 2. **没有来源标识**（历史数据、尚未升级的 agent）：退回「同源前驱」配对，
+ *    见 counterRatesByPredecessor 的说明。
+ *
+ * 两档之间不做交叉差分，避免把带标签的采样点和历史采样点混在一起算。
+ *
+ * 只做展示层的速率换算，不改变落库的原始采样点。
+ */
+export function toCounterRates(samples: MetricSample[]): MetricSample[] {
+  const tagged: MetricSample[] = [];
+  const untagged: MetricSample[] = [];
+  samples.forEach((row) => {
+    if (parseCounterSource(row.tags)) tagged.push(row);
+    else untagged.push(row);
+  });
+  const out = [...counterRatesBySource(tagged), ...counterRatesByPredecessor(untagged)];
+  return out.sort((a, b) => a.ts - b.ts);
 }
 
 /**
@@ -524,8 +521,8 @@ export function formatChartValue(metric: string, value: number, scale: ChartScal
   if (!Number.isFinite(value)) return '-';
   const scaled = value / (scale.divisor || 1);
   const abs = Math.abs(scaled);
-  const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
-  return scaled.toFixed(digits);
+  if (abs >= 100) return scaled.toFixed(0);
+  return scaled.toFixed(abs >= 10 ? 1 : 2);
 }
 
 /**
@@ -601,39 +598,6 @@ export function sourceLabel(tags: string): string {
 }
 
 /**
- * 按上报来源拆分采样点，并把每条来源按时间桶取均值降采样。
- *
- * 背景：一条 agent 记录可能承载多台克隆机的上报，各来源的基线与量级差异很大
- * （实测 disk_usage 各来源恒为 7.51 / 3.16 / 3.04 / 2.16），但采样点在时间轴上
- * 交织到达。混在一条 polyline 上画，上下反复穿插，就会画出一片「尖刺」，
- * 完全看不出趋势。按来源拆分后，每条线都是该机器自己的真实曲线。
- *
- * @param samples 原始采样点（累计计数器请先做速率换算）。
- * @param step 时间桶宽度（秒）。
- */
-export function bucketSeriesBySource(samples: MetricSample[], step: number): SourceSeries[] {
-  const safeStep = Math.max(1, Math.floor(step));
-  return groupSeriesBySource(samples).map((series) => {
-    const buckets = new Map<number, { sum: number; count: number }>();
-    series.points.forEach((point) => {
-      const ts = point.ts;
-      const bucket = Math.floor(ts / safeStep) * safeStep;
-      const current = buckets.get(bucket) || { sum: 0, count: 0 };
-      current.sum += point.value;
-      current.count += 1;
-      buckets.set(bucket, current);
-    });
-    const points = Array.from(buckets.keys())
-      .sort((a, b) => a - b)
-      .map((bucket) => {
-        const current = buckets.get(bucket)!;
-        return { ts: bucket, value: current.sum / current.count };
-      });
-    return { key: series.key, label: series.label, points };
-  });
-}
-
-/**
  * 按上报来源把采样点拆成多条序列（不做降采样）。
  *
  * 与 bucketSeriesBySource 的区别：这里保留原始采样点，只做来源拆分与时间排序。
@@ -654,6 +618,39 @@ export function groupSeriesBySource(samples: MetricSample[]): SourceSeries[] {
     label: group.label,
     points: group.points.sort((a, b) => a.ts - b.ts),
   }));
+}
+
+/**
+ * 按上报来源拆分采样点，并把每条来源按时间桶取均值降采样。
+ *
+ * 背景：一条 agent 记录可能承载多台克隆机的上报，各来源的基线与量级差异很大
+ * （实测 disk_usage 各来源恒为 7.51 / 3.16 / 3.04 / 2.16），但采样点在时间轴上
+ * 交织到达。混在一条 polyline 上画，上下反复穿插，就会画出一片「尖刺」，
+ * 完全看不出趋势。按来源拆分后，每条线都是该机器自己的真实曲线。
+ *
+ * @param samples 原始采样点（累计计数器请先做速率换算）。
+ * @param step 时间桶宽度（秒）。
+ */
+export function bucketSeriesBySource(samples: MetricSample[], step: number): SourceSeries[] {
+  const safeStep = Math.max(1, Math.floor(step));
+  return groupSeriesBySource(samples).map((series) => {
+    const buckets = new Map<number, { sum: number; count: number }>();
+    series.points.forEach((point) => {
+      const { ts } = point;
+      const bucket = Math.floor(ts / safeStep) * safeStep;
+      const current = buckets.get(bucket) || { sum: 0, count: 0 };
+      current.sum += point.value;
+      current.count += 1;
+      buckets.set(bucket, current);
+    });
+    const points = Array.from(buckets.keys())
+      .sort((a, b) => a - b)
+      .map((bucket) => {
+        const current = buckets.get(bucket)!;
+        return { ts: bucket, value: current.sum / current.count };
+      });
+    return { key: series.key, label: series.label, points };
+  });
 }
 
 /** 序列统计：当前 / 最大 / 最小 / 平均。 */

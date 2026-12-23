@@ -6,7 +6,7 @@
       达到阈值后向已启用的通知渠道（Webhook/邮件/钉钉/企业微信/飞书）推送。
     </h3>
 
-    <el-tabs v-model="activeTab" @change="onTabChange">
+    <el-tabs v-model="activeTab" @tab-change="onTabChange">
       <!-- ============ 告警实例 ============ -->
       <el-tab-pane name="alerts"  label="告警实例">
         <div class="alert-toolbar">
@@ -22,7 +22,8 @@
           </el-button>
         </div>
         <div v-loading="alertLoading">
-          <el-empty v-if="!alertLoading && alertRows.length === 0" description="暂无告警（可在「告警规则」中创建阈值规则）"/>
+          <el-alert v-if="alertLoadFailed" type="error" :closable="false" title="告警列表加载失败，请刷新重试。"/>
+          <el-empty v-else-if="!alertLoading && alertRows.length === 0" description="暂无告警（可在「告警规则」中创建阈值规则）"/>
           <MTable v-else row-key="id" hover stripe :data="alertRows" :columns="alertColumns">
             <template #severity="{ row }">
               <el-tag :type="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</el-tag>
@@ -45,7 +46,7 @@
         </div>
         <el-pagination
           v-if="alertTotal > alertPageSize"
-          v-model="alertPage"
+          v-model:current-page="alertPage"
           v-model:page-size="alertPageSize"
           :total="alertTotal"
           style="margin-top: 12px; justify-content: flex-end"
@@ -71,7 +72,7 @@
             <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
             <template #condition="{ row }">{{ ruleCondition(row) }}</template>
             <template #enabled="{ row }">
-              <el-switch :value="row.enabled" @change="(val: boolean) => toggleRule(row, val)"/>
+              <el-switch :model-value="row.enabled" :loading="togglingRules.has(row.id)" @change="(val: boolean) => toggleRule(row, val)"/>
             </template>
             <template #action="{ row }">
               <el-space :size="8" separator="|">
@@ -83,7 +84,7 @@
         </div>
         <el-pagination
           v-if="ruleTotal > rulePageSize"
-          v-model="rulePage"
+          v-model:current-page="rulePage"
           v-model:page-size="rulePageSize"
           :total="ruleTotal"
           style="margin-top: 12px; justify-content: flex-end"
@@ -106,7 +107,7 @@
             <MTable v-else row-key="id" hover stripe :data="channels" :columns="channelColumns">
               <template #type="{ row }">{{ channelTypeLabel(row.type) }}</template>
               <template #enabled="{ row }">
-                <el-switch :value="row.enabled" @change="(val: boolean) => toggleChannel(row, val)"/>
+                <el-switch :model-value="row.enabled" :loading="togglingChannels.has(row.id)" @change="(val: boolean) => toggleChannel(row, val)"/>
               </template>
               <template #updated_at="{ row }">{{ formatTime(row.updated_at, 'm') }}</template>
               <template #action="{ row }">
@@ -141,7 +142,7 @@
           <p v-if="detail.summary" class="alert-summary">{{ detail.summary }}</p>
           <el-alert v-if="detail.notify_error" type="warning" :title="`通知失败：${detail.notify_error}`"/>
           <p v-if="detail.suppressed_reason" class="alert-tip">自动诊断抑制原因：<code>{{ detail.suppressed_reason }}</code></p>
-          <AssetContextPanel v-if="detailVisible && detail.agent_id && detail.project_id === projectId"
+          <asset-context-panel v-if="detailVisible && detail.agent_id && detail.project_id === projectId"
             :key="detail.id" :agent="detail.agent_id" :project="detail.project_id"
             :resource="detail.resource_id" :alert-id="detail.id" />
           <h4 class="detail-title">证据快照</h4>
@@ -371,8 +372,10 @@ import {
   type AlertSource,
   type DiagnosisTemplate,
 } from '@/manage/api';
-import { ruleToInput } from '@/pages/manage/utils/alert-rule-input';
+import ruleToInput from '@/pages/manage/utils/alert-rule-input';
 import { BPF_EVENT_KINDS } from '@/pages/manage/utils/kernel-events';
+
+defineOptions({ name: 'ManageAlerts' });
 
 const { projectId, bindScope } = useProjectScope();
 const isSuperAdmin = manageSession.user()?.is_super_admin === true;
@@ -380,6 +383,9 @@ const activeTab = ref('alerts');
 
 // ==================== 告警实例 ====================
 const alertLoading = ref(false);
+const alertLoadFailed = ref(false);
+let alertRevision = 0;
+let ruleRevision = 0;
 const alertRows = ref<AlertInstance[]>([]);
 const alertTotal = ref(0);
 const alertPage = ref(1);
@@ -396,20 +402,30 @@ const alertColumns = [
 ];
 
 async function loadAlerts() {
-  if (!projectId.value) return;
+  const id = projectId.value;
+  alertRevision += 1;
+  const revision = alertRevision;
+  if (!id) return;
+  const current = () => revision === alertRevision && projectId.value === id;
   alertLoading.value = true;
+  alertLoadFailed.value = false;
   try {
-    const data = await alertApi.listAlerts(projectId.value, {
+    const data = await alertApi.listAlerts(id, {
       page: alertPage.value,
       page_size: alertPageSize.value,
       state: alertState.value || undefined,
     });
+    if (!current()) return;
     alertRows.value = data.list || [];
     alertTotal.value = data.total || 0;
-  } catch (error: any) {
+  } catch (error) {
+    if (!current()) return;
+    alertLoadFailed.value = true;
+    alertRows.value = [];
+    alertTotal.value = 0;
     notifyError(error, '加载告警实例失败');
   } finally {
-    alertLoading.value = false;
+    if (current()) alertLoading.value = false;
   }
 }
 
@@ -426,6 +442,8 @@ const detail = ref<AlertInstance | null>(null);
 watch(projectId, () => {
   detailVisible.value = false;
   detail.value = null;
+  alertRevision += 1;
+  ruleRevision += 1;
 });
 
 async function openAlertDetail(row: AlertInstance) {
@@ -555,19 +573,24 @@ const evidenceKindOptions = BPF_EVENT_KINDS.map((item) => ({
 }));
 
 async function loadRules() {
-  if (!projectId.value) return;
+  const id = projectId.value;
+  ruleRevision += 1;
+  const revision = ruleRevision;
+  if (!id) return;
+  const current = () => revision === ruleRevision && projectId.value === id;
   ruleLoading.value = true;
   try {
-    const data = await alertApi.listRules(projectId.value, {
+    const data = await alertApi.listRules(id, {
       page: rulePage.value,
       page_size: rulePageSize.value,
     });
+    if (!current()) return;
     rules.value = data.list || [];
     ruleTotal.value = data.total || 0;
   } catch (error: any) {
-    notifyError(error, '加载告警规则失败');
+    if (current()) notifyError(error, '加载告警规则失败');
   } finally {
-    ruleLoading.value = false;
+    if (current()) ruleLoading.value = false;
   }
 }
 
@@ -714,13 +737,19 @@ async function submitRule() {
   }
 }
 
+const togglingRules = reactive(new Set<number>());
 async function toggleRule(row: AlertRule, enabled: boolean) {
+  if (togglingRules.has(row.id)) return;
+  togglingRules.add(row.id);
   try {
     await alertApi.updateRule(row.id, { ...ruleToInput(row), enabled });
-    row.enabled = enabled;
+    const current = rules.value.find((item) => item.id === row.id);
+    if (current) current.enabled = enabled;
     MessagePlugin.success(enabled ? '规则已启用' : '规则已停用');
   } catch (error: any) {
     notifyError(error, '切换规则状态失败');
+  } finally {
+    togglingRules.delete(row.id);
   }
 }
 
@@ -763,16 +792,19 @@ const channelTypeOptions: { value: AlertChannelType; label: string }[] = [
   { value: 'feishu', label: '飞书群机器人' },
 ];
 
+let channelRevision = 0;
 async function loadChannels() {
   if (!isSuperAdmin) return;
+  channelRevision += 1;
+  const revision = channelRevision;
   channelLoading.value = true;
   try {
     const data = await alertApi.listChannels();
-    channels.value = data.list || [];
+    if (revision === channelRevision) channels.value = data.list || [];
   } catch (error: any) {
-    notifyError(error, '加载通知渠道失败');
+    if (revision === channelRevision) notifyError(error, '加载通知渠道失败');
   } finally {
-    channelLoading.value = false;
+    if (revision === channelRevision) channelLoading.value = false;
   }
 }
 
@@ -898,7 +930,10 @@ async function submitChannel() {
   }
 }
 
+const togglingChannels = reactive(new Set<number>());
 async function toggleChannel(row: AlertChannel, enabled: boolean) {
+  if (togglingChannels.has(row.id)) return;
+  togglingChannels.add(row.id);
   try {
     await alertApi.updateChannel(row.id, {
       name: row.name,
@@ -906,10 +941,13 @@ async function toggleChannel(row: AlertChannel, enabled: boolean) {
       enabled,
       config: row.config || {},
     });
-    row.enabled = enabled;
+    const current = channels.value.find((item) => item.id === row.id);
+    if (current) current.enabled = enabled;
     MessagePlugin.success(enabled ? '渠道已启用' : '渠道已停用');
   } catch (error: any) {
     notifyError(error, '切换渠道状态失败');
+  } finally {
+    togglingChannels.delete(row.id);
   }
 }
 

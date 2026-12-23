@@ -98,7 +98,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { userApi } from '@/service/index';
 import { formatDate } from '@/utils/func';
 import SearchBox from '@/components/table-list/components/search-box.vue';
-import { useDynamicTableHeight } from '@/hooks/useDynamicTableHeight';
+import useDynamicTableHeight from '@/hooks/useDynamicTableHeight';
 
 const OPERATION_TYPE_LABEL: Record<number, string> = {
   0: '其他',
@@ -136,20 +136,7 @@ const pagination = ref({
 const onChange = (val: any) => {
   dateParams.value = val;
 };
-const onSearch = () => {
-  pagination.value.current = 1;
-  queryData();
-};
-const onReset = () => {
-  searchData.value = {
-    staff_name: null,
-    request_path: null,
-    permission_name: null,
-    operation_type: null,
-  };
-  dateParams.value = [];
-  onSearch();
-};
+
 const queryData = async () => {
   dataLoading.value = true;
   const { current, pageSize } = pagination.value;
@@ -187,6 +174,22 @@ const queryData = async () => {
       MessagePlugin.error(error.msg);
     });
 };
+
+const onSearch = () => {
+  pagination.value.current = 1;
+  queryData();
+};
+const onReset = () => {
+  searchData.value = {
+    staff_name: null,
+    request_path: null,
+    permission_name: null,
+    operation_type: null,
+  };
+  dateParams.value = [];
+  onSearch();
+};
+
 const rehandlePageChange = (curr) => {
   const { current, pageSize } = curr;
   pagination.value.current = current;

@@ -247,7 +247,7 @@ export const repositoryContentApi = {
   previewInventory: (repositoryId: number, rows: Array<Record<string, unknown>>) =>
     post<{ total: number; matched: number; missing: Array<Record<string, unknown>>;
       updates: Array<Record<string, unknown>> }>(
-      `/api/v1/repositories/${repositoryId}/inventory/import/preview`, { rows }),
+        `/api/v1/repositories/${repositoryId}/inventory/import/preview`, { rows }),
   confirmInventory: (repositoryId: number, rows: Array<Record<string, unknown>>, mode = 'missing') =>
     post<{ updated: number; missing: number }>(
       `/api/v1/repositories/${repositoryId}/inventory/import/confirm`, { rows, mode }),

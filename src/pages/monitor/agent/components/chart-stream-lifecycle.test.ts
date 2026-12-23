@@ -28,7 +28,7 @@ vi.mock('@/store/modules/user', () => ({
 }));
 
 vi.mock('@/hooks/useDynamicTableHeight', () => ({
-  useDynamicTableHeight: () => ({ tableHeight: { value: '600px' } }),
+  default: () => ({ tableHeight: { value: '600px' } }),
 }));
 
 vi.mock('@/utils/func', () => ({

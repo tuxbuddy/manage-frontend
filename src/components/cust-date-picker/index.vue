@@ -28,115 +28,112 @@ import { computed, ref, watch } from 'vue';
 import type { PropType } from 'vue';
 import { CalendarIcon } from 'tdesign-icons-vue-next';
 
+defineOptions({ name: 'CustomDatePicker' });
+
 const props = defineProps({
-	value: {
-		type: Array as PropType<any[]>,
-		require: true,
-	},
-	EnableTimePicker: {
-		type: Boolean,
-		default: false,
-	},
-	disableDate: {
-		type: Object,
-		default: () => ({}),
-	},
-	defaultTypeValue: {
-		type: Number,
-		default: 0,
-	},
-	shortcutOptions: {
-		type: Array as PropType<any[]>,
-		default: () => [
-			{ value: 0, unit: 'seconds' },
-			{ value: 3600, unit: 'seconds' },
-			{ value: 3600 * 6, unit: 'seconds' },
-			{ value: 3600 * 12, unit: 'seconds' },
-			{ value: 3600 * 24, unit: 'seconds' },
-			{ value: 3600 * 24 * 3, unit: 'seconds' },
-			{ value: 3600 * 24 * 7, unit: 'seconds' },
-			{ value: 3600 * 24 * 14, unit: 'seconds' },
-		],
-	},
+  value: {
+    type: Array as PropType<any[]>,
+    require: true,
+  },
+  EnableTimePicker: {
+    type: Boolean,
+    default: false,
+  },
+  disableDate: {
+    type: Object,
+    default: () => ({}),
+  },
+  defaultTypeValue: {
+    type: Number,
+    default: 0,
+  },
+  shortcutOptions: {
+    type: Array as PropType<any[]>,
+    default: () => [
+      { value: 0, unit: 'seconds' },
+      { value: 3600, unit: 'seconds' },
+      { value: 3600 * 6, unit: 'seconds' },
+      { value: 3600 * 12, unit: 'seconds' },
+      { value: 3600 * 24, unit: 'seconds' },
+      { value: 3600 * 24 * 3, unit: 'seconds' },
+      { value: 3600 * 24 * 7, unit: 'seconds' },
+      { value: 3600 * 24 * 14, unit: 'seconds' },
+    ],
+  },
 });
 const typeValue = ref(props.defaultTypeValue);
 const visible = ref(false);
 const isCustomize = ref(false);
 const formatType = props.EnableTimePicker ? ref('YYYY-MM-DD HH:mm:ss') : ref('YYYY-MM-DD');
 const dateRange = ref([dayjs().startOf('day'), dayjs()]);
+
+// 获取单位
+const formatNum = (seconds) => {
+  const unit = [86400, 3600, 60, 1].find((value) => seconds >= value);
+  return unit ? Math.floor(seconds / unit) : '0';
+};
+const formatUnit = (val) => {
+  if (val < 60) return '秒';
+  if (val < 3600) return '分钟';
+  if (val < 3600 * 24) return '小时';
+  if (val <= 3600 * 24 * 30) return '天';
+  if (val < 3600 * 24 * 30 * 12) return '月';
+  return '年';
+};
+
 const displayValue = computed(() => {
-	if (isCustomize.value) {
-		return dateRange.value.map((item) => dayjs(item).format(formatType.value)).join('  ~  ');
-	}
-	const one: any = props.shortcutOptions.find((item: any) => item.value === typeValue.value);
-	return `${one.value === 0 ? '今天' : `最近${formatNum(one.value)}${formatUnit(one.value)}`}`;
+  if (isCustomize.value) {
+    return dateRange.value.map((item) => dayjs(item).format(formatType.value)).join('  ~  ');
+  }
+  const one: any = props.shortcutOptions.find((item: any) => item.value === typeValue.value);
+  return `${one.value === 0 ? '今天' : `最近${formatNum(one.value)}${formatUnit(one.value)}`}`;
 });
 const emit = defineEmits(['update:value']);
 // 核心：通过 computed 拦截数组
 const modelValue = computed({
-	get: () => props.value,
-	set: (newVal) => emit('update:value', newVal),
+  get: () => props.value,
+  set: (newVal) => emit('update:value', newVal),
 });
 
 // 快捷方式点击
 const handlerShortcut = (item: any) => {
-	isCustomize.value = false;
-	typeValue.value = item.value;
-	const firstItem = item.value === 0 ? dayjs().startOf('day') : dayjs().subtract(item.value, item.unit);
-	dateRange.value = [firstItem, dayjs()];
-	modelValue.value = [firstItem, dayjs()];
-	visible.value = false;
+  isCustomize.value = false;
+  typeValue.value = item.value;
+  const firstItem = item.value === 0 ? dayjs().startOf('day') : dayjs().subtract(item.value, item.unit);
+  dateRange.value = [firstItem, dayjs()];
+  modelValue.value = [firstItem, dayjs()];
+  visible.value = false;
 };
 // 自定义日期确定
 const handlerDatePicker = (val) => {
-	typeValue.value = -1;
-	isCustomize.value = true;
-	dateRange.value = val;
-	modelValue.value = dateRange.value;
+  typeValue.value = -1;
+  isCustomize.value = true;
+  dateRange.value = val;
+  modelValue.value = dateRange.value;
 };
 
-// 获取单位
-const formatNum = (seconds) => {
-	const TIME_UNITS = [
-		{ unit: '天', value: 86400 },
-		{ unit: '小时', value: 3600 },
-		{ unit: '分钟', value: 60 },
-		{ unit: '秒', value: 1 },
-	];
-	for (const { value } of TIME_UNITS) {
-		if (seconds >= value) {
-			return Math.floor(seconds / value);
-		}
-	}
-	return '0';
-};
-const formatUnit = (val) => {
-	if (val < 60) return '秒';
-	if (val < 3600) return '分钟';
-	if (val < 3600 * 24) return '小时';
-	if (val <= 3600 * 24 * 30) return '天';
-	if (val < 3600 * 24 * 30 * 12) return '月';
-	return '年';
-};
 // 获取日期范围
 const getResult = () => {
-	if (isCustomize.value) {
-		return dateRange.value.map((item) => dayjs(item).format(formatType.value));
-	}
-	const item: any = props.shortcutOptions.find((item: any) => item.value === typeValue.value);
-	const firstItem = item.value === 0 ? dayjs().startOf('day') : dayjs().subtract(item.value, item.unit);
-	return [dayjs(firstItem).format(formatType.value), dayjs().format(formatType.value)];
+  if (isCustomize.value) {
+    return dateRange.value.map((item) => dayjs(item).format(formatType.value));
+  }
+  const item: any = props.shortcutOptions.find((item: any) => item.value === typeValue.value);
+  const firstItem = item.value === 0 ? dayjs().startOf('day') : dayjs().subtract(item.value, item.unit);
+  return [dayjs(firstItem).format(formatType.value), dayjs().format(formatType.value)];
 };
 
 watch(
-	() => visible.value,
-	() => {
-		if (isCustomize.value) return (modelValue.value = dateRange.value);
-		const item: any = props.shortcutOptions.find((item: any) => item.value === typeValue.value);
-		const firstItem = item.value === 0 ? dayjs().startOf('day') : dayjs().subtract(item.value, item.unit);
-		dateRange.value = [firstItem, dayjs()];
-		modelValue.value = [firstItem, dayjs()];
-	},
+  () => visible.value,
+  () => {
+    if (isCustomize.value) {
+      modelValue.value = dateRange.value;
+      return;
+    }
+    const item: any = props.shortcutOptions.find((item: any) => item.value === typeValue.value);
+    const firstItem = item.value === 0 ? dayjs().startOf('day') : dayjs().subtract(item.value, item.unit);
+    dateRange.value = [firstItem, dayjs()];
+    modelValue.value = [firstItem, dayjs()];
+  },
 );
 // 暴露方法和数据
 defineExpose({ getResult, handlerShortcut });

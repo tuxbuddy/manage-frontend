@@ -17,7 +17,7 @@
         <div class="flex-start-center" style="gap: 12px;margin-top: 8px;">
             <div class="image-preview-list">
               <div v-for="(file, index) in displayFiles" :key="file.file_id" style="position: relative;display: inline-block;">
-                <CloseCircleIcon
+                <close-circle-icon
                   class="close-icon"
                   size="1.2em"
                   style="position: absolute; top: -8px; right: -8px; z-index: 10001; cursor: pointer;"
@@ -31,7 +31,7 @@
             </div>
             <div class="image-preview-list">
               <div v-for="(img, index) in displayImages" :key="img" style="position: relative;display: inline-block;">
-                <CloseCircleIcon
+                <close-circle-icon
                   class="close-icon"
                   size="1.2em"
                   style="position: absolute; top: -8px; right: -8px; z-index: 10001; cursor: pointer;"
@@ -42,7 +42,7 @@
                     <div class="image-preview-item">
                       <img :src="img" class="image-preview-img" />
                       <div class="image-preview-hover" @click="open(index)">
-                        <span><BrowseIcon size="1.4em" /></span>
+                        <span><browse-icon size="1.4em" /></span>
                       </div>
                     </div>
                   </template>
@@ -120,7 +120,7 @@
 </template>
 
 <script setup lang="tsx">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed } from 'vue';
 import dayjs from 'dayjs';
 import { monitorApi } from "@/service/index";
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -242,111 +242,51 @@ const uploadImage = async (file: File) => {
     displayImages.value = imagesValue.value.filter(img => img.type === 'image').map(img => img.url);
     displayFiles.value = imagesValue.value.filter(img => img.type === 'file').map(img => img);
     emit('update:images', imagesValue.value);
-    imgLoading.value = false;
     files.value.length = 0;
     MessagePlugin.success(accept.value === 'image/*' ? '图片上传成功！' : '附件上传成功！');
     return {
-      status: 'success',
+      status: 'success' as const,
       response: data || {}
     };
   } catch (err: any) {
-    imgLoading.value = false;
     MessagePlugin.error(`上传失败！${err?.msg || err}`);
-    throw err;
+    return { status: 'fail' as const, response: err };
+  } finally {
+    imgLoading.value = false;
   }
 };
 
-const requestMethod = async (file: any) => {
-  return new Promise(async (resolve, reject) => {
-    try {
-      const result = await uploadImage(file?.raw);
-      resolve(result);
-    } catch (err: any) {
-      reject({ status: 'fail', response: err });
-    }
-  });
-};
+const requestMethod = (file: any) => uploadImage(file?.raw);
 
-// 处理粘贴事件（支持图片和文件）
+// items 和 files 可能同时包含同一个文件。优先取 items 中的第一个可用附件。
 const handlePaste = async (event: ClipboardEvent) => {
-  // 如果正在上传或已禁用，不处理粘贴
-  if (imgLoading.value || props.hasTaskId || props.isRunning) {
+  const { clipboardData } = event;
+  if (!clipboardData || imgLoading.value || props.hasTaskId || props.isRunning) return;
+
+  const { items } = clipboardData;
+  let file: File | null = null;
+  for (let i = 0; i < items.length && !file; i += 1) {
+    const item = items[i];
+    const image = item.type.includes('image');
+    if (image || (item.kind === 'file' && item.type)) {
+      file = item.getAsFile();
+      if (file && image) {
+        file = new File([file], `粘贴图片_${Date.now()}.png`, { type: file.type || 'image/png' });
+      }
+    }
+  }
+  file = file ?? clipboardData.files?.[0];
+  if (!file) return;
+
+  event.preventDefault();
+  const image = file.type.includes('image');
+  if (image && imagesValue.value.filter((attachment) => attachment.type === 'image').length >= 5) {
+    MessagePlugin.warning('最多只能上传5张图片');
     return;
   }
-
-  const clipboardData = event.clipboardData;
-  if (!clipboardData) return;
-  const items = clipboardData.items;
-  if (!items || items.length === 0) return;
-
-  let handled = false;
-
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-
-    // 处理图片粘贴
-    if (item.type.indexOf('image') !== -1) {
-      // 检查是否超过最大数量（按图片计数）
-      if (imagesValue.value.filter(img => img.type === 'image').length >= 5) {
-        MessagePlugin.warning('最多只能上传5张图片');
-        break;
-      }
-      event.preventDefault();
-      const blob = item.getAsFile();
-      if (!blob) continue;
-      const timestamp = Date.now();
-      const fileName = `粘贴图片_${timestamp}.png`;
-      const file = new File([blob], fileName, { type: blob.type || 'image/png' });
-      try {
-        accept.value = 'image/*';
-        await uploadImage(file);
-      } catch (err) {}
-      handled = true;
-      break; // 只处理第一张图片
-    }
-
-    // 处理普通文件粘贴
-    if (item.kind === 'file' && item.type && item.type !== '' && item.type.indexOf('image') === -1) {
-      // 只允许粘贴一个文件（可自行扩展为多文件）
-      const fileObj = item.getAsFile();
-      if (!fileObj) continue;
-
-      // 不限制文件数量（如果需要限制，也可参考图片做计数）
-      event.preventDefault();
-      try {
-        accept.value = '*';
-        await uploadImage(fileObj);
-      } catch (err) {}
-      handled = true;
-      break;
-    }
-  }
-
-  // 处理通过 clipboardData.files 粘贴的文件（通常为拖放或文件粘贴，不走 .items 通道）
-  if (!handled && clipboardData.files && clipboardData.files.length > 0) {
-    for (let i = 0; i < clipboardData.files.length; i++) {
-      const file = clipboardData.files[i];
-
-      // 处理图片数量限制
-      if (file.type.indexOf('image') !== -1) {
-        if (imagesValue.value.filter(img => img.type === 'image').length >= 5) {
-          MessagePlugin.warning('最多只能上传5张图片');
-          break;
-        }
-        accept.value = 'image/*';
-      } else {
-        accept.value = '*';
-      }
-      event.preventDefault();
-      try {
-        await uploadImage(file);
-      } catch (err) {}
-      break; // 这里只处理一个
-    }
-  }
+  accept.value = image ? 'image/*' : '*';
+  await uploadImage(file);
 };
-
-
 
 defineExpose({
   refDatePicker,

@@ -69,17 +69,28 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
     }
   }
 
-  function schedule(delay: number) {
+  function schedule(delay: number, callback: () => void) {
     if (disposed || !running) return;
     clearTimer();
     timer = window.setTimeout(() => {
       timer = undefined;
-      tick();
+      callback();
     }, delay);
   }
 
   function normalDelay(): number {
     return typeof options.interval === 'function' ? options.interval() : options.interval;
+  }
+
+  let removeVisibilityListener: (() => void) | undefined;
+
+  function stop() {
+    running = false;
+    generation += 1;
+    pausedByHidden = false;
+    clearTimer();
+    removeVisibilityListener?.();
+    removeVisibilityListener = undefined;
   }
 
   async function tick() {
@@ -91,7 +102,7 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
     }
     if (inFlight) {
       // in-flight 守卫：本轮跳过，按常规间隔再试
-      schedule(normalDelay());
+      schedule(normalDelay(), tick);
       return;
     }
     inFlight = true;
@@ -124,45 +135,10 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
       return;
     }
     if (failures.value > 0) {
-      schedule(computeBackoffDelay(failures.value, backoffBase, backoffMax));
+      schedule(computeBackoffDelay(failures.value, backoffBase, backoffMax), tick);
       return;
     }
-    schedule(normalDelay());
-  }
-
-  function start() {
-    if (disposed || running) return;
-    running = true;
-    generation += 1;
-    pausedByHidden = false;
-    failures.value = 0;
-    retrying.value = false;
-    exhausted.value = false;
-    document.addEventListener('visibilitychange', handleVisibility);
-    if (options.immediate === false) {
-      schedule(normalDelay());
-    } else {
-      // 立即执行首轮（隐藏时会转入暂停态，恢复可见后补拉）
-      tick();
-    }
-  }
-
-  function stop() {
-    running = false;
-    generation += 1;
-    pausedByHidden = false;
-    clearTimer();
-    document.removeEventListener('visibilitychange', handleVisibility);
-  }
-
-  function pollNow() {
-    if (disposed || !running || inFlight) return;
-    if (document.hidden) {
-      pausedByHidden = true;
-      return;
-    }
-    clearTimer();
-    tick();
+    schedule(normalDelay(), tick);
   }
 
   function handleVisibility() {
@@ -174,6 +150,34 @@ export function usePolling(fn: () => Promise<unknown> | unknown, options: UsePol
     }
     if (!pausedByHidden) return;
     pausedByHidden = false;
+    clearTimer();
+    tick();
+  }
+
+  function start() {
+    if (disposed || running) return;
+    running = true;
+    generation += 1;
+    pausedByHidden = false;
+    failures.value = 0;
+    retrying.value = false;
+    exhausted.value = false;
+    document.addEventListener('visibilitychange', handleVisibility);
+    removeVisibilityListener = () => document.removeEventListener('visibilitychange', handleVisibility);
+    if (options.immediate === false) {
+      schedule(normalDelay(), tick);
+    } else {
+      // 立即执行首轮（隐藏时会转入暂停态，恢复可见后补拉）
+      tick();
+    }
+  }
+
+  function pollNow() {
+    if (disposed || !running || inFlight) return;
+    if (document.hidden) {
+      pausedByHidden = true;
+      return;
+    }
     clearTimer();
     tick();
   }

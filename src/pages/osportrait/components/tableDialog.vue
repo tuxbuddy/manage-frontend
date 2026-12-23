@@ -156,6 +156,10 @@ const visible = computed({
   set: (newVal) => emit('update:value', newVal)
 });
 const selectOne = computed<any>(() => props.metricData.find((item: any) => item.metric_name === props.data.name));
+const searchData = ref({
+  date: props.defaultOptions.date,
+  interval: props.defaultOptions.interval,
+});
 
 const diffInSeconds = computed(() => {
   const { date } = searchData.value;
@@ -171,10 +175,6 @@ const intervalText = computed(() => {
 
 const lineOptions = ref<any>({});
 const summary = ref<any>(null);
-const searchData = ref({
-  date: props.defaultOptions.date,
-  interval: props.defaultOptions.interval,
-});
 const QUICK_PRESETS = [3600, 21600, 86400, 259200, 604800];
 const quickRange = ref<number>(QUICK_PRESETS.find(p => Math.abs(p - diffInSeconds.value) <= 60) ?? -1);
 const refDatePicker = ref<any>(null);
@@ -191,10 +191,10 @@ const tableData = ref<any[]>([]);
 const tagItem = computed<any>(() => {
   if (selectOne.value?.metric_name === 'cpu_load') return { name: '负载区间' };
   switch (selectOne.value?.group_name) {
-    case 'CPU': return { name: '支持CPU ID维度' };
-    case 'IO':  return { name: '支持设备维度' };
-    case 'Net': return { name: '支持网络设备维度' };
-    default:    return { name: '' };
+  case 'CPU': return { name: '支持CPU ID维度' };
+  case 'IO':  return { name: '支持设备维度' };
+  case 'Net': return { name: '支持网络设备维度' };
+  default:    return { name: '' };
   }
 });
 
@@ -203,7 +203,7 @@ const unitIsPercent = computed(() => selectOne.value?.unit === '%');
 const statusLevel = computed(() => {
   if (!unitIsPercent.value || !summary.value) return 'ok';
   const m = Number(summary.value.maxVal);
-  if (isNaN(m)) return 'ok';
+  if (Number.isNaN(m)) return 'ok';
   if (m >= 90) return 'danger';
   if (m >= 70) return 'warn';
   return 'ok';
@@ -211,7 +211,7 @@ const statusLevel = computed(() => {
 const maxLevel = computed(() => {
   if (!unitIsPercent.value || !summary.value) return '';
   const m = Number(summary.value.maxVal);
-  if (isNaN(m)) return '';
+  if (Number.isNaN(m)) return '';
   if (m >= 90) return 'danger';
   if (m >= 70) return 'warn';
   return '';
@@ -273,11 +273,11 @@ function buildMaxMark(unit = '', coord?: [number, number]) {
       formatter: (p: any) => {
         let v: any;
         if (explicitValue !== null) v = explicitValue;
-        else if (Array.isArray(p.value)) v = p.value[1];
+        else if (Array.isArray(p.value)) [, v] = p.value;
         else v = p.value;
         const num = Number(v);
-        if (isNaN(num)) return '';
-        return `${num.toFixed(2)}${unit ? ' ' + unit : ''}`;
+        if (Number.isNaN(num)) return '';
+        return `${num.toFixed(2)}${unit ? ` ${unit}` : ''}`;
       },
       color: '#e34d59', fontSize: 11, fontWeight: 600,
       backgroundColor: '#fff', padding: [2, 6], borderRadius: 3,
@@ -300,13 +300,13 @@ const initLineOptions = (data: any[]) => {
   const multi = data.length > 1;
 
   // 全局 max / min / sum
-  let gMax = -Infinity, gMaxSIdx = 0, gMaxDIdx = 0;
-  let gMin = Infinity, gMinSIdx = 0, gMinDIdx = 0;
-  let allSum = 0, allCnt = 0;
+  let gMax = -Infinity; let gMaxSIdx = 0; let gMaxDIdx = 0;
+  let gMin = Infinity; let gMinSIdx = 0; let gMinDIdx = 0;
+  let allSum = 0; let allCnt = 0;
   data.forEach((s: any, sIdx: number) => {
     s.data_series.forEach((v: any, dIdx: number) => {
       const num = Number(v);
-      if (isNaN(num)) return;
+      if (Number.isNaN(num)) return;
       if (num > gMax) { gMax = num; gMaxSIdx = sIdx; gMaxDIdx = dIdx; }
       if (num < gMin) { gMin = num; gMinSIdx = sIdx; gMinDIdx = dIdx; }
       allSum += num; allCnt += 1;
@@ -315,11 +315,11 @@ const initLineOptions = (data: any[]) => {
   // 当前值（最近时间点的全部 series 平均）
   let curVal: number | null = null;
   if (N > 0) {
-    let s = 0, c = 0;
-    for (const sd of data) {
+    let s = 0; let c = 0;
+    data.forEach((sd: any) => {
       const v = Number(sd.data_series[N - 1]);
-      if (!isNaN(v)) { s += v; c += 1; }
-    }
+      if (!Number.isNaN(v)) { s += v; c += 1; }
+    });
     curVal = c > 0 ? s / c : null;
   }
   const fmtTime = (t: number) => dayjs(t * 1000).format('HH:mm');
@@ -371,8 +371,8 @@ const initLineOptions = (data: any[]) => {
         let html = `<div style="font-size:12px;line-height:1.6"><div style="margin-bottom:4px;color:rgba(0,0,0,0.6)">${time}</div>`;
         params.forEach((p: any) => {
           const v = Number(p.value?.[1]);
-          const isMax = !isNaN(v) && summary.value && Number(summary.value.maxVal) === v;
-          html += `<div style="display:flex;gap:8px;align-items:center;">${p.marker}<span style="flex:1;color:rgba(0,0,0,0.6)">${p.seriesName}</span><b style="${isMax ? 'color:#e34d59' : ''}">${isNaN(v) ? '--' : v.toFixed(2)}${unitSuffix.value}${isMax ? ' (max)' : ''}</b></div>`;
+          const isMax = !Number.isNaN(v) && summary.value && Number(summary.value.maxVal) === v;
+          html += `<div style="display:flex;gap:8px;align-items:center;">${p.marker}<span style="flex:1;color:rgba(0,0,0,0.6)">${p.seriesName}</span><b style="${isMax ? 'color:#e34d59' : ''}">${Number.isNaN(v) ? '--' : v.toFixed(2)}${unitSuffix.value}${isMax ? ' (max)' : ''}</b></div>`;
         });
         html += '</div>';
         return html;

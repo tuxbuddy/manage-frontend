@@ -14,7 +14,9 @@ const settingStore: any = computed(() => getSettingStore());
 const mode = computed(() => settingStore.value.mode);
 const reload = () => {
   isRouterAlive.value = false;
-  nextTick(() => (isRouterAlive.value = true));
+  nextTick(() => {
+    isRouterAlive.value = true;
+  });
 };
 onMounted(() => settingStore.value.changeTheme({ ...config }));
 provide('reload', reload); // 提供方法

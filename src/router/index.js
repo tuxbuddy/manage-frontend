@@ -359,7 +359,9 @@ export const APP_TITLE = 'TuxBuddy 控制台';
 router.afterEach((to) => {
   recordPageContext(to);
   if (typeof document === 'undefined') return;
-  const pageTitle = to.path === '/manage/instances' && to.query.view === 'ownership' ? '业务归属' : typeof to.meta?.title === 'string' ? to.meta.title : '';
+  const ownership = to.path === '/manage/instances' && to.query.view === 'ownership';
+  const metaTitle = typeof to.meta?.title === 'string' ? to.meta.title : '';
+  const pageTitle = ownership ? '业务归属' : metaTitle;
   document.title = pageTitle ? `${APP_TITLE}-${pageTitle}` : APP_TITLE;
 });
 

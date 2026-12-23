@@ -149,10 +149,6 @@ const handleReset = async () => {
   resetForm.value?.clearValidate?.();
 };
 
-const handleBack = () => {
-  router.back();
-};
-
 const onSubmit = ({ validateResult }: any) => {
   if (validateResult !== true) return;
 

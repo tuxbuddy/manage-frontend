@@ -19,6 +19,9 @@
 <script setup lang="ts">
 import Login from './components/components-login.vue';
 import LoginHeader from './components/components-header.vue';
+
+defineOptions({ name: 'LoginPage' });
+
 </script>
 <style lang="less">
 @import url('./index.less');

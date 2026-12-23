@@ -154,7 +154,7 @@ export function fromCommandAction(action: CommandAction): WorkbenchTaskRow {
   const nodeDeleted = isNodeDeletedReason(reason) || isNodeDeletedReason(action.error);
   // 可重跑 = 失败类终态 + 原命令与目标节点都还在（缺 command_id/agent_id 的老记录无法还原下发参数）。
   const rerunnable =
-    ['failed', 'timeout', 'unknown', 'denied'].includes(action.status) &&
+    ['failed', 'timeout', 'denied'].includes(action.status) &&
     !!action.command_id &&
     !!action.agent_id &&
     !nodeDeleted;

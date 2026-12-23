@@ -4,14 +4,6 @@
   </header>
 </template>
 
-<script setup lang="ts">
-import { getSettingStore } from '@/store/modules/setting';
-
-const toggleSettingPanel = (): void => {
-  const settingStore = getSettingStore();
-  settingStore.toggleSettingPanel(true);
-};
-</script>
 <style lang="less" scoped>
 @import '@/style/variables.less';
 

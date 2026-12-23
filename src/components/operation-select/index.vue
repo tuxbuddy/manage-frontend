@@ -71,7 +71,7 @@ export default {
     if (this.optionData && this.optionData.length > 0) {
       const optionArr = this.optionData;
       const formArr = [];
-      optionArr.map((items) => {
+      optionArr.forEach((items) => {
         const arr = [
           items.businessLevel1Id && {
             value: {

@@ -141,13 +141,13 @@ export function summarizeRelayRuntime(inputs: RelayMetricInput[]): Record<number
     const state = states[Number(agentText)];
     if (!state) return;
     switch (metric) {
-      case 'relay.parent_connected': state.parentConnected = value; break;
-      case 'relay.children': state.children = value; break;
-      case 'relay.streams_active': state.activeStreams = value; break;
-      case 'relay.streams_total': state.streamsTotal = value; break;
-      case 'relay.dial_failures_total': state.dialFailures = value; break;
-      case 'relay.reconnects_total': state.reconnects = value; break;
-      default: break;
+    case 'relay.parent_connected': state.parentConnected = value; break;
+    case 'relay.children': state.children = value; break;
+    case 'relay.streams_active': state.activeStreams = value; break;
+    case 'relay.streams_total': state.streamsTotal = value; break;
+    case 'relay.dial_failures_total': state.dialFailures = value; break;
+    case 'relay.reconnects_total': state.reconnects = value; break;
+    default: break;
     }
   });
 

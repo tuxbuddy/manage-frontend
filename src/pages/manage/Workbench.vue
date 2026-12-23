@@ -4,7 +4,7 @@
        操作记录流与内核事件区（bpfApi.kernelEvents 实时数据）。现有 CRUD 页面
        保留，本页只做入口层聚合。 -->
   <div class="page-container">
-    <ToolBox class="workbench-toolbar">
+    <tool-box class="workbench-toolbar">
       <template #left>
         <span class="ops-title">任务与事件工作台</span>
         <span v-if="projectName" class="workbench-subtitle">当前部门：{{ projectName }}</span>
@@ -16,39 +16,45 @@
           刷新
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
     <div class="department-overview">
-      <StatCard title="触发中告警" :num="firing ?? '—'" :alert="!!firing" clickable
+      <stat-card title="触发中告警" :num="firing ?? '—'" :alert="!!firing" clickable
         tips="进入告警中心" @click="router.push({ path: '/manage/alerts', query: { project_id: projectId, state: 'firing' } })" />
-      <StatCard title="离线主机" :num="offline ?? '—'" :alert="!!offline" clickable
+      <stat-card title="离线主机" :num="offline ?? '—'" :alert="!!offline" clickable
         tips="查看离线主机" @click="router.push({ path: '/manage/instances', query: { project_id: projectId, status: 'offline' } })" />
-      <StatCard title="主机总数" :num="machines ?? '—'" clickable tips="查看部门主机" @click="goPage('/manage/instances')" />
+      <stat-card title="主机总数" :num="machines ?? '—'" clickable tips="查看部门主机" @click="goPage('/manage/instances')" />
     </div>
 
     <!-- agent 版本漂移提示（issue #13 判据 4）：低版本不领取命令任务，是「失败待处理」的隐性来源 -->
     <el-alert v-if="agentSummary.lagging > 0" type="warning" class="workbench-agent-alert">
-      <template #message>
+      <template #title>
         {{ agentSummary.lagging }} 台节点 agent 版本落后（推荐 {{ agentSummary.recommended || '机群最高' }}）
         <template v-if="agentSummary.lowCommand">
           ，其中 {{ agentSummary.lowCommand }} 台低于命令通道下限（不领取命令任务，下发必超时）
         </template>
         ——失败待处理里的等待超时记录可能源于此。
       </template>
-      <template #operation>
+      <template #default>
         <el-link underline="never" type="primary" @click="goPage('/manage/agents')">查看版本漂移</el-link>
       </template>
     </el-alert>
 
+    <el-alert v-if="failedSources.length" type="warning" :closable="false"
+      :title="failedSources.join('、') + '加载失败，任务统计暂不可用。'">
+      仅展示本次加载成功的任务。
+      <span v-if="lastCompleteAt">上次完整刷新于 {{ formatTime(lastCompleteAt) }}。</span>
+      <el-link underline="never" type="primary" @click="reload">重新加载</el-link>
+    </el-alert>
     <!-- 统计卡：点击即按状态过滤统一任务表 -->
     <div class="workbench-stats">
-      <StatCard title="进行中（含等待执行）" :num="summary.running" tips="运维 + 仓库任务的在途数量" clickable @click="applyStatus('running')" />
-      <StatCard title="失败待处理" :num="summary.failed" tips="失败、超时或结果未知的任务" :alert="summary.failed > 0" clickable @click="applyStatus('failed')" />
-      <StatCard title="已完成" :num="summary.success" tips="当前加载窗口内的终态成功数" clickable @click="applyStatus('success')" />
-      <StatCard title="任务总数" :num="rows.length" tips="本页聚合的记录条数（命令记录含在内）" />
+      <stat-card title="进行中（含等待执行）" :num="complete ? summary.running : '—'" tips="已加载且仍在等待或执行的任务" clickable @click="applyStatus('running')" />
+      <stat-card title="失败待处理" :num="complete ? summary.failed : '—'" tips="失败、超时或结果未知的任务" :alert="summary.failed > 0" clickable @click="applyStatus('failed')" />
+      <stat-card title="已完成" :num="complete ? summary.success : '—'" tips="当前加载窗口内的终态成功数" clickable @click="applyStatus('success')" />
+      <stat-card title="任务总数" :num="complete ? rows.length : '—'" tips="本页聚合的记录条数（命令记录含在内）" />
     </div>
 
-    <SearchBox show-reset @query="applyFilters" @reset="resetFilters">
+    <search-box show-reset @query="applyFilters" @reset="resetFilters">
       <el-form-item label="状态">
         <el-select v-model="status" style="width: 150px" :options="STATUS_OPTIONS"/>
       </el-form-item>
@@ -71,16 +77,18 @@
       <el-form-item label="关键字">
         <el-input v-model="keyword" clearable placeholder="任务 / 资源 / 创建人" @enter="applyFilters"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <!-- 失败待处理筛选态（issue #12 判据 3）：点统计卡进来后解释这些失败从哪来、怎么消 -->
-    <el-alert v-if="status === 'failed'" type="warning" class="workbench-failed-alert">
-      <template #message>
-        「失败待处理」{{ filteredRows.length }} 条构成：{{ failedBreakdownText }}。
-        指向已删除节点 / 低版本 agent 的历史失败不会自愈——勾选后可「批量重试 / 忽略」，
-        也可按域归档清理失败类终态记录（已完成与在途记录不受影响）。
+    <el-alert v-if="status === 'failed' && complete" type="warning" class="workbench-failed-alert">
+      <template #title>
+        <template v-if="filteredRows.length">
+          当前列表有 {{ filteredRows.length }} 条失败待处理记录（{{ failedBreakdownText }}）。
+        </template>
+        <template v-else>当前筛选下没有失败待处理记录。</template>
+        可重试已确认失败的任务，或忽略已删除节点的记录。结果未知的任务需先核实，清理时会保留。
       </template>
-      <template #operation>
+      <template #default>
         <el-space :size="16">
           <el-link underline="never" type="danger" @click="cleanupDomain('command')">清理命令执行记录</el-link>
           <el-link underline="never" type="danger" @click="cleanupDomain('ops')">清理运维任务</el-link>
@@ -141,6 +149,7 @@
       :columns="taskColumns"
       :loading="loading"
       :row-class-name="rowClass"
+      reserve-selection
       :selected-row-keys="selectedKeys"
       @select-change="onSelectChange"
       @row-click="onRowClick">
@@ -169,24 +178,23 @@
       </template>
       <template #empty>
         <div class="workbench-empty">
-          <template v-if="hasActiveFilter">
+          <template v-if="failedSources.length">任务数据不完整，请重新加载。</template>
+          <template v-else-if="hasActiveFilter">
             当前筛选条件下没有任务。
             <el-link underline="never" type="primary" @click="resetFilters">清除筛选</el-link>
-            <div v-if="status === 'failed'" class="workbench-empty__sub">
-              「失败待处理」已清零。若历史失败还在别的视图里，可到「命令页 → 清理历史」按域归档，
-              或回本页把来源切到「命令执行 / 运维任务」再批量处理。
-            </div>
+
           </template>
           <template v-else>暂无任务记录。</template>
         </div>
       </template>
     </MTable>
     <el-pagination
-      v-if="filteredRows.length > pageSize"
-      v-model="page"
+      v-if="filteredRows.length > 20"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="filteredRows.length"
-      :page-size-options="[20, 50, 100]"
+      layout="total, sizes, prev, pager, next"
+      :page-sizes="[20, 50, 100]"
       style="margin-top: 12px; justify-content: flex-end"/>
     <p class="manage-tip workbench-load-tip">
       统一任务表聚合当前部门的运维任务（最近 50 条）、仓库任务（统一任务接口，最近 200 条）与命令执行记录（最近 50 条），
@@ -284,12 +292,12 @@
       </section>
     </div>
 
-    <KernelEventDrawer v-model:visible="eventDrawerVisible" :event="currentEvent" :project-id="projectId" />
+    <kernel-event-drawer v-model:visible="eventDrawerVisible" :event="currentEvent" :project-id="projectId" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRouter } from 'vue-router';
 import { DialogPlugin } from '@/manage/confirm';
@@ -310,6 +318,7 @@ import {
   type BPFKernelEvent,
 } from '@/manage/api';
 import { formatDuration, formatTime } from '@/manage/format';
+import { useHistoryCleanup, type CleanupDomain } from '@/manage/useHistoryCleanup';
 import { useProjectScope } from '@/manage/projectScope';
 import { usePublishSelection } from '@/manage/pageContext';
 import { usePolling } from '@/manage/usePolling';
@@ -353,13 +362,21 @@ import {
   type AgentVersionSummary,
 } from '@/pages/manage/utils/agent-version';
 
+defineOptions({ name: 'ManageWorkbench' });
+
 const router = useRouter();
 const { projectId, projectName, bindScope } = useProjectScope();
 
 // ==================== 统一任务视图 ====================
 
+const selected = ref<WorkbenchTaskRow | null>(null);
+const selectedKeys = ref<Array<string | number>>([]);
 const rows = ref<WorkbenchTaskRow[]>([]);
 const loading = ref(false);
+const failedSources = ref<string[]>([]);
+const lastCompleteAt = ref(0);
+const complete = computed(() => lastCompleteAt.value > 0 && !failedSources.value.length);
+let taskRevision = 0;
 const status = ref<WorkbenchStatusFilter>('all');
 const source = ref<'all' | WorkbenchTaskRow['source']>('all');
 const timeWindow = ref<'all' | '24h' | '3d' | '7d'>('all');
@@ -386,8 +403,6 @@ function sinceTs(): number | undefined {
 }
 
 const taskColumns = [
-  // 多选列（issue #12）：批量重试/取消/忽略的选择集，跨页保留。
-  { colKey: 'row-select', type: 'multiple', width: 46 },
   { colKey: 'source', title: '来源', width: 96 },
   { colKey: 'title', title: '任务', ellipsis: true, width: 190 },
   { colKey: 'status', title: '状态', width: 96 },
@@ -469,7 +484,7 @@ const failedBreakdownText = computed(() => {
   if (counts.ops) parts.push(`运维任务 ${counts.ops} 条`);
   if (counts.repository) parts.push(`仓库任务 ${counts.repository} 条`);
   if (counts.command) parts.push(`命令执行 ${counts.command} 条`);
-  return parts.length ? parts.join('、') : '0 条';
+  return parts.join('、');
 });
 
 // ==================== 内核事件（issue #6：bpfApi.kernelEvents 实时数据） ====================
@@ -521,7 +536,7 @@ const eventColumns = [
 function eventRowClass(): string {
   return 'workbench-event-row';
 }
-function onEventClick({ row }: { row: BPFKernelEvent }) {
+function onEventClick(row: BPFKernelEvent) {
   currentEvent.value = row;
   eventDrawerVisible.value = true;
 }
@@ -539,28 +554,35 @@ const kernelQualityNotice = computed(() => {
   return parts.length ? `本窗口包含${parts.join('、')}，不代表指标为 0。` : '';
 });
 
+let kernelRevision = 0;
 async function loadKernelEvents(silent = false) {
-  if (!projectId.value) return;
+  const pid = projectId.value;
+  if (!pid) return;
+  kernelRevision += 1;
+  const revision = kernelRevision;
+  const current = () => revision === kernelRevision && pid === projectId.value;
   if (!silent) kernelLoading.value = true;
   try {
     const to = Math.floor(Date.now() / 1000);
     const from = to - (EVENT_WINDOW_SECONDS[eventWindow.value] || 86400);
-    const data = await bpfApi.kernelEvents(projectId.value, {
+    const data = await bpfApi.kernelEvents(pid, {
       severity: eventSeverity.value === 'all' ? undefined : eventSeverity.value,
       kind: eventKind.value === 'all' ? undefined : eventKind.value,
       from,
       to,
       limit: 100,
     });
+    if (!current()) return;
     kernelEvents.value = data.list || [];
     kernelError.value = false;
   } catch (error: any) {
+    if (!current()) return;
     kernelError.value = true;
     kernelEvents.value = [];
     // 静默轮询失败只标记状态，不重复弹错（由空表格文案提示）。
     if (!silent) notifyError(error, '加载内核事件失败');
   } finally {
-    if (!silent) kernelLoading.value = false;
+    if (current()) kernelLoading.value = false;
   }
 }
 
@@ -597,34 +619,32 @@ async function loadAgentDrift(force = false) {
 
 // 仓库任务走统一任务接口（issue #21）：GET /api/v1/tasks?project_id=&domain=repository
 // 一次请求覆盖全部仓库，替换旧的「列仓库 + 逐仓库 listTasks」N+1（5+R 个请求）。
-async function loadRepositoryTasks(): Promise<WorkbenchTaskRow[]> {
-  if (!projectId.value) return [];
-  const data = await taskApi.list({ project_id: projectId.value, domain: 'repository', limit: 200 });
-  return (data.list || []).map(fromUnifiedRepositoryTask);
-}
-
 async function load(silent = false) {
-  if (!projectId.value) return;
+  const pid = projectId.value;
+  if (!pid) return;
+  taskRevision += 1;
+  const revision = taskRevision;
   if (!silent) loading.value = true;
   nowSec.value = Math.floor(Date.now() / 1000);
   try {
-    const [opsResult, repoResult, commandResult] = await Promise.allSettled([
-      opsApi.list(projectId.value, { page: 1, page_size: 50 }),
-      loadRepositoryTasks(),
-      commandApi.listActions(projectId.value, { page: 1, page_size: 50 }),
+    const results = await Promise.allSettled([
+      opsApi.list(pid, { page: 1, page_size: 50 }).then((data) => (data.list || []).map(fromOpsTask)),
+      taskApi.list({ project_id: pid, domain: 'repository', limit: 200 })
+        .then((data) => (data.list || []).map(fromUnifiedRepositoryTask)),
+      commandApi.listActions(pid, { page: 1, page_size: 50 }).then((data) => (data.list || []).map(fromCommandAction)),
     ]);
-    const merged: WorkbenchTaskRow[] = [];
-    if (opsResult.status === 'fulfilled') (opsResult.value.list || []).forEach((task) => merged.push(fromOpsTask(task)));
-    else if (!silent) notifyError(opsResult.reason, '加载运维任务失败');
-    if (repoResult.status === 'fulfilled') merged.push(...repoResult.value);
-    else if (!silent) notifyError(repoResult.reason, '加载仓库任务失败');
-    if (commandResult.status === 'fulfilled')
-      (commandResult.value.list || []).forEach((action) => merged.push(fromCommandAction(action)));
-    rows.value = merged;
-    // 版本漂移提示与任务表同节奏进入，但内部 60s 节流，不给轮询加压。
+    if (revision !== taskRevision || projectId.value !== pid) return;
+    const labels = ['运维任务', '仓库任务', '命令执行记录'];
+    failedSources.value = results.flatMap((result, i) => result.status === 'rejected' ? [labels[i]] : []);
+    if (!failedSources.value.length) lastCompleteAt.value = Math.floor(Date.now() / 1000);
+    // 只允许操作最新结果里的记录。部分加载失败时显示来源，不把缺失的数据算成 0。
+    rows.value = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+    const available = new Map(visibleRows.value.map((row) => [row.key, row]));
+    selectedKeys.value = selectedKeys.value.filter((key) => available.has(String(key)));
+    if (selected.value) selected.value = available.get(selected.value.key) ?? null;
     loadAgentDrift(false);
   } finally {
-    if (!silent) loading.value = false;
+    if (revision === taskRevision) loading.value = false;
   }
 }
 
@@ -635,7 +655,8 @@ let summaryRevision = 0;
 async function loadDepartment() {
   const pid = projectId.value;
   if (!pid) return;
-  const revision = ++summaryRevision;
+  summaryRevision += 1;
+  const revision = summaryRevision;
   const [alerts, overview] = await Promise.allSettled([
     alertApi.listAlerts(pid, { state: 'firing', page: 1, page_size: 1 }),
     instanceApi.overview(pid),
@@ -663,6 +684,7 @@ function reload() {
  */
 async function performRowAction(row: WorkbenchTaskRow, action: BulkAction): Promise<void> {
   if (action === 'retry') {
+    if (!row.canRetry || row.status === 'unknown') throw new Error('当前记录不可重试，请先核实执行结果');
     if (row.source === 'ops') {
       await opsApi.retry(row.id);
       return;
@@ -693,7 +715,7 @@ async function performRowAction(row: WorkbenchTaskRow, action: BulkAction): Prom
   throw new Error('该来源没有取消接口');
 }
 
-async function retry(row: WorkbenchTaskRow) {
+async function retryOne(row: WorkbenchTaskRow) {
   try {
     await performRowAction(row, 'retry');
     if (row.source === 'command') MessagePlugin.success('重跑已下发（按原参数）');
@@ -703,6 +725,22 @@ async function retry(row: WorkbenchTaskRow) {
   } catch (error: any) {
     notifyError(error, '重试失败');
   }
+}
+
+function retry(row: WorkbenchTaskRow) {
+  if (!row.canRetry) return;
+  if (row.source !== 'command') return retryOne(row);
+  DialogPlugin.confirm({
+    header: '确认重跑命令',
+    body: `将在「${projectName.value}」的 ${row.target || `节点 #${row.agentId}`} 上按原参数再次执行「${row.title}」。`,
+    confirmBtn: '重跑',
+    theme: 'danger',
+    onConfirm: () => {
+      const latest = visibleRows.value.find((item) => item.key === row.key);
+      if (latest?.canRetry && latest.agentId === row.agentId && latest.commandId === row.commandId) return retryOne(latest);
+      MessagePlugin.warning('任务状态或部门已变化，请重新核实');
+    },
+  });
 }
 
 async function cancel(row: WorkbenchTaskRow) {
@@ -718,7 +756,6 @@ async function cancel(row: WorkbenchTaskRow) {
 
 // ---------- 多选（勾选跨页保留；行点击仍只切换 Copilot 上下文） ----------
 
-const selectedKeys = ref<Array<string | number>>([]);
 const bulkRunning = ref<BulkAction | ''>('');
 
 const selectedRows = computed(() => {
@@ -739,11 +776,17 @@ function formatSkipped(skipped: Record<string, number>): string {
 
 // 逐条调接口 + 聚合报告（服务端没有批量接口，客户端循环是本域既定形态）。
 async function runBulk(action: BulkAction, eligible: WorkbenchTaskRow[]) {
+  // 确认框停留期间可能已轮询或切换部门，禁止按旧记录重放。
+  const latest = partitionBulkRows(visibleRows.value, eligible.map((row) => row.key), action);
+  if (latest.eligible.length !== eligible.length) {
+    MessagePlugin.warning('任务状态或部门已变化，请重新选择');
+    return;
+  }
   const label = action === 'retry' ? '批量重试' : '批量取消';
   bulkRunning.value = action;
   try {
     const results = await Promise.all(
-      eligible.map(async (row): Promise<BulkResultItem> => {
+      latest.eligible.map(async (row): Promise<BulkResultItem> => {
         try {
           await performRowAction(row, action);
           return { key: row.key, title: row.title, target: row.target, ok: true };
@@ -825,61 +868,8 @@ function restoreIgnored() {
 
 // ---------- 按域清理历史（dry-run 看命中 → 确认真删，与命令页/运维页同款流程） ----------
 
-// 状态集合与服务端终态口径对齐：command 终态 success/failed/timeout/unknown，
-// ops 终态 success/partial_success/failed/canceled/unknown；这里只收失败类。
-const CLEANUP_STATUSES: Record<'command' | 'ops', string[]> = {
-  command: ['failed', 'timeout', 'unknown'],
-  ops: ['failed', 'partial_success', 'unknown'],
-};
-const CLEANUP_LABEL: Record<'command' | 'ops', string> = {
-  command: '命令执行记录',
-  ops: '运维任务',
-};
-const CLEANUP_DETAIL: Record<'command' | 'ops', string> = {
-  command: '执行失败 / 执行超时 / 结果未知',
-  ops: '失败 / 部分成功 / 结果未知',
-};
-
-async function cleanupDomain(domain: 'command' | 'ops') {
-  if (!projectId.value) return;
-  const statuses = CLEANUP_STATUSES[domain];
-  let matched: number;
-  try {
-    const dry =
-      domain === 'command'
-        ? await commandApi.cleanupActions(projectId.value, { statuses, dry_run: true })
-        : await opsApi.cleanup(projectId.value, { statuses, dry_run: true });
-    matched = dry.matched;
-  } catch (error: any) {
-    notifyError(error, '统计可清理记录失败');
-    return;
-  }
-  if (!matched) {
-    MessagePlugin.info(`没有可清理的终态${CLEANUP_LABEL[domain]}（已完成与在途记录不参与清理）`);
-    return;
-  }
-  const dialog = DialogPlugin.confirm({
-    header: `清理${CLEANUP_LABEL[domain]}`,
-    body:
-      `将永久删除 ${matched} 条「${CLEANUP_DETAIL[domain]}」终态记录${domain === 'command' ? '及其输出' : '及其执行明细'}。` +
-      '已完成与在途记录保留；此操作不可恢复，建议先用「批量重试」处理还能救回的行。',
-    confirmBtn: '删除',
-    theme: 'danger',
-    onConfirm: async () => {
-      dialog.hide();
-      try {
-        const res =
-          domain === 'command'
-            ? await commandApi.cleanupActions(projectId.value as number, { statuses, dry_run: false })
-            : await opsApi.cleanup(projectId.value as number, { statuses, dry_run: false });
-        MessagePlugin.success(`已清理 ${res.deleted} 条${CLEANUP_LABEL[domain]}`);
-        await load(true);
-      } catch (error: any) {
-        notifyError(error, '清理失败');
-      }
-    },
-  });
-}
+const cleanup = useHistoryCleanup(projectId, projectName, () => load(true));
+const cleanupDomain = (domain: CleanupDomain) => cleanup(domain, 'failed');
 
 function onCleanupMenu(value?: string | number) {
   const action = String(value ?? '');
@@ -896,17 +886,16 @@ function goSource(row: WorkbenchTaskRow) {
   const pid = projectId.value;
   const query: Record<string, string> = pid ? { project_id: String(pid) } : {};
   if (row.source === 'repository') {
-    // 统一投影暂缺 repository_id（issue #21）：先送任务总览，不带仓库定位。
     if (row.repositoryId) query.repository_id = String(row.repositoryId);
     router.push({ path: '/manage/repository-tasks', query });
     return;
   }
-  goPage(row.source === 'ops' ? '/manage/operations' : '/manage/commands');
+  if (row.source === 'command' && row.status === 'unknown') query.status = 'unknown';
+  router.push({ path: row.source === 'ops' ? '/manage/operations' : '/manage/commands', query });
 }
 
 // ==================== 选中行 → Copilot 上下文（issue #6 上下文联动） ====================
 
-const selected = ref<WorkbenchTaskRow | null>(null);
 function rowClass({ row }: { row: WorkbenchTaskRow }) {
   const classes: string[] = [];
   if (selected.value?.key === row.key) classes.push('workbench-row--selected');
@@ -914,10 +903,10 @@ function rowClass({ row }: { row: WorkbenchTaskRow }) {
   if (row.nodeDeleted) classes.push('workbench-row--node-deleted');
   return classes.join(' ');
 }
-function onRowClick({ row, e }: { row: WorkbenchTaskRow; e?: MouseEvent }) {
+function onRowClick(row: WorkbenchTaskRow, column: { type?: string } | undefined, e?: MouseEvent) {
   // 勾选框点击不切换 Copilot 上下文（那是批量选择，不是“我正在看这条”）。
   const target = e?.target as HTMLElement | null;
-  if (target?.closest?.('.t-checkbox')) return;
+  if (column?.type === 'selection' || target?.closest?.('.el-checkbox, .el-link, button')) return;
   selected.value = selected.value?.key === row.key ? null : row;
 }
 
@@ -934,9 +923,9 @@ usePublishSelection(() => {
   }
   return {
     kind: '任务工作台',
-    total: filteredRows.value.length,
-    running: summary.value.running,
-    failed: summary.value.failed,
+    ...(complete.value
+      ? { total: filteredRows.value.length, running: summary.value.running, failed: summary.value.failed }
+      : { unavailable: failedSources.value }),
   };
 });
 
@@ -971,14 +960,30 @@ async function loadAudit() {
 // document.hidden 暂停（隐藏标签页零请求）、恢复可见立即补拉。
 const workbenchPoller = usePolling(
   async () => {
-    loadDepartment();
-    await load(true);
-    loadAudit();
-    // 内核事件与页面同一节奏静默轮询，不打断筛选与抽屉。
-    loadKernelEvents(true);
+    await Promise.all([loadDepartment(), load(true), loadAudit(), loadKernelEvents(true)]);
   },
   { interval: 15000, immediate: false },
 );
+
+// ManageLayout 按部门重建页面。切换或销毁时立即废弃选择及等待确认的操作。
+function resetScope() {
+  taskRevision += 1;
+  kernelRevision += 1;
+  summaryRevision += 1;
+  rows.value = [];
+  selectedKeys.value = [];
+  selected.value = null;
+  ignoredKeys.value = new Set();
+  eventDrawerVisible.value = false;
+  currentEvent.value = null;
+}
+watch(projectId, resetScope, { flush: 'sync' });
+onScopeDispose(resetScope);
+
+// 过滤或轮询导致页数减少时，不能停留在一个已经不存在的页码。
+watch(() => [filteredRows.value.length, pageSize.value], () => {
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(filteredRows.value.length / pageSize.value)));
+});
 
 onMounted(async () => {
   try {

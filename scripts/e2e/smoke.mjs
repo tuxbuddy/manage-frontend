@@ -43,7 +43,7 @@ const pages = [
   ['organization', '/manage/organization'],
 ];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 
 let consoleErrors = [];
@@ -51,15 +51,15 @@ let badResponses = [];
 page.on('console', (msg) => {
   if (msg.type() === 'error') consoleErrors.push(msg.text().slice(0, 160));
 });
-page.on('pageerror', (error) => consoleErrors.push('PAGEERROR ' + String(error.message).slice(0, 160)));
+page.on('pageerror', (error) => consoleErrors.push(`PAGEERROR ${String(error.message).slice(0, 160)}`));
 page.on('response', (res) => {
   if (res.status() >= 400 && res.url().includes('/api/')) {
-    badResponses.push(res.status() + ' ' + res.url().replace(base, '').split('?')[0]);
+    badResponses.push(`${res.status()} ${res.url().replace(base, '').split('?')[0]}`);
   }
 });
 
 async function login() {
-  await page.goto(base + '/#/manage/login', { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/#/manage/login`, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1200);
   const account = page.locator('input[placeholder="请输入账号"]').first();
   if (!(await account.isVisible().catch(() => false))) return;
@@ -76,10 +76,12 @@ async function login() {
 const results = [];
 try {
   await login();
-  for (const [key, path] of pages) {
+  // 各页面共用一个浏览器标签和错误收集器，必须等上一页检查结束。
+  await pages.reduce(async (previous, [key, path]) => {
+    await previous;
     consoleErrors = [];
     badResponses = [];
-    await page.goto(base + '/?smoke=' + encodeURIComponent(key) + '#' + path, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base}/?smoke=${encodeURIComponent(key)}#${path}`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2300);
     const text = await page.locator('.console-content__inner').innerText().catch(() => '');
     results.push({
@@ -88,10 +90,10 @@ try {
       errors: [...new Set(consoleErrors)],
       bad: [...new Set(badResponses)],
     });
-  }
+  }, Promise.resolve());
 
   // 关键断言：壳层无页签、命令卡片 3 列、HOT 标 6 个。
-  await page.goto(base + '/#/manage/commands', { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/#/manage/commands`, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2000);
   const hot = await page.locator('.cmd-card__hot').count();
   const gridColumns = await page
@@ -105,14 +107,14 @@ try {
 
 const failed = results.filter((item) => !item.assert && (item.errors.length || item.bad.length || item.length < 20));
 const asserts = results.find((item) => item.key === 'assert:commands');
-const assertFailed = asserts && !/hot=6 columns=3/.test(asserts.extra || '');
+const assertFailed = asserts?.extra !== 'hot=6 columns=3';
 
 console.log(
   JSON.stringify(
     {
       base,
       pages: pages.length,
-      clean: results.length - failed.length,
+      clean: pages.length - failed.length,
       failed,
       assertion: asserts?.extra || '',
       assertionPassed: !assertFailed,

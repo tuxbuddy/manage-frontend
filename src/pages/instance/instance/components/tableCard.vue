@@ -26,7 +26,7 @@
       <t-form-item label="关键字" name="keyword">
         <t-input
           v-model="searchData.keyword"
-          :placeholder="placeholder"
+          :placeholder="tableConfig.placeholder"
           style="width: 200px"
           clearable
           @clear="onSearch"
@@ -46,12 +46,12 @@
         verticalAlign="middle"
         :data="displayData"
         :max-height="400"
-        :columns="columns"
+        :columns="tableConfig.columns"
         :rowKey="`${rowKey}_${type}`"
         :pagination="pagination"
         @page-change="rehandlePageChange"
       >
-        <template #下游模块="{ row }">
+        <template #下游模块>
           <div class="flex-start-center" style="gap: 4px">
             下游模块
             <t-tooltip content="下游模块依赖上游模块才能运行">
@@ -198,16 +198,16 @@ const columns_kernel = [
   },
 ];
 
-// 计算属性
-const columns = computed(() =>
-  props.type === '2' ? columns_package : props.type === '3' ? columns_patch : columns_kernel,
-);
-
-const placeholder = computed(() =>
-  props.type === '2' ? '请输入包名' : props.type === '3' ? '请输入模块名' : '请输入内核参数名',
-);
-
-const isSubSystem = false;
+// 表格配置与响应字段按同一类型选择，未指定时显示内核参数。
+const tableConfig = computed(() => {
+  if (props.type === '2') {
+    return { columns: columns_package, placeholder: '请输入包名', method: 'getInstancePackageInfo', field: 'packages' };
+  }
+  if (props.type === '3') {
+    return { columns: columns_patch, placeholder: '请输入模块名', method: 'getInstancePatchInfo', field: 'patches' };
+  }
+  return { columns: columns_kernel, placeholder: '请输入内核参数名', method: 'fetchListInstanceSystemArgs', field: 'system_args' };
+});
 
 const formatDate = (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '');
 
@@ -224,22 +224,16 @@ const queryData = async () => {
     ...(arch ? { arch } : {}),
     ...(ip ? { ip } : {}),
   };
-  const request_item =
-    props.type === '2'
-      ? 'getInstancePackageInfo'
-      : props.type === '3'
-        ? 'getInstancePatchInfo'
-        : 'fetchListInstanceSystemArgs';
+  const { method, field } = tableConfig.value;
 
   try {
-    const responseData = await projectsApi[request_item]({ ...params });
+    const responseData = await projectsApi[method]({ ...params });
 
     if (responseData) {
-      const { packages = [], patches = [], system_args = [], page_response } = responseData;
-      const rawData = props.type === '2' ? packages : props.type === '3' ? patches : system_args;
+      const { [field]: rawData = [], page_response } = responseData;
 
       // 对内核模块数据进行排序优化
-      if (props.type === '3') {
+      if (field === 'patches') {
         rawData.sort((a, b) => {
           if (a.name.startsWith('livepatch') && !b.name.startsWith('livepatch')) {
             return -1;

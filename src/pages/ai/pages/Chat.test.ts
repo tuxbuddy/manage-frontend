@@ -4,17 +4,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import Chat from './Chat.vue';
 
-const { cancelChatMock } = vi.hoisted(() => ({
+const { cancelChatMock, getModelsMock } = vi.hoisted(() => ({
   cancelChatMock: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('vue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue')>()),
-  onMounted: vi.fn(),
+  getModelsMock: vi.fn().mockResolvedValue({ models: [{ id: 'local', name: '本地模型' }] }),
 }));
 
 vi.mock('@/service/ai', () => ({
-  default: { cancelChat: cancelChatMock },
+  default: {
+    cancelChat: cancelChatMock,
+    getModels: getModelsMock,
+    getSuggestedQuestions: vi.fn().mockResolvedValue({ questions: [] }),
+  },
   AI_CHAT_STREAM_URL: '/api/v2/ai/chat',
   buildAiAuthHeaders: () => ({}),
   // vitest v4 对 mock 未声明的导出直接抛错，组件新增引用必须同步补齐
@@ -34,7 +34,8 @@ vi.mock('@/pages/ai/components/ChatAssistantChunkSegments.vue', () => ({
 
 const TChatSenderStub = defineComponent({
   name: 'TChatSender',
-  emits: ['send', 'stop'],
+  props: ['modelValue', 'sendDisabled'],
+  emits: ['send', 'stop', 'update:modelValue'],
   template: '<div />',
 });
 
@@ -65,6 +66,7 @@ describe('AI chat stream cleanup', () => {
         },
       },
     });
+    await flushPromises();
     try {
       const chat = wrapper.vm as unknown as {
         doNewChat(): void;
@@ -135,6 +137,7 @@ describe('AI chat stream cleanup', () => {
       },
     });
 
+    await flushPromises();
     const chat = wrapper.vm as unknown as { loadSession: (id: string, data: unknown) => void };
     chat.loadSession('session-1', {});
     wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'first');
@@ -182,6 +185,7 @@ describe('AI chat stream cleanup', () => {
         },
       },
     });
+    await flushPromises();
     wrapper.findComponent(TChatSenderStub).vm.$emit('send', 'hello');
 
     await vi.waitFor(() => {
@@ -213,6 +217,7 @@ describe('AI chat stream cleanup', () => {
         },
       },
     });
+    await flushPromises();
     const chat = wrapper.vm as unknown as { loadSession: (id: string, data: unknown) => void };
 
     chat.loadSession('session-1', {});
@@ -232,5 +237,50 @@ describe('AI chat stream cleanup', () => {
     expect(cancelChatMock).toHaveBeenCalledWith({ session_id: 'session-1' });
 
     wrapper.unmount();
+  });
+});
+
+describe('AI 模型可用性', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['empty', 'error', 'blank'])('模型状态 %s 时保留输入，重试成功后恢复发送', async (state) => {
+    if (state === 'error') getModelsMock.mockRejectedValueOnce(new Error('offline'));
+    else getModelsMock.mockResolvedValueOnce({ data: { models: state === 'blank' ? [{ id: ' ' }] : [] } });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const wrapper = shallowMount(Chat, {
+      global: {
+        stubs: {
+          TButton: { template: '<button><slot /></button>' },
+          TChatList: { template: '<div><slot name="footer" /></div>' },
+          TChatSender: TChatSenderStub,
+          TOption: true,
+          TSelect: true,
+        },
+      },
+    });
+    try {
+      const sender = wrapper.findComponent(TChatSenderStub);
+      expect(sender.props('sendDisabled')).toBe(true);
+      sender.vm.$emit('update:modelValue', '保留的草稿');
+      sender.vm.$emit('send', '保留的草稿');
+      await flushPromises();
+      expect(wrapper.text()).toContain(state === 'error' ? '模型列表加载失败' : '尚未配置可用模型');
+      sender.vm.$emit('send', '保留的草稿');
+      await flushPromises();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(sender.props('sendDisabled')).toBe(true);
+      expect(sender.props('modelValue')).toBe('保留的草稿');
+      expect(wrapper.emitted('session-placeholder')).toBeUndefined();
+      await wrapper.get('.model-notice button').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.model-notice').exists()).toBe(false);
+      expect(sender.props('sendDisabled')).toBe(false);
+      expect(sender.props('modelValue')).toBe('保留的草稿');
+    } finally {
+      wrapper.unmount();
+    }
   });
 });

@@ -49,6 +49,8 @@ import { manageApi, manageSession } from '@/manage/api';
 import { oidcErrorMessage, sanitizeReturnTo, ssoRedirectLocation } from '@/manage/oidc';
 import { resetProjectScope } from '@/manage/projectScope';
 
+defineOptions({ name: 'ManageLogin' });
+
 const route = useRoute();
 const router = useRouter();
 const formRef = ref();

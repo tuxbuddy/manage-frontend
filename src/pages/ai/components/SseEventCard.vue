@@ -31,11 +31,11 @@
             v-if="rightStatus.type === 'badge'"
             class="sse-event__result-badge"
           >
-            <CheckCircleFilledIcon
+            <check-circle-filled-icon
               v-if="rightStatus.success"
               class="sse-event__result-icon sse-event__result-icon--success"
             />
-            <CloseIcon
+            <close-icon
               v-else
               class="sse-event__result-icon sse-event__result-icon--fail"
             />
@@ -63,7 +63,7 @@
           重试本轮
         </t-button>
         <!-- 折叠箭头：只负责展开/收起 -->
-        <ChevronRightIcon
+        <chevron-right-icon
           v-if="collapsible"
           class="sse-event__expand-arrow"
           :class="{ 'is-expanded': content.expanded === true }"
@@ -80,7 +80,7 @@
           @click.stop="onOpenDetail"
           @keydown.enter.prevent.stop="onOpenDetail"
         >
-          <ChevronRightIcon class="sse-event__expand-arrow sse-event__detail-arrow" />
+          <chevron-right-icon class="sse-event__expand-arrow sse-event__detail-arrow" />
         </span>
 
       </div>
@@ -166,19 +166,19 @@
               }"
             >
               <span class="sse-event__step-icon">
-                <CheckCircleFilledIcon
+                <check-circle-filled-icon
                   v-if="step.status === 'completed'"
                   class="sse-event__step-icon-el sse-event__step-icon-el--completed"
                 />
-                <LoadingIcon
+                <loading-icon
                   v-else-if="step.status === 'running'"
                   class="sse-event__step-icon-el sse-event__step-icon-el--running"
                 />
-                <CloseIcon
+                <close-icon
                   v-else-if="step.status === 'failed'"
                   class="sse-event__step-icon-el sse-event__step-icon-el--error"
                 />
-                <CircleIcon
+                <circle-icon
                   v-else
                   class="sse-event__step-icon-el sse-event__step-icon-el--pending"
                 />
@@ -217,19 +217,19 @@
               }"
             >
               <span class="sse-event__todo-icon">
-                <CheckCircleFilledIcon
+                <check-circle-filled-icon
                   v-if="todo.status === 'completed'"
                   class="sse-event__todo-icon-el sse-event__todo-icon-el--completed"
                 />
-                <LoadingIcon
+                <loading-icon
                   v-else-if="todo.status === 'in_progress'"
                   class="sse-event__todo-icon-el sse-event__todo-icon-el--running"
                 />
-                <CloseCircleIcon
+                <close-circle-icon
                   v-else-if="todo.status === 'cancelled'"
                   class="sse-event__todo-icon-el sse-event__todo-icon-el--cancelled"
                 />
-                <CircleIcon
+                <circle-icon
                   v-else
                   class="sse-event__todo-icon-el sse-event__todo-icon-el--pending"
                 />
@@ -479,22 +479,6 @@ function toggleConfirmMulti(value: string) {
   confirmMultiSelected.value = [...next];
 }
 
-function submitConfirmMulti() {
-  if (props.type !== 'user_confirm' || userConfirmLocked.value) return;
-  if (confirmMultiSelected.value.length === 0) return;
-  const options = Array.isArray(props.content.data?.options) ? props.content.data.options : [];
-  const labels = options
-    .filter((opt: unknown) => confirmMultiSelected.value.includes(getUserConfirmOptionValue(opt)))
-    .map((opt: any) => String(opt?.label ?? opt?.value ?? opt));
-  emit('user-confirm-select', {
-    messageIndex: props.messageIndex,
-    contentIndex: props.contentIndex,
-    selectedValues: [...confirmMultiSelected.value],
-    displayText: labels.join('、'),
-    inputText: confirmNote.value.trim() || undefined,
-  });
-}
-
 const userConfirmLocked = computed(
   () =>
     !!props.content.data?.confirm_submitted ||
@@ -514,7 +498,7 @@ function onUserConfirmOptionClick(opt: unknown) {
   } else if (opt && typeof opt === 'object') {
     const o = opt as Record<string, unknown>;
     const v = o.value;
-    const label = o.label;
+    const { label } = o;
     if (v != null && String(v).trim() !== '') {
       selectedValues = [String(v)];
       displayText =
@@ -546,6 +530,22 @@ function getUserConfirmOptionValue(opt: unknown): string {
     if (typeof o.label === 'string' && o.label.trim()) return o.label.trim();
   }
   return '';
+}
+
+function submitConfirmMulti() {
+  if (props.type !== 'user_confirm' || userConfirmLocked.value) return;
+  if (confirmMultiSelected.value.length === 0) return;
+  const options = Array.isArray(props.content.data?.options) ? props.content.data.options : [];
+  const labels = options
+    .filter((opt: unknown) => confirmMultiSelected.value.includes(getUserConfirmOptionValue(opt)))
+    .map((opt: any) => String(opt?.label ?? opt?.value ?? opt));
+  emit('user-confirm-select', {
+    messageIndex: props.messageIndex,
+    contentIndex: props.contentIndex,
+    selectedValues: [...confirmMultiSelected.value],
+    displayText: labels.join('、'),
+    inputText: confirmNote.value.trim() || undefined,
+  });
 }
 
 function isUserConfirmOptionSelected(opt: unknown): boolean {
@@ -696,7 +696,7 @@ function onToggleExpand() {
 
 function openToolResultDetailPanel() {
   const d = (props.content?.data || {}) as Record<string, unknown>;
-  const name = d.name;
+  const { name } = d;
   const displayName = typeof name === 'string' && name ? name : '结果';
   openEventDetail?.({
     title: `工具调用 / ${displayName}`,
@@ -708,7 +708,7 @@ function openToolResultDetailPanel() {
 /** tool_call 上已合并的 result 子对象，展平后与 tool_result 同一套详情文案 */
 function openToolCallMergedDetailPanel() {
   const d = (props.content?.data || {}) as Record<string, unknown>;
-  const name = d.name;
+  const { name } = d;
   const merged = d.result;
   if (merged == null || typeof merged !== 'object') return;
   const mr = merged as Record<string, unknown>;

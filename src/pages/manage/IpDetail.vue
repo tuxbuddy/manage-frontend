@@ -28,7 +28,6 @@ import { onMounted, ref } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { usePublishSelection } from '@/manage/pageContext';
-import { ElMessage as MessagePlugin } from 'element-plus';
 import { instanceApi, type Agent } from '@/manage/api';
 
 const route = useRoute();
@@ -51,9 +50,6 @@ const columns = [
   { colKey: 'action', title: '操作', width: 110 },
 ];
 
-function open(row: Agent) {
-  router.push(instanceQuery(row));
-}
 // 保留（或按主机归属修正）项目作用域，否则跳转后项目会回落到默认项目。
 function instanceQuery(row: Agent) {
   const projectId = row.project_id || Number(route.query.project_id || 0);
@@ -62,6 +58,11 @@ function instanceQuery(row: Agent) {
     query: projectId ? { project_id: String(projectId) } : {},
   };
 }
+
+function open(row: Agent) {
+  router.push(instanceQuery(row));
+}
+
 async function query() {
   loading.value = true;
   try {

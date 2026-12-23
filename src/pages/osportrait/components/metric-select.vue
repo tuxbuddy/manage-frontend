@@ -90,7 +90,7 @@ const checkTypes = computed(() => {
   return list;
 });
 const disClass = computed(() => modelValue.value.length > 0 ? 'btn' : 'dis');
-const displayValue = computed(() => modelValue.value?.length ? '已选' + modelValue.value.length + '项' : '');
+const displayValue = computed(() => modelValue.value?.length ? `已选${modelValue.value.length}项` : '');
 const filterData = computed(() => props.originData.filter((item: any) => item.metric_name.includes(searchValue.value) || item.metric_cn.includes(searchValue.value)));
 const formatSelectTotal = (num: number | string) => {
   const one = checkTypes.value[Number(num)];
@@ -100,7 +100,7 @@ const formatSelectTotal = (num: number | string) => {
 const formatSelectNum = (num: number | string) => {
   const one = checkTypes.value[Number(num)];
   const list = props.originData.slice(one.startIndex, one.endIndex).filter((item: any) => item.metric_name.includes(searchValue.value) || item.metric_cn.includes(searchValue.value));
-  const length = list.filter((item: any) => modelValue.value.findIndex((v: any) => v === item.metric_name) > -1).length;
+  const { length } = list.filter((item: any) => modelValue.value.findIndex((v: any) => v === item.metric_name) > -1);
   return length;
 };
 const handlerSelect = (type: number) => {
@@ -127,7 +127,7 @@ const selectAllCheckType = (item: any, isFull: boolean) => {
       if (modelValue.value.findIndex(v => v === name) === -1) modelValue.value.push(name);
     });
   }
-}
+};
 </script>
 
 <style lang="less" scoped>

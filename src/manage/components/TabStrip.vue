@@ -14,7 +14,7 @@
           <div class="tab-strip__menu-item" @click="closeOther(tab.path)">关闭其他</div>
         </div>
       </el-popover>
-      <el-icon v-if="index > 0" class="tab-strip__close" @click.stop="close(tab.path)"><Close /></el-icon>
+      <el-icon v-if="index > 0" class="tab-strip__close" @click.stop="close(tab.path)"><close-icon /></el-icon>
     </div>
   </div>
 </template>
@@ -22,7 +22,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Close } from '@element-plus/icons-vue';
+import { Close as CloseIcon } from '@element-plus/icons-vue';
 
 interface TabItem {
   path: string;

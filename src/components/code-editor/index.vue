@@ -19,6 +19,8 @@ import {
 import { StreamLanguage } from '@codemirror/language';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 
+defineOptions({ name: 'CodeEditor' });
+
 const props = defineProps({
   value: {
     type: String,

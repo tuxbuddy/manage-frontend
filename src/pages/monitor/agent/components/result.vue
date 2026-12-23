@@ -8,8 +8,8 @@
         </div>
       </div>
       <div v-if="!props.thinking && props.isLast" class="feedback">
-        <ThumbUpIcon class="feedback-icon" size="18px" @click="emit('feedback', 1)" />
-        <ThumbDownIcon class="feedback-icon" size="18px" @click="emit('feedback', -1)" />
+        <thumb-up-icon class="feedback-icon" size="18px" @click="emit('feedback', 1)" />
+        <thumb-down-icon class="feedback-icon" size="18px" @click="emit('feedback', -1)" />
       </div>
     </div>
     <template v-else>
@@ -18,8 +18,8 @@
           <t-collapse-panel value="0">
             <template #header>
               <div class="think-header">
-                <LoadingIcon v-if="props.thinking && props.message.task_status !== 'canceled'" size="16px" style="color: #007edf" />
-                <CheckCircleIcon v-else size="16px" style="color: #2BA471" />
+                <loading-icon v-if="props.thinking && props.message.task_status !== 'canceled'" size="16px" style="color: #007edf" />
+                <check-circle-icon v-else size="16px" style="color: #2BA471" />
                 <span>{{props.thinking && props.message.task_status !== 'canceled' ? '思考中...' : '思考过程'}}</span>
               </div>
             </template>
@@ -34,8 +34,8 @@
           </t-collapse-panel>
         </t-collapse>
         <div v-if="!props.thinking && props.isLast" class="feedback">
-          <ThumbUpIcon class="feedback-icon" size="18px" @click="emit('feedback', 1)" />
-          <ThumbDownIcon class="feedback-icon" size="18px" @click="emit('feedback', -1)" />
+          <thumb-up-icon class="feedback-icon" size="18px" @click="emit('feedback', 1)" />
+          <thumb-down-icon class="feedback-icon" size="18px" @click="emit('feedback', -1)" />
         </div>
       </div>
     </template>
@@ -47,18 +47,18 @@
         </div>
         <div class="status">
           <template v-if="props.message.status === 'success'">
-            <CheckCircleIcon size="16px" style="color: #2BA471;" />
+            <check-circle-icon size="16px" style="color: #2BA471;" />
             <span>调用成功</span>
           </template>
           <template v-else>
-            <CloseCircleIcon size="16px" style="color: #D54941;" />
+            <close-circle-icon size="16px" style="color: #D54941;" />
             <span>调用失败</span>
           </template>
         </div>
       </div>
       <div v-if="!props.thinking && props.isLast" class="feedback">
-        <ThumbUpIcon class="feedback-icon" size="18px" @click="emit('feedback', 1)" />
-        <ThumbDownIcon class="feedback-icon" size="18px" @click="emit('feedback', -1)" />
+        <thumb-up-icon class="feedback-icon" size="18px" @click="emit('feedback', 1)" />
+        <thumb-down-icon class="feedback-icon" size="18px" @click="emit('feedback', -1)" />
       </div>
     </div>
   </div>
@@ -71,6 +71,8 @@ import { LoadingIcon, CheckCircleIcon, ThumbUpIcon, ThumbDownIcon, CloseCircleIc
 import renderProgressMarkdown from './renderProgressMarkdown';
 import markdownStyles from '@/pages/ai/style/markdown.less?inline';
 import sanitizeHtml from '@/utils/sanitizeHtml';
+
+defineOptions({ name: 'MonitorAgentResult' });
 
 const props = defineProps({
   message: {
@@ -92,7 +94,7 @@ const toolNameStr = ref('');
 const interval = ref<ReturnType<typeof setInterval> | null>(null);
 const thinkMarkdownRef = ref<HTMLElement | null>(null);
 const renderTimer = ref<ReturnType<typeof setTimeout> | null>(null);
-const output = computed(() => props.message.payload?.output)
+const output = computed(() => props.message.payload?.output);
 const lastMdRenderAt = ref(0);
 
 const isThinkHtml = computed(() => {
@@ -143,7 +145,7 @@ const renderThinkMarkdown = async () => {
   if (!el) return;
   const html = renderProgressMarkdown(thinkStr.value || '');
   const htmlContent = `<style>${markdownStyles}</style>${thinkMarkdownOverrides}<div class="markdown-content">${html}</div>`;
-  const shadowRoot = el.shadowRoot;
+  const { shadowRoot } = el;
   if (!shadowRoot) {
     const root = el.attachShadow({ mode: 'open' });
     root.innerHTML = htmlContent;
@@ -189,7 +191,7 @@ const flushThinkMarkdown = () => {
 watch(() => props.isLast, (val) => {
   if (!val) {
     const payload: any = props.message?.payload || {};
-    const think = payload.think;
+    const { think } = payload;
     const tool_name = payload.data?.tool_name;
     thinkStr.value = think || '';
     toolNameStr.value = tool_name ?  `MCP工具调用/${tool_name || ''}` : '';
@@ -198,7 +200,7 @@ watch(() => props.isLast, (val) => {
 });
 onMounted(() => {
   const payload: any = props.message?.payload || {};
-  const think = payload.think;
+  const { think } = payload;
   const tool_name = payload.data?.tool_name;
   if (props.thinking && props.isLast && props.message.task_status !== 'canceled') {
     let charIndex = 0;
@@ -208,7 +210,7 @@ onMounted(() => {
     interval.value = setInterval(() => {
       if (charIndex < newText.length) {
         thinkStr.value += newText.charAt(charIndex);
-        charIndex++;
+        charIndex += 1;
       } else {
         emit('scrollBottom');
         // 打字结束后，强制补一次最终 Markdown 渲染（防止 trailing 还没触发/或 Markdown 语法刚闭合）

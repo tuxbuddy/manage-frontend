@@ -196,8 +196,8 @@ describe('失败收口行语义（issue #12）', () => {
     expect(fromCommandAction(commandAction({ status: 'success' })).canRetry).toBe(false);
     expect(fromCommandAction(commandAction({ status: 'pending' })).canRetry).toBe(false);
     expect(fromCommandAction(commandAction({ status: 'running' })).canRetry).toBe(false);
-    // 结果未知（待对账）也可重跑——它属于失败待处理分组。
-    expect(fromCommandAction(commandAction({ status: 'unknown' })).canRetry).toBe(true);
+    // 结果未知仍在待处理分组，但未拿到真实结果前不能重跑。
+    expect(fromCommandAction(commandAction({ status: 'unknown' })).canRetry).toBe(false);
   });
 
   it('缺 command_id / agent_id 的老记录无法还原参数，不放开重跑', () => {

@@ -61,7 +61,7 @@ import dayjs from 'dayjs';
 import { GLOBAL_TERMS } from '@/config/global';
 
 export default {
-  name: 'index',
+  name: 'ProjectSettings',
   components: { CreateForm },
   data() {
     return {

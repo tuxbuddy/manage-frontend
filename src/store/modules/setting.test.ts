@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { useSettingStore } from './setting';
 
 // tvision-color → @material/material-color-utilities 的 ESM 产物无法在
 // Node 直连解析（无扩展名内部导入），且被测行为不触达品牌色派生逻辑，
@@ -12,9 +13,6 @@ vi.mock('@/utils/color', () => ({
   generateColorMap: vi.fn(() => ({})),
 }));
 
-// setting.ts 只导出 getSettingStore（内部绑定全局 pinia 实例）
-import { getSettingStore } from './setting';
-
 // setting store：控制台主题/布局的唯一状态源（App.vue 与旧布局头共用），
 // 这里只覆盖纯状态行为，不触发 changeMode/changeBrandTheme 的 DOM 副作用。
 describe('setting store', () => {
@@ -23,7 +21,7 @@ describe('setting store', () => {
   });
 
   it('derives sidebar/header visibility from layout', () => {
-    const store = getSettingStore();
+    const store = useSettingStore();
     store.layout = 'side';
     expect(store.showSidebar).toBe(true);
     expect(store.showSidebarLogo).toBe(true);
@@ -36,7 +34,7 @@ describe('setting store', () => {
   });
 
   it('update() applies the full style payload', () => {
-    const store = getSettingStore();
+    const store = useSettingStore();
     store.update({
       showBreadcrumb: false,
       mode: 'dark',
@@ -61,7 +59,7 @@ describe('setting store', () => {
   });
 
   it('toggles compact sidebar, tabs router and setting panel', () => {
-    const store = getSettingStore();
+    const store = useSettingStore();
     const compactBefore = store.isSidebarCompact;
     store.toggleSidebarCompact();
     expect(store.isSidebarCompact).toBe(!compactBefore);
@@ -76,7 +74,7 @@ describe('setting store', () => {
   });
 
   it('addColor merges into colorList without dropping existing entries', () => {
-    const store = getSettingStore();
+    const store = useSettingStore();
     store.addColor({ '#0052d9': ['#f2f7ff'] } as any);
     store.addColor({ '#008858': ['#f3f9f6'] } as any);
     expect(store.colorList['#0052d9']).toEqual(['#f2f7ff']);
@@ -84,7 +82,7 @@ describe('setting store', () => {
   });
 
   it('changeChartColor replaces chart colors wholesale', () => {
-    const store = getSettingStore();
+    const store = useSettingStore();
     store.changeChartColor({ default: '#111', series: ['#222', '#333'] } as any);
     expect(store.chartColors).toEqual({ default: '#111', series: ['#222', '#333'] });
   });

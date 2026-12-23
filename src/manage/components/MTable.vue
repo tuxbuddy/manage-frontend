@@ -27,7 +27,8 @@
     @row-click="(...args: any[]) => emit('row-click', ...args)"
     @sort-change="(sort: unknown) => emit('sort-change', sort)"
   >
-    <el-table-column v-if="selectedRowKeys !== undefined" type="selection" width="44" />
+    <template v-if="$slots.empty" #empty><slot name="empty" /></template>
+    <el-table-column v-if="selectedRowKeys !== undefined" type="selection" width="44" :reserve-selection="reserveSelection" />
     <el-table-column
       v-for="col in columns"
       :key="col.colKey"
@@ -73,6 +74,8 @@ const props = defineProps({
   size: { type: String as PropType<'large' | 'default' | 'small'>, default: 'default' },
   /** TDesign 语义：非空字符串作为空态文案 */
   empty: { type: String, default: '' },
+  /** 仅在调用方管理跨页选择且提供稳定 row-key 时开启。 */
+  reserveSelection: { type: Boolean, default: false },
   /** 传入即启用选择列，值始终为选中 key 数组 */
   selectedRowKeys: { type: Array as PropType<Array<string | number>> },
 });
@@ -83,38 +86,41 @@ const emit = defineEmits<{
   (e: 'sort-change', sort: unknown): void;
 }>();
 
-const tableRef = ref<{ clearSelection: () => void; toggleRowSelection: (row: any, selected?: boolean) => void; getSelectionRows: () => any[] } | null>(null);
+interface TableSelection {
+  toggleRowSelection: (row: Record<string, any>, selected?: boolean) => void;
+  getSelectionRows: () => Record<string, any>[];
+}
+const tableRef = ref<TableSelection | null>(null);
 
 function keyOf(row: Record<string, any>): string | number {
   return row?.[props.rowKey] ?? (row?.id as string | number);
 }
 
-// 外部清选/回显同步到 EP selection（emitKeys 由 selection-change 承担，这里静默）
-watch(
-  () => props.selectedRowKeys,
-  async (keys) => {
-    if (keys === undefined || !tableRef.value) return;
-    const want = new Set(keys);
-    const table = tableRef.value;
-    const selected = table.getSelectionRows() as Record<string, any>[];
-    const selectedKeys = new Set(selected.map(keyOf));
-    const wants = props.data.filter((row) => want.has(keyOf(row)));
-    const wantedKeys = new Set(wants.map(keyOf));
-    let dirty = false;
+// 回显和外部清选只更新表格，不能把中间状态当成用户勾选再发回父组件。
+let syncing = false;
+function syncSelection() {
+  const table = tableRef.value;
+  if (!table || props.selectedRowKeys === undefined) return;
+  const want = new Set(props.selectedRowKeys);
+  const selected = table.getSelectionRows();
+  const selectedKeys = new Set(selected.map(keyOf));
+  syncing = true;
+  try {
     selected.forEach((row) => {
-      if (!want.has(keyOf(row))) {
-        table.toggleRowSelection(row, false);
-        dirty = true;
-      }
+      if (!want.has(keyOf(row))) table.toggleRowSelection(row, false);
     });
-    if (!dirty && [...wantedKeys].every((k) => selectedKeys.has(k)) && selected.length === wants.length) return;
-    table.clearSelection();
-    wants.forEach((row) => table.toggleRowSelection(row, true));
-  },
-  { deep: true },
-);
+    props.data.forEach((row) => {
+      if (want.has(keyOf(row)) && !selectedKeys.has(keyOf(row))) table.toggleRowSelection(row, true);
+    });
+  } finally {
+    syncing = false;
+  }
+}
+
+watch(() => props.selectedRowKeys, syncSelection, { deep: true, flush: 'post' });
+watch([tableRef, () => props.reserveSelection ? props.data : undefined], syncSelection, { flush: 'post' });
 
 function onSelectionChange(rows: Record<string, any>[]) {
-  emit('select-change', rows.map(keyOf));
+  if (!syncing) emit('select-change', rows.map(keyOf));
 }
 </script>

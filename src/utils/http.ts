@@ -1,6 +1,6 @@
 import axios from 'axios';
 import router from '@/router';
-import { emitter } from './eventBus';
+import emitter from './eventBus';
 import { getUserStore } from '@/store/modules/user';
 import { getModuleId } from '@/utils/func';
 

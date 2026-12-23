@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <ToolBox>
+    <tool-box>
       <template #left>
         <span class="relay-title">中继管理</span>
         <el-button plain :loading="loading" @click="load">
@@ -12,7 +12,7 @@
           新建中继节点
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
     <el-alert type="info">
       通用多跳中继：A 无法直达 D 时按层级前缀逐跳转发（A → B → C → D）。每跳 mTLS + yamux
@@ -40,14 +40,14 @@
       </div>
     </div>
 
-    <SearchBox :show-query="false">
+    <search-box :show-query="false">
       <el-form-item label="状态">
         <el-select v-model="statusFilter" clearable :options="statusOptions" style="width: 160px"/>
       </el-form-item>
       <el-form-item label="关键字">
         <el-input v-model="keyword" clearable placeholder="名称 / node_id / 主机" style="width: 240px"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <div v-loading="loading">
       <el-empty
@@ -695,6 +695,8 @@ import {
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
 
+defineOptions({ name: 'ManageRelay' });
+
 interface LinkFormRow {
   peer_id: string;
   addr: string;
@@ -1048,6 +1050,81 @@ function setTaskState(nodeId: number, state: TaskTrackState) {
   taskStates.value = { ...taskStates.value, [nodeId]: state };
 }
 
+async function loadIngress() {
+  if (!projectId.value) return;
+  ingressLoading.value = true;
+  try {
+    const data = await relayApi.getIngress(projectId.value);
+    const cfg = data.ingress;
+    ingressForm.enabled = cfg.enabled === true;
+    ingressForm.node_id = cfg.node_id || '';
+    ingressForm.listen = cfg.listen || '';
+    ingressForm.links_text = (cfg.links || [])
+      .map((link) => [link.peer_id, link.addr, link.dial || 'self'].join(' '))
+      .join('\n');
+    ingressForm.ca_file = cfg.tls?.ca_file || '';
+    ingressForm.cert_file = cfg.tls?.cert_file || '';
+    ingressForm.key_file = cfg.tls?.key_file || '';
+    ingressForm.server_name = cfg.tls?.server_name || '';
+    ingressForm.verify_identity = cfg.tls?.verify_identity === true;
+    ingressForm.crl_file = cfg.tls?.crl_file || '';
+  } catch (error: any) {
+    notifyError(error, '加载内置入口配置失败');
+  } finally {
+    ingressLoading.value = false;
+  }
+}
+
+async function loadACL() {
+  if (!projectId.value) return;
+  try {
+    const data = await relayApi.listACL(projectId.value);
+    aclRules.value = data.list || [];
+  } catch (error: any) {
+    notifyError(error, '加载 ACL 规则失败');
+  }
+}
+
+async function loadOpenAudit() {
+  if (!projectId.value) return;
+  auditLoading.value = true;
+  try {
+    const data = await relayApi.openAudit(projectId.value, {
+      node_id: auditFilter.node_id.trim(),
+      result: auditFilter.result,
+      page: 1,
+      page_size: 50,
+    });
+    auditRows.value = data.list || [];
+    auditTotal.value = data.total || 0;
+  } catch (error: any) {
+    notifyError(error, '加载 OPEN 审计失败');
+  } finally {
+    auditLoading.value = false;
+  }
+}
+
+async function load() {
+  if (!projectId.value) return;
+  loading.value = true;
+  try {
+    const data = await relayApi.list(projectId.value);
+    rows.value = data.list || [];
+    certIssuanceEnabled.value = data.cert_issuance_enabled === true;
+    aclEnabled.value = data.acl_enabled === true;
+    auditEnabled.value = data.audit_enabled === true;
+    ingressEnabled.value = data.ingress_enabled === true;
+    syncRuntimePolling();
+    if (aclEnabled.value) await loadACL();
+    if (auditEnabled.value) await loadOpenAudit();
+    if (ingressEnabled.value) await loadIngress();
+  } catch (error: any) {
+    notifyError(error, '加载中继节点失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
 function trackTask(nodeId: number, taskId: number) {
   stopTaskPoller(nodeId);
   // 2s 轮询任务状态；失败退避重试而非一次失败就放弃跟踪（issue #23），
@@ -1086,15 +1163,15 @@ function trackTask(nodeId: number, taskId: number) {
 
 function taskStatusLabel(status: string): string {
   switch (status) {
-    case 'pending': return '等待执行';
-    case 'running': return '执行中';
-    case 'success': return '下发成功';
-    case 'failed': return '下发失败';
-    case 'partial_success': return '部分成功';
-    case 'timeout': return '执行超时';
-    case 'canceled': return '已取消';
-    case 'unknown': return '状态未知';
-    default: return status || '未知';
+  case 'pending': return '等待执行';
+  case 'running': return '执行中';
+  case 'success': return '下发成功';
+  case 'failed': return '下发失败';
+  case 'partial_success': return '部分成功';
+  case 'timeout': return '执行超时';
+  case 'canceled': return '已取消';
+  case 'unknown': return '状态未知';
+  default: return status || '未知';
   }
 }
 
@@ -1119,25 +1196,25 @@ function goTaskDetail(row: RelayNode) {
 }
 
 function pluginStatusLabel(row: RelayNode): string {
-  const plugin = row.plugin;
+  const { plugin } = row;
   if (!plugin?.reported) return '未上报';
   if (plugin.running) return '运行中';
   switch (plugin.status) {
-    case 'disabled':
-      return '已停用';
-    case 'failed':
-      return '失败';
-    case 'crashloop':
-      return '崩溃熔断';
-    case 'backoff':
-      return '重启中';
-    default:
-      return row.enabled ? '未运行' : '已停用';
+  case 'disabled':
+    return '已停用';
+  case 'failed':
+    return '失败';
+  case 'crashloop':
+    return '崩溃熔断';
+  case 'backoff':
+    return '重启中';
+  default:
+    return row.enabled ? '未运行' : '已停用';
   }
 }
 
 function pluginStatusTheme(row: RelayNode): string {
-  const plugin = row.plugin;
+  const { plugin } = row;
   if (!plugin?.reported) return 'info';
   if (plugin.running) return 'success';
   if (plugin.status === 'failed' || plugin.status === 'crashloop') return 'danger';
@@ -1145,44 +1222,17 @@ function pluginStatusTheme(row: RelayNode): string {
   return 'info';
 }
 
-async function loadIngress() {
-  if (!projectId.value) return;
-  ingressLoading.value = true;
-  try {
-    const data = await relayApi.getIngress(projectId.value);
-    const cfg = data.ingress;
-    ingressForm.enabled = cfg.enabled === true;
-    ingressForm.node_id = cfg.node_id || '';
-    ingressForm.listen = cfg.listen || '';
-    ingressForm.links_text = (cfg.links || [])
-      .map((link) => [link.peer_id, link.addr, link.dial || 'self'].join(' '))
-      .join('\n');
-    ingressForm.ca_file = cfg.tls?.ca_file || '';
-    ingressForm.cert_file = cfg.tls?.cert_file || '';
-    ingressForm.key_file = cfg.tls?.key_file || '';
-    ingressForm.server_name = cfg.tls?.server_name || '';
-    ingressForm.verify_identity = cfg.tls?.verify_identity === true;
-    ingressForm.crl_file = cfg.tls?.crl_file || '';
-  } catch (error: any) {
-    notifyError(error, '加载内置入口配置失败');
-  } finally {
-    ingressLoading.value = false;
-  }
-}
-
 async function submitIngress() {
   if (ingressSaving.value || !projectId.value) return;
-  const links = [];
-  for (const rawLine of ingressForm.links_text.split('\n')) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    const parts = line.split(/\s+/);
-    if (parts.length < 2) {
-      MessagePlugin.warning('Links 每行格式：peer_id addr [dial]，如 /chain/a 10.60.226.43:19443 self');
-      return;
-    }
-    links.push({ peer_id: parts[0], addr: parts[1], dial: parts[2] || 'self' });
+  const rows = ingressForm.links_text.split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.split(/\s+/));
+  if (rows.some((parts) => parts.length < 2)) {
+    MessagePlugin.warning('Links 每行格式：peer_id addr [dial]，如 /chain/a 10.60.226.43:19443 self');
+    return;
   }
+  const links = rows.map(([peer_id, addr, dial = 'self']) => ({ peer_id, addr, dial }));
   ingressSaving.value = true;
   try {
     await relayApi.updateIngress(projectId.value, {
@@ -1205,35 +1255,6 @@ async function submitIngress() {
     notifyError(error, '保存内置入口配置失败');
   } finally {
     ingressSaving.value = false;
-  }
-}
-
-async function loadACL() {
-  if (!projectId.value) return;
-  try {
-    const data = await relayApi.listACL(projectId.value);
-    aclRules.value = data.list || [];
-  } catch (error: any) {
-    notifyError(error, '加载 ACL 规则失败');
-  }
-}
-
-async function loadOpenAudit() {
-  if (!projectId.value) return;
-  auditLoading.value = true;
-  try {
-    const data = await relayApi.openAudit(projectId.value, {
-      node_id: auditFilter.node_id.trim(),
-      result: auditFilter.result,
-      page: 1,
-      page_size: 50,
-    });
-    auditRows.value = data.list || [];
-    auditTotal.value = data.total || 0;
-  } catch (error: any) {
-    notifyError(error, '加载 OPEN 审计失败');
-  } finally {
-    auditLoading.value = false;
   }
 }
 
@@ -1305,27 +1326,6 @@ async function loadAgents() {
     if (result.capped) MessagePlugin.warning(`节点超过 ${result.items.length} 台，主机下拉仅显示前 ${result.items.length} 台`);
   } catch (error: any) {
     notifyError(error, '加载主机列表失败');
-  }
-}
-
-async function load() {
-  if (!projectId.value) return;
-  loading.value = true;
-  try {
-    const data = await relayApi.list(projectId.value);
-    rows.value = data.list || [];
-    certIssuanceEnabled.value = data.cert_issuance_enabled === true;
-    aclEnabled.value = data.acl_enabled === true;
-    auditEnabled.value = data.audit_enabled === true;
-    ingressEnabled.value = data.ingress_enabled === true;
-    syncRuntimePolling();
-    if (aclEnabled.value) await loadACL();
-    if (auditEnabled.value) await loadOpenAudit();
-    if (ingressEnabled.value) await loadIngress();
-  } catch (error: any) {
-    notifyError(error, '加载中继节点失败');
-  } finally {
-    loading.value = false;
   }
 }
 

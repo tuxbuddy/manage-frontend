@@ -86,15 +86,6 @@ export default {
       detailData: null,
     };
   },
-  async mounted() {
-    await this.initData(true);
-    this.$nextTick(() => {
-      this.initTimer();
-    });
-  },
-  beforeUnmount() {
-    clearInterval(this.intervalTimer);
-  },
   computed: {
     // 输出内容优先 output；历史误存 FAILED 时后端可能只填 msg
     displayOutput() {
@@ -111,6 +102,15 @@ export default {
       if (this.looksLikeCommandOutput(msg) && !output) return '';
       return msg;
     },
+  },
+  async mounted() {
+    await this.initData(true);
+    this.$nextTick(() => {
+      this.initTimer();
+    });
+  },
+  beforeUnmount() {
+    clearInterval(this.intervalTimer);
   },
   methods: {
     initTimer() {
@@ -150,7 +150,7 @@ export default {
       return String(str).replace(/\\n/g, '\n').replace(/\\r/g, '\r');
     },
     looksLikeCommandOutput(text) {
-        return /sysdiagnose:(success|failed)/i.test(text) || text.includes('icmp_seq=') || text.includes('packets transmitted');
+      return /sysdiagnose:(success|failed)/i.test(text) || text.includes('icmp_seq=') || text.includes('packets transmitted');
     },
   },
 };

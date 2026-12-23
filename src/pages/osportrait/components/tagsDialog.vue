@@ -107,10 +107,12 @@ const fetchOptions = async () => {
       )];
       return;
     }
-    options.value = values.map(item => ({
-      label: first.tag_name === 'cpu_id' ? `CPU${item}` : (first.tag_name === 'period' ? `${item}分钟` : item),
-      value: item,
-    }));
+    options.value = values.map((item) => {
+      let label = item;
+      if (first.tag_name === 'cpu_id') label = `CPU${item}`;
+      if (first.tag_name === 'period') label = `${item}分钟`;
+      return { label, value: item };
+    });
     if (tag_name === 'period') {
       options.value.sort((a, b) => Number(a.value) - Number(b.value));
     } else {
@@ -118,7 +120,7 @@ const fetchOptions = async () => {
         const isANum = /^\d+$/.test(a.value);
         const isBNum = /^\d+$/.test(b.value);
         if (!isANum && !isBNum) return a.value.localeCompare(b.value);
-        if (isANum && isBNum) return parseInt(a.value) - parseInt(b.value);
+        if (isANum && isBNum) return parseInt(a.value, 10) - parseInt(b.value, 10);
         return isANum ? 1 : -1;
       });
     }

@@ -55,6 +55,7 @@ describe('planCounterChunks', () => {
     const to2 = to1 + CHUNK;
     const plans1 = planCounterChunks(to1 - 86_400, to1, CHUNK, MAX);
     const plans2 = planCounterChunks(to2 - 86_400, to2, CHUNK, MAX);
+    expect(plans2[0].start - plans1[0].start).toBe(CHUNK);
     expect(plans2[plans2.length - 1].end).toBe(to2);
     expect(plans2[0].start).toBeLessThanOrEqual(to2 - 86_400);
   });

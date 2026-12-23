@@ -1,6 +1,8 @@
-class ConcurrencyQueue {
+export class ConcurrencyQueue {
   private max: number;
+
   private running = 0;
+
   private queue: Array<() => void> = [];
 
   constructor(max: number) {
@@ -10,13 +12,13 @@ class ConcurrencyQueue {
   run<T>(fn: () => Promise<T>): Promise<T> {
     return new Promise((resolve, reject) => {
       const execute = async () => {
-        this.running++;
+        this.running += 1;
         try {
           resolve(await fn());
         } catch (e) {
           reject(e);
         } finally {
-          this.running--;
+          this.running -= 1;
           if (this.queue.length > 0) {
             this.queue.shift()!();
           }

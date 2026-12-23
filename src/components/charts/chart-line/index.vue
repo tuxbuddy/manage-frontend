@@ -20,6 +20,8 @@ import {
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
+defineOptions({ name: 'LineChart' });
+
 // 注册必要组件
 echarts.use([
   LineChart,
@@ -60,19 +62,6 @@ const chartInstance = shallowRef(null);
 const containerRef = computed(() => document.getElementById(props.id));
 const setting = computed(() => getSettingStore());
 
-// 初始化图表
-const initChart = () => {
-  if (!containerRef.value) return;
-
-  chartInstance.value = echarts.init(containerRef.value);
-  // 绑定 dataZoom 事件（含防抖）
-  chartInstance.value.on('dataZoom', debounce(handlerDataZoom, 750));
-  // 绑定点击事件
-  chartInstance.value.on('click', handlerClick);
-  updateChart();
-  emit('chart-mounted', chartInstance.value); // 抛出实例供父组件使用
-};
-
 // 更新图表配置
 const updateChart = () => {
   if (!chartInstance.value) return;
@@ -84,8 +73,6 @@ const updateChart = () => {
   ); // 使用 true 清空旧配置
 };
 
-// 自适应窗口大小
-const resizeHandler = () => chartInstance.value?.resize();
 const handlerDataZoom = ({ start, end }) => {
   emit('dataZoomChange', { chart: chartInstance, start, end });
 };
@@ -103,6 +90,22 @@ const handlerClick = (params) => {
     value: params.value,
   });
 };
+
+// 初始化图表
+const initChart = () => {
+  if (!containerRef.value) return;
+
+  chartInstance.value = echarts.init(containerRef.value);
+  // 绑定 dataZoom 事件（含防抖）
+  chartInstance.value.on('dataZoom', debounce(handlerDataZoom, 750));
+  // 绑定点击事件
+  chartInstance.value.on('click', handlerClick);
+  updateChart();
+  emit('chart-mounted', chartInstance.value); // 抛出实例供父组件使用
+};
+
+// 自适应窗口大小
+const resizeHandler = () => chartInstance.value?.resize();
 
 // 生命周期处理
 onMounted(() => {

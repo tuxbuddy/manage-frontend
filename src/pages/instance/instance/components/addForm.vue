@@ -176,14 +176,12 @@ const pickerColumns = [
 const filteredCandidates = computed(() => {
   const kw = pickerKeyword.value.trim().toLowerCase();
   if (!kw) return candidates.value;
-  return candidates.value.filter((row) => {
-    return (
-      (row.ip || '').toLowerCase().includes(kw) ||
+  return candidates.value.filter((row) => (
+    (row.ip || '').toLowerCase().includes(kw) ||
       (row.asset_id || '').toLowerCase().includes(kw) ||
       (row.os_name || '').toLowerCase().includes(kw) ||
       (row.clusters || []).some((c: string) => c.toLowerCase().includes(kw))
-    );
-  });
+  ));
 });
 
 const onCreateCancel = () => emit('close');
@@ -196,13 +194,11 @@ const onPickerSelect = (selectedKeys: Array<string | number>) => {
   formData.value.selected_ips = selectedKeys.map((k) => String(k));
 };
 
-const pickerIpValidator = () => {
-  return new Promise((resolve) => {
-    if (formData.value.selected_ips.length === 0) {
-      return resolve({ result: false, message: `请至少勾选一台${GLOBAL_TERMS.INSTANCE}`, type: 'error' });
-    }
-    return resolve({ result: true });
-  });
+const pickerIpValidator = async () => {
+  if (formData.value.selected_ips.length === 0) {
+    return { result: false, message: `请至少勾选一台${GLOBAL_TERMS.INSTANCE}`, type: 'error' };
+  }
+  return { result: true };
 };
 
 const rules = computed(() => ({
@@ -221,6 +217,15 @@ const onQueryClusterData = async () => {
       clusterOptions.value = [];
       MessagePlugin.error(error.msg);
     });
+};
+
+// 从一条 mapping 记录中解析出对应的 cluster 名称
+const resolveClusterName = (row: any): string => {
+  if (!row || typeof row.projects === 'string') return '';
+  const project = row.projects?.[0];
+  if (!project?.clusters) return '';
+  const hit = project.clusters.find((c: any) => String(c.cluster_id) === String(row.cluster_id));
+  return hit?.cluster_name || '';
 };
 
 // 候选主机来源 = 当前项目下所有已上报主机（按 IP 去重）。
@@ -263,15 +268,6 @@ const fetchCandidates = async () => {
   } finally {
     pickerLoading.value = false;
   }
-};
-
-// 从一条 mapping 记录中解析出对应的 cluster 名称
-const resolveClusterName = (row: any): string => {
-  if (!row || typeof row.projects === 'string') return '';
-  const project = row.projects?.[0];
-  if (!project?.clusters) return '';
-  const hit = project.clusters.find((c: any) => String(c.cluster_id) === String(row.cluster_id));
-  return hit?.cluster_name || '';
 };
 
 const onSubmit = ({ validateResult }: any) => {

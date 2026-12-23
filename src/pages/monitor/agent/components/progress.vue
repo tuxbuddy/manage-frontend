@@ -26,6 +26,8 @@ import { ref, watch, onMounted } from 'vue';
 import markdownStyles from '@/pages/ai/style/markdown.less?inline';
 import renderProgressMarkdown from './renderProgressMarkdown';
 
+defineOptions({ name: 'MonitorAgentProgress' });
+
 const props = defineProps({
   visible: {
     type: Boolean,
@@ -48,6 +50,28 @@ const emit = defineEmits(['share', 'backNew']);
 const markDownTextRef = ref<HTMLElement | null>(null);
 const loading = ref(false);
 const markDownText = ref('');
+
+const initPage = (content) => {
+  loading.value = true;
+  try {
+    markDownText.value = renderProgressMarkdown(content || '');
+    // 通过组件自身 ref 定位节点：此前用全局固定 id + document.querySelector，
+    // 同页多个进展组件会命中第一个节点（Shadow DOM 串实例）或空引用崩溃。
+    const input = markDownTextRef.value;
+    if (!input) return;
+    const htmlContent = `<style>${markdownStyles}</style><div class="markdown-content">${markDownText.value}</div>`;
+    const { shadowRoot } = input;
+    if (!shadowRoot) {
+      const inputRoot = input.attachShadow({ mode: 'open' });
+      inputRoot.innerHTML = htmlContent;
+    } else {
+      shadowRoot.innerHTML = htmlContent;
+    }
+  } finally {
+    loading.value = false;
+  }
+};
+
 watch(
   () => props.visible,
   (val) => {
@@ -64,27 +88,6 @@ watch(
     }
   },
 );
-
-const initPage = (content) => {
-  loading.value = true;
-  try {
-    markDownText.value = renderProgressMarkdown(content || '');
-    // 通过组件自身 ref 定位节点：此前用全局固定 id + document.querySelector，
-    // 同页多个进展组件会命中第一个节点（Shadow DOM 串实例）或空引用崩溃。
-    const input = markDownTextRef.value;
-    if (!input) return;
-    const htmlContent = `<style>${markdownStyles}</style><div class="markdown-content">${markDownText.value}</div>`;
-    const shadowRoot = input.shadowRoot;
-    if (!shadowRoot) {
-      const inputRoot = input.attachShadow({ mode: 'open' });
-      inputRoot.innerHTML = htmlContent;
-    } else {
-      shadowRoot.innerHTML = htmlContent;
-    }
-  } finally {
-    loading.value = false;
-  }
-};
 
 
 onMounted(() => {

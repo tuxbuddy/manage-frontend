@@ -26,7 +26,7 @@ export const METRIC_UNIT_DIVISOR: Record<string, number> = {
 /** 对单个数值做换算；未配置的 metric 原样返回。 */
 export function convertValue(metricName: string, raw: number | string | null | undefined): number {
   const v = Number(raw);
-  if (!isFinite(v)) return 0;
+  if (!Number.isFinite(v)) return 0;
   const divisor = METRIC_UNIT_DIVISOR[metricName];
   return divisor ? v / divisor : v;
 }
@@ -38,14 +38,14 @@ export function convertValue(metricName: string, raw: number | string | null | u
  */
 export function convertSeriesData(items: any[]): void {
   if (!items || !Array.isArray(items)) return;
-  for (const it of items) {
+  items.forEach((it) => {
     const divisor = METRIC_UNIT_DIVISOR[it?.metric_name];
-    if (!divisor || !Array.isArray(it?.data_series)) continue;
+    if (!divisor || !Array.isArray(it?.data_series)) return;
     it.data_series = it.data_series.map((v: any) => {
       const n = Number(v);
-      return isFinite(n) ? n / divisor : 0;
+      return Number.isFinite(n) ? n / divisor : 0;
     });
-  }
+  });
 }
 
 /**
@@ -56,7 +56,7 @@ export function convertSeriesData(items: any[]): void {
  * 输入的 value 必须是「已经按 convert_unit 换算过」之后的数值。
  */
 export function formatValueWithUnit(value: number | null | undefined, unit: string): { value: string; unit: string } {
-  if (value == null || isNaN(Number(value))) {
+  if (value == null || Number.isNaN(Number(value))) {
     return { value: '--', unit: unit || '' };
   }
   let v = Number(value);
@@ -67,16 +67,16 @@ export function formatValueWithUnit(value: number | null | undefined, unit: stri
   if (idx >= 0) {
     while (Math.abs(v) >= 1024 && idx < ladder.length - 1) {
       v /= 1024;
-      idx++;
+      idx += 1;
     }
     while (Math.abs(v) > 0 && Math.abs(v) < 1 && idx > 0) {
       v *= 1024;
-      idx--;
+      idx -= 1;
     }
     u = ladder[idx];
   }
 
   const abs = Math.abs(v);
-  const digits = abs >= 100 ? 1 : abs >= 10 ? 2 : 2;
+  const digits = abs >= 100 ? 1 : 2;
   return { value: v.toFixed(digits), unit: u };
 }

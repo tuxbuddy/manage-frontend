@@ -162,6 +162,36 @@ const paddingRight = 12;
 const paddingTop = 10;
 const paddingBottom = 10;
 
+const allPoints = computed(() => props.series.flatMap((item) => item.points));
+
+const bounds = computed(() => {
+  const values = allPoints.value.map((point) => point.value).filter((value) => Number.isFinite(value));
+  if (!values.length) return { min: 0, max: 1 };
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  if (props.percentAxis) {
+    // 百分比指标以 0 为基线，但上限跟随数据自适应：
+    // 固定 0~100 会把「CPU 只有 6%」的曲线压成一条直线，看不出任何趋势。
+    const ceiling = Math.max(max * 1.15, 1);
+    return { min: 0, max: Math.min(100, Math.ceil(ceiling)) };
+  }
+  const span = max - min;
+  if (span <= 0) {
+    // 单值序列：留出上下留白，避免线贴边。
+    const pad = Math.abs(max) > 0 ? Math.abs(max) * 0.1 : 1;
+    return { min: max - pad, max: max + pad };
+  }
+  return { min: min - span * 0.08, max: max + span * 0.12 };
+});
+
+// 纵轴刻度取值（不含位置与文案），左侧留白需要先知道最宽标签有多长。
+const yTickValues = computed(() => {
+  const { min, max } = bounds.value;
+  const count = 4;
+  const step = (max - min) / count;
+  return Array.from({ length: count + 1 }, (_, index) => min + step * index);
+});
+
 // 左侧留白按最宽的纵轴刻度动态计算，保证长数值不会被裁掉。
 const paddingLeft = computed(() => {
   const labels = yTickValues.value.map((value) => props.format(value));
@@ -191,44 +221,10 @@ onBeforeUnmount(() => {
 
 const hover = ref<{ x: number; time: string; rows: Array<{ label: string; color: string; text: string }> } | null>(null);
 
-const primary = computed(() => {
-  if (props.primaryKey) {
-    const found = props.series.find((item) => item.key === props.primaryKey);
-    if (found) return found;
-  }
-  // 没有指定主序列时，取点数最多的那条。
-  return props.series.reduce<ChartSeries | null>((best, item) => {
-    if (!best || item.points.length > best.points.length) return item;
-    return best;
-  }, null);
-});
-
 const legendItems = computed(() => props.series.map((item, index) => ({
   label: item.label,
   color: item.active || index === 0 ? props.color : CHART_COLORS[index % CHART_COLORS.length],
 })));
-
-const allPoints = computed(() => props.series.flatMap((item) => item.points));
-
-const bounds = computed(() => {
-  const values = allPoints.value.map((point) => point.value).filter((value) => Number.isFinite(value));
-  if (!values.length) return { min: 0, max: 1 };
-  const max = Math.max(...values);
-  const min = Math.min(...values);
-  if (props.percentAxis) {
-    // 百分比指标以 0 为基线，但上限跟随数据自适应：
-    // 固定 0~100 会把「CPU 只有 6%」的曲线压成一条直线，看不出任何趋势。
-    const ceiling = Math.max(max * 1.15, 1);
-    return { min: 0, max: Math.min(100, Math.ceil(ceiling)) };
-  }
-  const span = max - min;
-  if (span <= 0) {
-    // 单值序列：留出上下留白，避免线贴边。
-    const pad = Math.abs(max) > 0 ? Math.abs(max) * 0.1 : 1;
-    return { min: max - pad, max: max + pad };
-  }
-  return { min: min - span * 0.08, max: max + span * 0.12 };
-});
 
 const plotWidth = computed(() => chartWidth.value - paddingLeft.value - paddingRight);
 const plotHeight = chartHeight - paddingTop - paddingBottom;
@@ -260,14 +256,6 @@ const lines = computed(() => props.series.map((item, index) => ({
     .map((point) => `${xOf(point.ts).toFixed(1)},${yOf(point.value).toFixed(1)}`)
     .join(' '),
 })));
-
-// 纵轴刻度取值（不含位置与文案），左侧留白需要先知道最宽标签有多长。
-const yTickValues = computed(() => {
-  const { min, max } = bounds.value;
-  const count = 4;
-  const step = (max - min) / count;
-  return Array.from({ length: count + 1 }, (_, index) => min + step * index);
-});
 
 const yTicks = computed(() => yTickValues.value.map((value) => ({
   value,
@@ -304,12 +292,26 @@ const avgText = computed(() => (Number.isFinite(stats.value.avg) ? props.format(
 // 百分比指标的峰值分级（对齐原版：>=90 红、>=70 橙）。
 const levelClass = computed(() => {
   if (!props.percentAxis) return '';
-  const max = stats.value.max;
+  const { max } = stats.value;
   if (!Number.isFinite(max)) return '';
   if (max >= 90) return 'danger';
   if (max >= 70) return 'warn';
   return '';
 });
+
+function nearestPoint(points: SeriesPoint[], targetX: number): SeriesPoint | null {
+  if (!points.length) return null;
+  let best: SeriesPoint | null = null;
+  let bestDist = Infinity;
+  points.forEach((point) => {
+    const dist = Math.abs(xOf(point.ts) - targetX);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = point;
+    }
+  });
+  return best;
+}
 
 const hoverDots = computed(() => {
   if (!hover.value) return [];
@@ -335,20 +337,6 @@ const tooltipLeft = computed(() => {
   const ratio = (hover.value.x - paddingLeft.value) / plotWidth.value;
   return ratio > 0.6 ? Math.max(hover.value.x - 190, 4) : hover.value.x + 12;
 });
-
-function nearestPoint(points: SeriesPoint[], targetX: number): SeriesPoint | null {
-  if (!points.length) return null;
-  let best: SeriesPoint | null = null;
-  let bestDist = Infinity;
-  points.forEach((point) => {
-    const dist = Math.abs(xOf(point.ts) - targetX);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = point;
-    }
-  });
-  return best;
-}
 
 function onMove(event: MouseEvent) {
   const target = event.currentTarget as HTMLElement;

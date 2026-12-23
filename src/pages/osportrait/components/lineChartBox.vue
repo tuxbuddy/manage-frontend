@@ -137,10 +137,10 @@ const selectOne: any = computed(() => {
 const tagItem: any = computed(() => {
   if (selectOne.value.metric_name === 'cpu_load') return { theme: 'default', name: '负载区间' };
   switch (selectOne.value.group_name) {
-    case 'CPU': return { theme: 'warning', name: '支持CPU ID维度' };
-    case 'IO':  return { theme: 'success', name: '支持设备维度' };
-    case 'Net': return { theme: 'primary', name: '支持网络设备维度' };
-    default:    return { theme: 'default', name: '无' };
+  case 'CPU': return { theme: 'warning', name: '支持CPU ID维度' };
+  case 'IO':  return { theme: 'success', name: '支持设备维度' };
+  case 'Net': return { theme: 'primary', name: '支持网络设备维度' };
+  default:    return { theme: 'default', name: '无' };
   }
 });
 
@@ -160,7 +160,7 @@ const TOP_N = 6;
 const unitIsPercent = computed(() => selectOne.value.unit === '%');
 const statusLevel = computed(() => {
   const m = Number(analyzeData.value?.maxVal);
-  if (!unitIsPercent.value || isNaN(m)) return 'ok';
+  if (!unitIsPercent.value || Number.isNaN(m)) return 'ok';
   if (m >= 90) return 'danger';
   if (m >= 70) return 'warn';
   return 'ok';
@@ -168,23 +168,13 @@ const statusLevel = computed(() => {
 const maxLevel = computed(() => {
   if (!unitIsPercent.value) return '';
   const m = Number(analyzeData.value?.maxVal);
-  if (isNaN(m)) return '';
+  if (Number.isNaN(m)) return '';
   if (m >= 90) return 'danger';
   if (m >= 70) return 'warn';
   return '';
 });
 
 const unitSuffix = computed(() => selectOne.value.unit ? ` ${selectOne.value.unit}` : '');
-
-// 数据变化时重渲染。viewMode 现在不参与前端聚合（仅作为 emit 给父组件的触发器），
-// 所以这里只 watch props.data.data 引用变化即可。
-watch(
-  () => props.data.data,
-  () => {
-    initLineOptions();
-  },
-  { deep: true }
-);
 
 // 多线模式调色板：对比度优先。原本采用同色蓝调（#0052d9 → #e8edfc）虽然视觉协调，
 // 但相邻的 1/5/15 min 负载、几个网卡这种场景几乎区分不出来，用户反馈"颜色太相近"。
@@ -234,13 +224,13 @@ function buildMaxMark(unit = '', coord?: [number, number]) {
         if (explicitValue !== null) {
           v = explicitValue;
         } else if (Array.isArray(p.value)) {
-          v = p.value[1];
+          [, v] = p.value;
         } else {
           v = p.value;
         }
         const num = Number(v);
-        if (isNaN(num)) return '';
-        return `${num.toFixed(2)}${unit ? ' ' + unit : ''}`;
+        if (Number.isNaN(num)) return '';
+        return `${num.toFixed(2)}${unit ? ` ${unit}` : ''}`;
       },
       color: '#e34d59',
       fontSize: 11,
@@ -262,8 +252,8 @@ function buildMaxMark(unit = '', coord?: [number, number]) {
 // 计算当前 / 最大 / 最小 / 平均 + 时间戳
 function summarize(times: number[], values: number[]) {
   if (!values.length) return null;
-  let maxVal = -Infinity, minVal = Infinity, sum = 0;
-  let maxIdx = 0, minIdx = 0;
+  let maxVal = -Infinity; let minVal = Infinity; let sum = 0;
+  let maxIdx = 0; let minIdx = 0;
   values.forEach((v, i) => {
     if (v > maxVal) { maxVal = v; maxIdx = i; }
     if (v < minVal) { minVal = v; minIdx = i; }
@@ -278,6 +268,19 @@ function summarize(times: number[], values: number[]) {
     minTime: fmt(times[minIdx]),
     avg: (sum / values.length).toFixed(2),
   };
+}
+
+// 多维度曲线按时间点取平均，缺失样本不计入分母。
+function averageAt(data: Array<{ data_series: unknown[] }>, index: number): number {
+  let sum = 0;
+  let count = 0;
+  data.forEach((series) => {
+    const value = series.data_series[index];
+    if (value == null) return;
+    sum += Number(value);
+    count += 1;
+  });
+  return count ? sum / count : 0;
 }
 
 /** 生成原有指标图表配置，容量数据使用已排除光盘设备的序列。 */
@@ -337,7 +340,7 @@ function initLineOptions() {
     renderData.forEach((s: any, sIdx: number) => {
       s.data_series.forEach((v: any, dIdx: number) => {
         const num = Number(v);
-        if (!isNaN(num) && num > gMax) {
+        if (!Number.isNaN(num) && num > gMax) {
           gMax = num; gSIdx = sIdx; gDIdx = dIdx;
         }
       });
@@ -352,12 +355,7 @@ function initLineOptions() {
   // 与卡片底部 4 个统计（当前/最大/最小/平均）的语义保持一致。
   let summary: any;
   if (multi) {
-    const aggValues = new Array(N);
-    for (let i = 0; i < N; i++) {
-      let sum = 0; let cnt = 0;
-      for (const s of data) { const v = s.data_series[i]; if (v != null) { sum += Number(v); cnt++; } }
-      aggValues[i] = cnt > 0 ? sum / cnt : 0;
-    }
+    const aggValues = Array.from({ length: N }, (_, index) => averageAt(data, index));
     summary = summarize(times, aggValues);
   } else {
     const allValues: number[] = [];
@@ -423,6 +421,16 @@ function initLineOptions() {
   analyzeData.value = summary || {};
   loading.value = false;
 }
+
+// 数据变化时重渲染。viewMode 现在不参与前端聚合（仅作为 emit 给父组件的触发器），
+// 所以这里只 watch props.data.data 引用变化即可。
+watch(
+  () => props.data.data,
+  () => {
+    initLineOptions();
+  },
+  { deep: true }
+);
 
 onMounted(() => {
   initLineOptions();

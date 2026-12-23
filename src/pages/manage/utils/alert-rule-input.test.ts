@@ -2,7 +2,7 @@
 // 服务端 UpdateRule 是全量字段语义，ruleToInput(row) 必须输出 row 的
 // 全部可编辑字段——启停开关不走表单，漏一个字段就等于静默清空。
 import { describe, expect, it } from 'vitest';
-import { ruleToInput } from './alert-rule-input';
+import ruleToInput from './alert-rule-input';
 import type { AlertRule } from '@/manage/api';
 
 function makeRule(overrides: Partial<AlertRule> = {}): AlertRule {

@@ -6,7 +6,7 @@
       <chevron-up-icon v-else />
     </button>
     <div v-show="!collapsed" class="ai-thinking__body">
-      <MarkdownRenderer :content="content?.text || ''" />
+      <markdown-renderer :content="content?.text || ''" />
     </div>
   </section>
 </template>

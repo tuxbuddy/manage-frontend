@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Vitest 5：顶层 await import 会在 vi.mock 工厂生效前执行，改用静态导入让 hoisted mock 生效。
+import './http';
+
 const { responseUse, logout, replace } = vi.hoisted(() => ({
   responseUse: vi.fn(),
   logout: vi.fn(),
@@ -30,11 +33,8 @@ vi.mock('@/router', () => ({ default: { replace } }));
 vi.mock('@/store/modules/user', () => ({
   getUserStore: () => ({ logout, token: '', requestHeader: '' }),
 }));
-vi.mock('./eventBus', () => ({ emitter: { emit: vi.fn() } }));
+vi.mock('./eventBus', () => ({ default: { emit: vi.fn() } }));
 vi.mock('@/utils/func', () => ({ getModuleId: vi.fn() }));
-
-// Vitest 5：顶层 await import 会在 vi.mock 工厂生效前执行，改用静态导入让 hoisted mock 生效。
-import './http';
 
 const source = readFileSync('src/utils/http.ts', 'utf8');
 

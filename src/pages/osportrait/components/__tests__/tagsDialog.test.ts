@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, it, expect } from 'vitest';
 
 describe('tagsDialog — 维度选择下拉框修复 (TDD)', () => {
-  const sourceFile = require('fs').readFileSync(
-    require('path').resolve(__dirname, '../tagsDialog.vue'),
+  const sourceFile = readFileSync(
+    resolve(__dirname, '../tagsDialog.vue'),
     'utf-8'
   );
 

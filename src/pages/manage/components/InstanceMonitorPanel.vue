@@ -82,7 +82,7 @@
             {{ group.name }}<span>（{{ group.items.length }}）</span>
           </div>
           <div class="monitor-group__grid">
-            <MetricChart
+            <metric-chart
               v-for="item in group.items"
               :key="item.metric"
               :title="item.label"
@@ -99,7 +99,7 @@
 
         <!-- ③ 分组明细表 -->
         <div v-for="group in tableGroups" :key="`table-${group.name}`" class="monitor-table-group">
-          <CardInfo :card-title="group.name">
+          <card-info :card-title="group.name">
             <MTable row-key="row_key" size="small" :data="group.rows" :columns="tableColumns">
               <template #value_display="{ row }">
                 <span class="monitor-table__value">{{ row.value_display }}</span>
@@ -110,7 +110,7 @@
               </template>
               <template #ts_display="{ row }">{{ row.ts_display }}</template>
             </MTable>
-          </CardInfo>
+          </card-info>
         </div>
       </template>
     </div>
@@ -250,20 +250,12 @@ function selectCore() {
   selectedMetrics.value = CORE_METRICS.filter((name) => metricNames.value.includes(name));
 }
 
-function confirmMetrics() {
-  metricPopupVisible.value = false;
-  if (!selectedMetrics.value.length) {
-    selectedMetrics.value = CORE_METRICS.filter((name) => metricNames.value.includes(name));
-  }
-  load();
-}
-
 function rangeSeconds(): number {
   switch (range.value) {
-    case '15m': return 900;
-    case '6h': return 21600;
-    case '24h': return 86400;
-    default: return 3600;
+  case '15m': return 900;
+  case '6h': return 21600;
+  case '24h': return 86400;
+  default: return 3600;
   }
 }
 
@@ -302,6 +294,66 @@ async function fetchSamples(metric: string, from: number, to: number): Promise<M
   const merged = new Map<number, MetricSample>();
   lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
   return Array.from(merged.values()).sort((a, b) => Number(a.ts) - Number(b.ts));
+}
+
+async function load() {
+  loading.value = true;
+  try {
+    const to = Math.floor(Date.now() / 1000);
+    const from = to - rangeSeconds();
+    const step = bucketStep();
+
+    if (!metricNames.value.length) {
+      const namesData = await metricApi.names(props.projectId);
+      metricNames.value = namesData.list || [];
+    }
+    try {
+      const metaData = await metricMetaApi.meta();
+      const map: Record<string, MetricMeta> = {};
+      (metaData.list || []).forEach((item) => { map[item.metrics_name] = item; });
+      metaByName.value = map;
+    } catch {
+      metaByName.value = {};
+    }
+    if (!selectedMetrics.value.length) {
+      selectedMetrics.value = CORE_METRICS.filter((name) => metricNames.value.includes(name));
+    }
+    selectedMetrics.value = selectedMetrics.value.filter((name) => metricNames.value.includes(name));
+
+    const latestData = await metricApi.latest(props.agentId);
+    latestRows.value = latestData.list || [];
+
+    const results = await Promise.all(
+      selectedMetrics.value.map(async (metric) => {
+        const samples = await fetchSamples(metric, from, to);
+        // 累计计数器先按来源换算速率，再分桶；其余指标直接分桶取均值。
+        const values = isCounterMetric(metric) ? toCounterRates(samples) : samples;
+        const series = bucketSeriesBySource(values, step);
+        return { metric, samples, series };
+      }),
+    );
+
+    const nextSeries: Record<string, SourceSeries[]> = {};
+    const nextRaw: Record<string, MetricSample[]> = {};
+    results.forEach((item) => {
+      nextSeries[item.metric] = item.series;
+      nextRaw[item.metric] = item.samples;
+    });
+    seriesByMetric.value = nextSeries;
+    rawByMetric.value = nextRaw;
+  } catch (error: any) {
+    notifyError(error, '加载整机监控数据失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+function confirmMetrics() {
+  metricPopupVisible.value = false;
+  if (!selectedMetrics.value.length) {
+    selectedMetrics.value = CORE_METRICS.filter((name) => metricNames.value.includes(name));
+  }
+  load();
 }
 
 /** 全部检测到的上报来源（合并各指标的来源去重）。 */
@@ -408,7 +460,7 @@ const overviewCards = computed(() => {
   const pick = (metric: string) => {
     const list = seriesOf(metric);
     if (!list.length) return null;
-    const points = list[0].points;
+    const { points } = list[0];
     return points.length ? summarizePoints(points) : null;
   };
   const sparkOf = (metric: string): string => {
@@ -429,10 +481,15 @@ const overviewCards = computed(() => {
       .join(' ');
   };
 
+  const usageBadge = (max: number) => {
+    if (max >= 90) return { theme: 'danger', badge: '高' } as const;
+    if (max >= 70) return { theme: 'warning', badge: '偏高' } as const;
+    return { theme: 'success', badge: '正常' } as const;
+  };
+
   const cpu = pick('cpu_usage');
   if (cpu) {
-    const theme = cpu.max >= 90 ? 'danger' : cpu.max >= 70 ? 'warning' : 'success';
-    const badge = cpu.max >= 90 ? '高' : cpu.max >= 70 ? '偏高' : '正常';
+    const { theme, badge } = usageBadge(cpu.max);
     cards.push({
       key: 'cpu',
       label: 'CPU 使用率',
@@ -450,8 +507,7 @@ const overviewCards = computed(() => {
   const memUsed = pick('mem_used_kb');
   const memTotal = pick('mem_total_kb');
   if (memUsage) {
-    const theme = memUsage.max >= 90 ? 'danger' : memUsage.max >= 70 ? 'warning' : 'success';
-    const badge = memUsage.max >= 90 ? '高' : memUsage.max >= 70 ? '偏高' : '正常';
+    const { theme, badge } = usageBadge(memUsage.max);
     const used = memUsed ? formatMetricValue('mem_used_kb', memUsed.current) : null;
     const total = memTotal ? formatMetricValue('mem_total_kb', memTotal.current) : null;
     cards.push({
@@ -471,8 +527,7 @@ const overviewCards = computed(() => {
   const diskUsed = pick('disk_used_kb');
   const diskTotal = pick('disk_total_kb');
   if (diskUsage) {
-    const theme = diskUsage.max >= 90 ? 'danger' : diskUsage.max >= 70 ? 'warning' : 'success';
-    const badge = diskUsage.max >= 90 ? '高' : diskUsage.max >= 70 ? '偏高' : '正常';
+    const { theme, badge } = usageBadge(diskUsage.max);
     const used = diskUsed ? formatMetricValue('disk_used_kb', diskUsed.current) : null;
     const total = diskTotal ? formatMetricValue('disk_total_kb', diskTotal.current) : null;
     cards.push({
@@ -559,7 +614,7 @@ const tableGroups = computed(() => {
       const { bootId, node } = parseSourceTags(item.tags);
       return (bootId || node || '') === primaryKey;
     });
-    const rawLast = sameSource.length ? sameSource[sameSource.length - 1] : (raw.length ? raw[raw.length - 1] : latest);
+    const rawLast = sameSource[sameSource.length - 1] ?? raw[raw.length - 1] ?? latest;
     // 原始值保留基础单位（KB / B / %…），与「当前值」的换算单位对照更直观；
     // 单位与展示单位一致时不再重复（百分比指标的原始值就是同一个百分比）。
     const rawText = rawLast ? formatMetricRawCell(metric, rawLast.value, view.unit) : '-';
@@ -575,7 +630,6 @@ const tableGroups = computed(() => {
     };
   });
   return groupMetricsByCatalog(rows.map((row) => row.metric), (metric) => {
-    const found = rows.find((row) => row.metric === metric);
     const meta = metaByName.value[metric];
     return metricDisplayGroup(metric, meta?.group_ch_name);
   }).map((group) => ({
@@ -600,58 +654,6 @@ const coverage = computed(() => {
 });
 
 const rawMetricLabel = computed(() => metricDisplayName(rawMetric.value, metaByName.value[rawMetric.value]?.metrics_ch_name));
-
-async function load() {
-  loading.value = true;
-  try {
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - rangeSeconds();
-    const step = bucketStep();
-
-    if (!metricNames.value.length) {
-      const namesData = await metricApi.names(props.projectId);
-      metricNames.value = namesData.list || [];
-    }
-    try {
-      const metaData = await metricMetaApi.meta();
-      const map: Record<string, MetricMeta> = {};
-      (metaData.list || []).forEach((item) => { map[item.metrics_name] = item; });
-      metaByName.value = map;
-    } catch {
-      metaByName.value = {};
-    }
-    if (!selectedMetrics.value.length) {
-      selectedMetrics.value = CORE_METRICS.filter((name) => metricNames.value.includes(name));
-    }
-    selectedMetrics.value = selectedMetrics.value.filter((name) => metricNames.value.includes(name));
-
-    const latestData = await metricApi.latest(props.agentId);
-    latestRows.value = latestData.list || [];
-
-    const results = await Promise.all(
-      selectedMetrics.value.map(async (metric) => {
-        const samples = await fetchSamples(metric, from, to);
-        // 累计计数器先按来源换算速率，再分桶；其余指标直接分桶取均值。
-        const values = isCounterMetric(metric) ? toCounterRates(samples) : samples;
-        const series = bucketSeriesBySource(values, step);
-        return { metric, samples, series };
-      }),
-    );
-
-    const nextSeries: Record<string, SourceSeries[]> = {};
-    const nextRaw: Record<string, MetricSample[]> = {};
-    results.forEach((item) => {
-      nextSeries[item.metric] = item.series;
-      nextRaw[item.metric] = item.samples;
-    });
-    seriesByMetric.value = nextSeries;
-    rawByMetric.value = nextRaw;
-  } catch (error: any) {
-    notifyError(error, '加载整机监控数据失败');
-  } finally {
-    loading.value = false;
-  }
-}
 
 function openRaw(row: { metric: string }) {
   rawMetric.value = row.metric;

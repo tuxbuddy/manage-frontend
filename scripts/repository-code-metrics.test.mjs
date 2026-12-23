@@ -41,14 +41,14 @@ test('短函数的语句与复杂度统计正确', () => {
 
 test('严格拒绝超过80行、80语句或复杂度达到21的函数', () => {
   const cases = [
-    ['function value() {\n' + '\n'.repeat(80) + 'return 1;\n}', 'lines='],
-    ['function value() {' + 'x();'.repeat(81) + '}', 'statements=81'],
-    ['function value() {' + Array.from({ length: 20 }, (_, i) => `if(x${i}) return ${i};`).join('') + '}',
+    [`function value() {\n${'\n'.repeat(80)}return 1;\n}`, 'lines='],
+    [`function value() {${'x();'.repeat(81)}}`, 'statements=81'],
+    [`function value() {${Array.from({ length: 20 }, (_, i) => `if(x${i}) return ${i};`).join('')}}`,
       'complexity=21'],
   ];
-  for (const [code, expected] of cases) {
+  cases.forEach(([code, expected]) => {
     const { node, source } = declaration(code);
     assert.ok(metricViolations(node, source, 'fixture.ts', { legacy_function_limits: {} })
       .some((message) => message.includes(expected)));
-  }
+  });
 });

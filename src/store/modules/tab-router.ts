@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { pinia } from '@/store';
+import pinia from '@/store';
 
 export type TRouterInfo = {
   path: string;

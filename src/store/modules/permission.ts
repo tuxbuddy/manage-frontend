@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { pinia } from '@/store';
+import pinia from '@/store';
 import { resetRouter, asyncRouterList } from '@/router';
 
 export const usePermissionStore = defineStore('permission', {

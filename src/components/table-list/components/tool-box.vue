@@ -45,10 +45,9 @@
 </template>
 
 <script setup lang="ts">
-import { drop } from 'lodash';
 import { AddIcon, HelpCircleIcon, FileExportIcon, SettingIcon, ChevronDownIcon } from 'tdesign-icons-vue-next';
 
-const props = defineProps({
+defineProps({
   showCreate: {
     type: Boolean,
     default: false,

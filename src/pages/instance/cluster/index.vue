@@ -130,7 +130,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { projectsApi } from '@/service/index';
@@ -138,8 +138,10 @@ import { formatDate } from '@/utils/func';
 import AddForm from './components/addForm.vue';
 import ToolBox from '@/components/table-list/components/tool-box.vue';
 import SearchBox from '@/components/table-list/components/search-box.vue';
-import { useDynamicTableHeight } from '@/hooks/useDynamicTableHeight';
+import useDynamicTableHeight from '@/hooks/useDynamicTableHeight';
 import { GLOBAL_TERMS } from '@/config/global';
+
+defineOptions({ name: 'InstanceClusterPage' });
 
 const columns = [
   { width: 200, colKey: 'name', title: `${GLOBAL_TERMS.CLUSTER}名称`, ellipsis: true },
@@ -174,10 +176,6 @@ const renameRules = ref({
   name: [{ required: true, message: `${GLOBAL_TERMS.CLUSTER}名称不能为空` }],
 });
 
-const onSearch = () => {
-  pagination.value.current = 1;
-  queryData();
-};
 const queryData = async () => {
   dataLoading.value = true;
   const { current, pageSize } = pagination.value;
@@ -206,6 +204,12 @@ const queryData = async () => {
       MessagePlugin.error(error.msg);
     });
 };
+
+const onSearch = () => {
+  pagination.value.current = 1;
+  queryData();
+};
+
 const rehandlePageChange = (curr) => {
   const { current, pageSize } = curr;
   pagination.value.current = current;
@@ -238,6 +242,11 @@ const handlerRename = (row) => {
   renameItem.value = row;
   formData.value.name = JSON.parse(JSON.stringify(row.name));
 };
+
+const renameClose = () => {
+  renameShow.value = false;
+};
+
 const confirmRename = async ({ validateResult }) => {
   if (validateResult === true) {
     try {
@@ -246,7 +255,7 @@ const confirmRename = async ({ validateResult }) => {
         cluster_id: renameItem.value.id,
         name: formData.value.name,
       };
-      const res = await projectsApi.updateClusterInfo(params);
+      await projectsApi.updateClusterInfo(params);
       MessagePlugin.success('修改成功！');
       queryData();
       renameClose();
@@ -260,16 +269,14 @@ const deleteClose = () => {
   deleteClusterName.value = '';
   deleteShow.value = false;
 };
-const renameClose = () => {
-  renameShow.value = false;
-};
+
 const confirmDelete = async () => {
   try {
     const params = {
       project_id: deleteItem.value.project_id,
       cluster_id: deleteItem.value.id,
     };
-    const res = await projectsApi.deleteCluster(params);
+    await projectsApi.deleteCluster(params);
     MessagePlugin.success('删除成功！');
     queryData();
     deleteClose();

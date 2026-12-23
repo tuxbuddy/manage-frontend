@@ -51,9 +51,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { getTabRouterStore } from '@/store/modules/tab-router';
 import { getUserStore } from '@/store/modules/user';
 import SearchInput from '@/pages/project/components/searchInput.vue';
+
+defineOptions({ name: 'LayoutHeaderBar' });
 
 // 定义接口
 interface GlobalMenu {
@@ -64,6 +65,9 @@ interface GlobalMenu {
 
 // 响应式数据
 const active = ref<string | null>(null);
+
+// 计算属性
+const MenuList = computed(() => getUserStore().MenuList);
 const globalMenus = computed<GlobalMenu[]>(() => {
   const globalList: any[] = MenuList.value?.global || [];
   return globalList
@@ -78,11 +82,6 @@ const route = useRoute();
 
 // 模板引用
 const SearchInputRef = ref<any>(null);
-
-// 计算属性
-const tabRouterList = computed(() => getTabRouterStore().tabRouterList);
-
-const MenuList = computed(() => getUserStore().MenuList);
 
 const userInfo = computed(() => getUserStore().userInfo || {});
 

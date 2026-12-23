@@ -33,6 +33,15 @@ function functionName(node, source) {
   return '';
 }
 
+/** 检查完整文件行长，只有与冻结上游完全相同的旧超长行不属于本功能修改范围。 */
+function inspectLineLengths(file, original) {
+  const oldLines = new Set(scope.unchanged_long_lines[file.replaceAll('\\', '/')] || []);
+  return original.split(/\r?\n/).flatMap((line, index) => {
+    if ([...line].length <= 120 || oldLines.has(crypto.createHash('sha256').update(line).digest('hex'))) return [];
+    return [{ file, name: `行长 ${[...line].length} 超过 120`, line: index + 1 }];
+  });
+}
+
 /** 按 TypeScript 检查脚本块，并保留其在 Vue 文件中的原始行号。 */
 function inspect(file, scriptBlock = null) {
   const original = fs.readFileSync(file, 'utf8');
@@ -52,10 +61,11 @@ function inspect(file, scriptBlock = null) {
   function visit(node) {
     const name = functionName(node, source);
     if (ts.isFunctionLike(node) && node.body && !baseline.has(declarationHash(node, source))) {
-      for (const violation of metricViolations(node, source, file.replaceAll('\\', '/'), scope)) {
+      const violations = metricViolations(node, source, file.replaceAll('\\', '/'), scope);
+      violations.forEach((violation) => {
         const line = original.slice(0, offset + node.getStart(source)).split('\n').length;
         findings.push({ file, name: violation, line });
-      }
+      });
     }
     if (name && !baseline.has(declarationHash(node, source))) {
       const position = node.getStart(source);
@@ -74,15 +84,6 @@ function inspect(file, scriptBlock = null) {
   return findings;
 }
 
-/** 检查完整文件行长，只有与冻结上游完全相同的旧超长行不属于本功能修改范围。 */
-function inspectLineLengths(file, original) {
-  const oldLines = new Set(scope.unchanged_long_lines[file.replaceAll('\\', '/')] || []);
-  return original.split(/\r?\n/).flatMap((line, index) => {
-    if ([...line].length <= 120 || oldLines.has(crypto.createHash('sha256').update(line).digest('hex'))) return [];
-    return [{ file, name: `行长 ${[...line].length} 超过 120`, line: index + 1 }];
-  });
-}
-
 const files = [...new Set([
   ...Object.keys(scope.unchanged_declarations),
   ...collect('src/pages/repository'),
@@ -96,6 +97,6 @@ const files = [...new Set([
 ].map((file) => file.replaceAll('\\', '/')))]
   .filter((file) => /\.(ts|mts|vue|mjs|js|jsx)$/.test(file) && fs.existsSync(file));
 const findings = files.flatMap((file) => inspect(file));
-for (const finding of findings) console.error(`${finding.file}:${finding.line}: code quality: ${finding.name}`);
+findings.forEach(({ file, line, name }) => console.error(`${file}:${line}: code quality: ${name}`));
 console.log(`Repository frontend quality: files=${files.length} violations=${findings.length}`);
 if (findings.length) process.exitCode = 1;

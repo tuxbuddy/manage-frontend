@@ -39,11 +39,11 @@ describe('AI SSE streaming', () => {
     await aiApi.chatStream(
       { messages: [{ role: 'user', content: 'hi' }], stream: true },
       {
-        onSession: (id) => calls.push('session:' + id),
-        onDelta: (delta) => calls.push('delta:' + delta),
-        onThinking: (delta) => calls.push('thinking:' + delta),
-        onTool: (name) => calls.push('tool:' + name),
-        onError: (msg) => calls.push('error:' + msg),
+        onSession: (id) => calls.push(`session:${id}`),
+        onDelta: (delta) => calls.push(`delta:${delta}`),
+        onThinking: (delta) => calls.push(`thinking:${delta}`),
+        onTool: (name) => calls.push(`tool:${name}`),
+        onError: (msg) => calls.push(`error:${msg}`),
       },
     );
     expect(calls).toEqual([

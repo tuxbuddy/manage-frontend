@@ -114,9 +114,20 @@ const md = new MarkdownIt({
   breaks: true, // 支持换行
 });
 
+// HTML转义
+const escapeHtml = (text: string): string => {
+  const map: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;',
+  };
+  return text.replace(/[&<>"']/g, (m: string) => map[m]);
+};
+
 // 自定义代码块渲染规则（参考answer组件的实现）
-const defaultFenceRenderer = md.renderer.rules.fence;
-md.renderer.rules.fence = (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) => {
+md.renderer.rules.fence = (tokens: Token[], idx: number) => {
   const token = tokens[idx];
   let code = token.content.trim();
   const lang = token.info.trim();
@@ -199,7 +210,7 @@ md.renderer.rules.table_close = (tokens: Token[], idx: number, options: Required
 // 自定义链接渲染规则（让所有链接在新窗口中打开）
 const defaultLinkOpenRenderer =
   md.renderer.rules.link_open ||
-  function (tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) {
+  function renderLink(tokens: Token[], idx: number, options: Required<MarkdownItOptions>, env: Env | undefined, self: Renderer) {
     return self.renderToken(tokens, idx, options);
   };
 
@@ -226,25 +237,11 @@ md.renderer.rules.link_open = (tokens: Token[], idx: number, options: Required<M
   return defaultLinkOpenRenderer(tokens, idx, options, env, self);
 };
 
-// HTML转义
-const escapeHtml = (text: string): string => {
-  const map: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#039;',
-  };
-  return text.replace(/[&<>"']/g, (m: string) => map[m]);
-};
-
 // 渲染 Markdown
 // 使用 DOMPurify 对渲染后的 HTML 进行净化，防止 markdown-it(html:true) 放行原始 HTML 导致 XSS
-const renderedMarkdown = computed(() => {
-  return DOMPurify.sanitize(md.render(props.content), {
-    ADD_ATTR: ['target', 'rel'],
-  });
-});
+const renderedMarkdown = computed(() => DOMPurify.sanitize(md.render(props.content), {
+  ADD_ATTR: ['target', 'rel'],
+}));
 
 // 处理点击事件（用于复制按钮 - 参考answer组件的实现）
 const handleClick = async (event: MouseEvent) => {

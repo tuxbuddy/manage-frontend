@@ -25,6 +25,9 @@ import LayoutHeader from '@/layouts/components/LayoutHeader.vue';
 import Page from './components/os-page.vue';
 import { prefix } from '@/config/global';
 import '@/style/layout.less';
+
+defineOptions({ name: 'OsPortraitOverview' });
+
 </script>
 
 <style lang="less" scoped>

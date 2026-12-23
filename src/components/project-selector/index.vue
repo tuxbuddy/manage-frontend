@@ -55,6 +55,8 @@ import { projectsApi } from "@/service/index";
 import { useRoute } from 'vue-router';
 import resolveProjectSelection from './resolveProjectSelection';
 
+defineOptions({ name: 'ProjectSelector' });
+
 // 定义项目数据类型
 interface ProjectItem {
   id: string
@@ -85,7 +87,7 @@ const displayProjectData = computed<ProjectItem[]>(() => {
     const includeAllOption = '全部项目'.includes(searchVal.value);
     return includeAllOption ? [allProjectOption, ...filteredProjects] : filteredProjects;
   }
-  return [allProjectOption, ...projectData.value]
+  return [allProjectOption, ...projectData.value];
 });
 
 const onHandleProjectData = () => {
@@ -96,24 +98,26 @@ const onHandleProjectData = () => {
     },
     keyword: searchVal.value || "",
     forme: true,
-  }
-  isLoading.value = true
+  };
+  isLoading.value = true;
   projectsApi.queryProjectList({ ...params }).then((data: any) => {
     if (data) projectData.value = data?.projects || [];
   }).catch((err: any) => {
     projectData.value = [];
     MessagePlugin.error(err.msg);
-  }).finally(() => isLoading.value = false);
-}
+  }).finally(() => {
+    isLoading.value = false;
+  });
+};
 const onItemClick = async (obj: ProjectItem) => {
   currentProjectId.value = obj.id;
   currentProjectName.value = obj.name;
-}
+};
 const onClear = () => {
   searchVal.value = '';
   currentProjectId.value = 'all';
   currentProjectName.value = '全部项目';
-}
+};
 
 onMounted(() => nextTick(async() => {
   if (props.defaultProjectData.length) {

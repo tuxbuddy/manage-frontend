@@ -234,7 +234,7 @@
           </template>
         </MTable>
         <div v-if="packageTotal > 0" class="manage-pager">
-          <el-pagination v-model="packagePage" v-model:pageSize="packagePageSize" :total="packageTotal" @change="loadPackages"/>
+          <el-pagination v-model:current-page="packagePage" v-model:page-size="packagePageSize" :total="packageTotal" @change="loadPackages"/>
         </div>
       </el-card>
     </template>
@@ -534,19 +534,7 @@ async function loadProjects() {
   }
   if (!projectId.value && projects.value.length) projectId.value = projects.value[0].id;
 }
-async function loadRepositories() {
-  if (!projectId.value) return;
-  repositoryId.value = 0;
-  const data = await repositoryApi.list(projectId.value, { page: 1, page_size: 100 });
-  repositories.value = data.list || [];
-  const wanted = Number(route.query.repository_id || 0);
-  if (wanted && repositories.value.some((item) => item.id === wanted)) {
-    repositoryId.value = wanted;
-  } else if (repositories.value.length) {
-    repositoryId.value = repositories.value[0].id;
-  }
-  await loadAll();
-}
+
 async function syncAsync() {
   try {
     await repositoryExtraApi.syncAsync(repositoryId.value);
@@ -581,7 +569,7 @@ async function submitNode() {
   try {
     const result = await storageNodeApi.create(projectId.value, { ...nodeForm });
     if (result.token) {
-      MessagePlugin.success('节点已创建；worker token：' + result.token);
+      MessagePlugin.success(`节点已创建；worker token：${result.token}`);
     } else {
       MessagePlugin.success('节点已创建');
     }
@@ -596,22 +584,13 @@ async function submitNode() {
 async function probeNode(row: StorageNode) {
   try {
     const result = await storageNodeApi.probe(row.id);
-    MessagePlugin.success('探测结果：' + result.node.status + ' ' + result.node.message);
+    MessagePlugin.success(`探测结果：${result.node.status} ${result.node.message}`);
     await loadNodes();
   } catch (error: any) {
     notifyError(error, '探测失败');
   }
 }
-async function distributeNode(row: StorageNode) {
-  if (!repositoryId.value) return;
-  try {
-    await storageNodeApi.distribute(repositoryId.value, { node_id: row.id });
-    MessagePlugin.success(row.kind === 'remote' ? '已下发到远程节点队列' : '已分发最新版本到 ' + row.name);
-    await Promise.all([loadTasks(), loadNodeTasks()]);
-  } catch (error: any) {
-    notifyError(error, '分发失败');
-  }
-}
+
 async function removeNode(row: StorageNode) {
   try {
     await storageNodeApi.remove(row.id);
@@ -622,17 +601,6 @@ async function removeNode(row: StorageNode) {
   }
 }
 
-async function loadAll() {
-  if (!repositoryId.value) return;
-  loading.value = true;
-  try {
-    await Promise.all([loadSchedule(), loadGPG(), loadTasks(), loadPackages(), loadNodes(),
-      loadProfiles(), loadNodeArtifacts(), loadAI(), loadAllowlists(), loadInstallSources(),
-      loadSigningKeys(), loadNodeTasks()]);
-  } finally {
-    loading.value = false;
-  }
-}
 async function loadSchedule() {
   try {
     const data = await repositoryExtraApi.getSchedule(repositoryId.value);
@@ -714,6 +682,18 @@ async function loadTasks() {
   const data = await repositoryApi.listTasks(repositoryId.value, { page: 1, page_size: 50 });
   tasks.value = (data.list || []).map((row) => ({ ...row, created_at_display: formatTime(row.created_at) }));
 }
+
+async function distributeNode(row: StorageNode) {
+  if (!repositoryId.value) return;
+  try {
+    await storageNodeApi.distribute(repositoryId.value, { node_id: row.id });
+    MessagePlugin.success(row.kind === 'remote' ? '已下发到远程节点队列' : `已分发最新版本到 ${row.name}`);
+    await Promise.all([loadTasks(), loadNodeTasks()]);
+  } catch (error: any) {
+    notifyError(error, '分发失败');
+  }
+}
+
 async function openTask(row: RepositoryTask) {
   try {
     const data = await repositoryExtraApi.taskDetail(repositoryId.value, row.id);
@@ -767,6 +747,82 @@ async function removePackage(row: RepositoryPackage) {
       dialog.hide();
     },
   });
+}
+
+async function loadAllowlists() {
+  if (!projectId.value) return;
+  try {
+    const data = await repositoryProfileApi.allowlists(projectId.value);
+    allowlists.value = data.list || [];
+  } catch {
+    allowlists.value = [];
+  }
+}
+
+async function loadInstallSources() {
+  if (!repositoryId.value) return;
+  try {
+    const data = await repositoryProfileApi.installSources(repositoryId.value);
+    installSources.value = data.list || [];
+  } catch {
+    installSources.value = [];
+  }
+}
+
+async function loadProfiles() {
+  if (!projectId.value) return;
+  try {
+    const data = await repositoryProfileApi.list(projectId.value);
+    profiles.value = data.list || [];
+  } catch {
+    profiles.value = [];
+  }
+}
+
+async function loadNodeArtifacts() {
+  if (!repositoryId.value) return;
+  try {
+    const data = await repositoryContentApi.nodeArtifacts(repositoryId.value);
+    nodeArtifacts.value = data.list || [];
+  } catch {
+    nodeArtifacts.value = [];
+  }
+}
+
+async function loadAI() {
+  if (!repositoryId.value) return;
+  try {
+    const data = await repositoryAIApi.analyses(repositoryId.value);
+    aiAnalyses.value = (data.list || []).map((item) => ({ ...item, feedbackDraft: item.feedback }));
+  } catch {
+    aiAnalyses.value = [];
+  }
+}
+
+async function loadAll() {
+  if (!repositoryId.value) return;
+  loading.value = true;
+  try {
+    await Promise.all([loadSchedule(), loadGPG(), loadTasks(), loadPackages(), loadNodes(),
+      loadProfiles(), loadNodeArtifacts(), loadAI(), loadAllowlists(), loadInstallSources(),
+      loadSigningKeys(), loadNodeTasks()]);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadRepositories() {
+  if (!projectId.value) return;
+  repositoryId.value = 0;
+  const data = await repositoryApi.list(projectId.value, { page: 1, page_size: 100 });
+  repositories.value = data.list || [];
+  const wanted = Number(route.query.repository_id || 0);
+  if (wanted && repositories.value.some((item) => item.id === wanted)) {
+    repositoryId.value = wanted;
+  } else if (repositories.value.length) {
+    repositoryId.value = repositories.value[0].id;
+  }
+  await loadAll();
 }
 
 function removeRepository() {
@@ -843,15 +899,6 @@ async function uploadPackage() {
   }
 }
 
-async function loadAllowlists() {
-  if (!projectId.value) return;
-  try {
-    const data = await repositoryProfileApi.allowlists(projectId.value);
-    allowlists.value = data.list || [];
-  } catch {
-    allowlists.value = [];
-  }
-}
 async function createAllowlist() {
   if (!allowForm.pattern.trim()) return;
   try {
@@ -873,15 +920,7 @@ async function removeAllowlist(row: Record<string, unknown>) {
     notifyError(error, '删除失败');
   }
 }
-async function loadInstallSources() {
-  if (!repositoryId.value) return;
-  try {
-    const data = await repositoryProfileApi.installSources(repositoryId.value);
-    installSources.value = data.list || [];
-  } catch {
-    installSources.value = [];
-  }
-}
+
 async function createInstallSource() {
   if (!installSourceForm.name.trim() || !installSourceForm.url.trim()) return;
   try {
@@ -918,15 +957,6 @@ async function createEnrollment(row: StorageNode) {
   }
 }
 
-async function loadProfiles() {
-  if (!projectId.value) return;
-  try {
-    const data = await repositoryProfileApi.list(projectId.value);
-    profiles.value = data.list || [];
-  } catch {
-    profiles.value = [];
-  }
-}
 function openProfile() {
   Object.assign(profileForm, {
     id: 0, name: '', system_product: '', product_version: '', channel: '',
@@ -1005,15 +1035,6 @@ async function publishRemoteNode(row: StorageNode) {
   }
 }
 
-async function loadNodeArtifacts() {
-  if (!repositoryId.value) return;
-  try {
-    const data = await repositoryContentApi.nodeArtifacts(repositoryId.value);
-    nodeArtifacts.value = data.list || [];
-  } catch {
-    nodeArtifacts.value = [];
-  }
-}
 function openNodeArtifact() {
   artifactFile.value = null;
   Object.assign(artifactForm, { name: '', version: '', arch: 'x86_64', node_id: 0 });
@@ -1091,15 +1112,6 @@ async function downloadTaskLogs(taskId: number) {
   }
 }
 
-async function loadAI() {
-  if (!repositoryId.value) return;
-  try {
-    const data = await repositoryAIApi.analyses(repositoryId.value);
-    aiAnalyses.value = (data.list || []).map((item) => ({ ...item, feedbackDraft: item.feedback }));
-  } catch {
-    aiAnalyses.value = [];
-  }
-}
 async function openAI() {
   if (!repositoryId.value) return;
   loading.value = true;

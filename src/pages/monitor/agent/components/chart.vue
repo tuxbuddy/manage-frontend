@@ -39,11 +39,11 @@
         />
         <div v-if="props.casesList.length" class="history-list" style="margin: 12px 0 32px;">
           <div class="history-list-title" style="width: 100%;">
-            <TaskFilledIcon size="20px" />
+            <task-filled-icon size="20px" />
             经典案例
           </div>
           <div class="history-list-content mt8">
-            <div class="history-item borderBottom" v-for="(cases, idx) in props.casesList" :key="cases.case_id" @click="createTask(cases.case_id)">
+            <div class="history-item borderBottom" v-for="cases in props.casesList" :key="cases.case_id" @click="createTask(cases.case_id)">
               <p class="ellipsis" style="color: #333;padding: 8px 0">
               <t-tag :theme="cases.type === '分析任务' ? 'warning' : 'success'" style="margin-right: 8px;">{{ cases.type }}</t-tag>
               {{cases.content}}
@@ -55,7 +55,7 @@
           <div class="history-list-title" style="width: 100%;">
             <div class="flex-between-center" style="width: 100%;">
               <div>
-                <ChatBubbleHistoryFilledIcon size="20px" />
+                <chat-bubble-history-filled-icon size="20px" />
                 历史任务
               </div>
               <t-input-adornment size="small" :append="tldSelect">
@@ -66,8 +66,8 @@
           <div v-if="props.historyList.length" class="history-list-content mt8" :style="{height: isFirst ? tableHeight : tableHeightStr}">
             <div class="history-item borderBottom" v-for="item in props.historyList" :key="item.task_id" @click="toHistory(item)">
               <div class="query">
-                <CheckCircleIcon v-if="!item.is_running" size="18px" style="color: #2BA471" />
-                <LoadingIcon v-else size="18px" style="color: #007edf" />
+                <check-circle-icon v-if="!item.is_running" size="18px" style="color: #2BA471" />
+                <loading-icon v-else size="18px" style="color: #007edf" />
                 <p class="ellipsis">{{ item.query }}</p>
               </div>
               <p class="created_at">{{ formatDate(item.created_at) }}</p>
@@ -127,10 +127,12 @@ import { monitorApi } from "@/service/index";
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { getUserStore } from '@/store/modules/user';
 import { formatDate } from "@/utils/func";
-import { useDynamicTableHeight } from '@/hooks/useDynamicTableHeight';
+import useDynamicTableHeight from '@/hooks/useDynamicTableHeight';
 import Counts from './counts.vue';
 import ChartSend from './chart-send.vue';
 import { parseEvent, parseEvents } from './parseEvent';
+
+defineOptions({ name: 'MonitorAgentChart' });
 
 const props = defineProps({
   progressVisible: {
@@ -182,9 +184,11 @@ const lastScrollTop = ref(0);
 // 计算属性
 const countList = computed(() => chartList.value.length ? [...new Set(chartList.value.map(v => v.task_count))] : []);
 const hasMore = computed(() => {
-  if (countList.value.length) return countList.value[0] > 1
-  return false
+  if (countList.value.length) return countList.value[0] > 1;
+  return false;
 });
+
+const fetchHistory = () => emit('updateHistory', keyword.value);
 
 const tldSelect = () => (
   <t-button theme="primary" variant="base" onClick={()=>fetchHistory()}>
@@ -192,61 +196,42 @@ const tldSelect = () => (
   </t-button>
 );
 // 节流函数
-const throttle = (func: Function, delay: number) => {
+const throttle = (func: (event: Event) => void, delay: number) => {
   let timeoutId: ReturnType<typeof setTimeout>;
   let lastExecTime = 0;
-  return function (this: any, ...args: any[]) {
+  return (event: Event) => {
     const currentTime = Date.now();
 
     if (currentTime - lastExecTime > delay) {
-      func.apply(this, args);
+      func(event);
       lastExecTime = currentTime;
     } else {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
-        func.apply(this, args);
+        func(event);
         lastExecTime = Date.now();
       }, delay - (currentTime - lastExecTime));
     }
   };
 };
-// 滚动处理函数
-const handleScroll = throttle((event: Event) => {
-  if (!containerRef.value || isLoadingMore.value || !hasMore.value || type.value === 'home') return;
 
-  const container = event.target as HTMLElement;
-  const scrollTop = container.scrollTop;
+const loadingMore = async (data) => {
+  const { task_id, task_count } = data;
+  const res = await (monitorApi as any).fetchListTaskLogs({
+    task_id,
+    count_start: task_count - 2 > 1 ? task_count - 2 : 1,
+    count_end: task_count,
+  });
+  const { sub_tasks } = res as any;
+  const result = [];
+  sub_tasks.forEach(v => {
+    let events = parseEvents(v.events);
+    events = events.map(tt => ({...tt, task_status: v.status}));
+    result.push(...events);
+  });
+  chartList.value.unshift(...result);
+};
 
-  // 检测向上滚动且接近顶部
-  if (scrollTop < lastScrollTop.value && scrollTop <= 50) {
-    loadMoreData();
-  }
-
-  lastScrollTop.value = scrollTop;
-}, 100);
-const handleIsBottom = () => {
-  userScroll.value = true;
-};
-const handleContainerScroll = (event: Event) => {
-  handleScroll(event);
-  handleIsBottom();
-};
-// 滚动到底部
-const scrollToBottomSmooth = async () => {
-  await nextTick();
-  if (containerRef.value) {
-    containerRef.value.scrollTo({
-      top: containerRef.value.scrollHeight,
-      behavior: 'smooth'
-    });
-    // 由于是平滑滚动，需要等待滚动完成后更新lastScrollTop
-    setTimeout(() => {
-      if (containerRef.value) {
-        lastScrollTop.value = containerRef.value.scrollTop;
-      }
-    }, 300); // 给平滑滚动一些时间完成
-  }
-};
 // 加载更多数据
 const loadMoreData = async () => {
   if (isLoadingMore.value || !hasMore.value) return;
@@ -278,6 +263,67 @@ const loadMoreData = async () => {
     }, 500); // 防止频繁触发
   }
 };
+
+// 滚动处理函数
+const handleScroll = throttle((event: Event) => {
+  if (!containerRef.value || isLoadingMore.value || !hasMore.value || type.value === 'home') return;
+
+  const container = event.target as HTMLElement;
+  const { scrollTop } = container;
+
+  // 检测向上滚动且接近顶部
+  if (scrollTop < lastScrollTop.value && scrollTop <= 50) {
+    loadMoreData();
+  }
+
+  lastScrollTop.value = scrollTop;
+}, 100);
+const handleIsBottom = () => {
+  userScroll.value = true;
+};
+const handleContainerScroll = (event: Event) => {
+  handleScroll(event);
+  handleIsBottom();
+};
+// 滚动到底部
+const scrollToBottomSmooth = async () => {
+  await nextTick();
+  if (containerRef.value) {
+    containerRef.value.scrollTo({
+      top: containerRef.value.scrollHeight,
+      behavior: 'smooth'
+    });
+    // 由于是平滑滚动，需要等待滚动完成后更新lastScrollTop
+    setTimeout(() => {
+      if (containerRef.value) {
+        lastScrollTop.value = containerRef.value.scrollTop;
+      }
+    }, 300); // 给平滑滚动一些时间完成
+  }
+};
+
+const scrollBottom = () => {
+  if (type.value === 'home') {
+    const container = document.querySelector(".monitor-chart-content") as HTMLElement;
+    if (container) {
+      const { scrollHeight } = container;
+      container.scrollTo({
+        top: scrollHeight + 600,
+        behavior: "smooth"
+      });
+    }
+  } else {
+    scrollToBottomSmooth();
+  }
+};
+const handlerBottom = () => {
+  if (userScroll.value) {
+    userScroll.value = false;
+    return;
+  }
+  scrollBottom();
+};
+
 // 启动流式请求
 const startStream = (url) => {
   activeStreamController?.abort();
@@ -322,17 +368,7 @@ const startStream = (url) => {
     }
   });
 };
-const stopTask = async() => {
-  isRunning.value = false;
-  stopStream();
-  try {
-    const res = await (monitorApi as any).cancelMonitorAgentTask({task_id: select_task_id.value, task_count: select_task_count.value});
-    MessagePlugin.success('任务已中止');
-    toHome();
-  } catch (error) {
-    MessagePlugin.error(resolveErrorMessage(error));
-  }
-};
+
 // 中止请求
 const stopStream = () => {
   activeStreamController?.abort();
@@ -343,24 +379,7 @@ onBeforeUnmount(() => {
   isUnmounted = true;
   stopStream();
 });
-const scrollBottom = () => {
-  if (type.value === 'home') {
-    const container = document.querySelector(".monitor-chart-content") as HTMLElement;
-    if (container) {
-      const { scrollHeight } = container;
-      container.scrollTo({
-        top: scrollHeight + 600,
-        behavior: "smooth"
-      });
-    }
-  } else {
-    scrollToBottomSmooth();
-  }
-}
-const handlerBottom = () => {
-  if (userScroll.value) return userScroll.value = false;
-  scrollBottom();
-};
+
 const toHome = () => {
   stopStream();
   isRunning.value = false;
@@ -377,9 +396,23 @@ const toHome = () => {
   isLoadingMore.value = false;
   lastScrollTop.value = 0;
   const { path, query } = route;
-  const { task_id, ...newQuery } = query; //获取除id外的参数作为新query，快速入口有ip和tab参数，需要去除
-  router.push({ path, query: { ...newQuery }});
+  const newQuery = { ...query };
+  delete newQuery.task_id;
+  router.push({ path, query: newQuery });
 };
+
+const stopTask = async() => {
+  isRunning.value = false;
+  stopStream();
+  try {
+    await (monitorApi as any).cancelMonitorAgentTask({task_id: select_task_id.value, task_count: select_task_count.value});
+    MessagePlugin.success('任务已中止');
+    toHome();
+  } catch (error) {
+    MessagePlugin.error(resolveErrorMessage(error));
+  }
+};
+
 const toHistory = async(data) => {
   try {
     images.value = [];
@@ -398,14 +431,14 @@ const toHistory = async(data) => {
     }
     const res = await (monitorApi as any).fetchListTaskLogs({
       task_id,
-      count_start: task_count === 999 ? -1 : (task_count - 2 > 1 ? task_count - 2 : 1),
+      count_start: task_count === 999 ? -1 : Math.max(task_count - 2, 1),
       count_end: task_count === 999 ? 999 : task_count,
     });
     const { sub_tasks } = res as any;
-    let result = [];
+    const result = [];
     sub_tasks.forEach(v => {
       let events = parseEvents(v.events);
-      events = events.map(tt => ({...tt, task_status: v.status}))
+      events = events.map(tt => ({...tt, task_status: v.status}));
       result.push(...events);
     });
     type.value = 'history';
@@ -453,7 +486,7 @@ const createTask = async(case_id = '') => {
     const { task_id, task_count } = res as any;
     images.value.length = 0;
     if (case_id || type.value === 'home') type.value = 'new';
-    select_task_id.value.length === 0 && MessagePlugin.success('创建任务成功');
+    if (select_task_id.value.length === 0) MessagePlugin.success('创建任务成功');
     select_task_id.value = task_id;
     select_task_count.value = task_count;
     searchData.value.query = '';
@@ -462,22 +495,27 @@ const createTask = async(case_id = '') => {
     MessagePlugin.error(resolveErrorMessage(error));
   }
 };
-const loadingMore = async (data) => {
-  const { task_id, task_count } = data;
-  const res = await (monitorApi as any).fetchListTaskLogs({
-    task_id,
-    count_start: task_count - 2 > 1 ? task_count - 2 : 1,
-    count_end: task_count,
+
+const createTaskDeep = () => {
+  const confirmDia = DialogPlugin.confirm({
+    header: '提示',
+    body: () => (
+      <div>
+        该模式可能会使用工具远程执行命令，可能存在引发安全风险或性能损耗等不确定性风险，相关风险将由设备负责人承担，请负责人确认后操作。MCP 工具列表请参考运维文档。
+      </div>
+    ),
+    confirmBtn: '确定',
+    cancelBtn: '取消',
+    onConfirm: () => {
+      confirmDia.destroy();
+      createTask('');
+    },
+    onClose: () => {
+      confirmDia.destroy();
+    },
   });
-  const { sub_tasks } = res as any;
-  let result = [];
-  sub_tasks.forEach(v => {
-    let events = parseEvents(v.events);
-    events = events.map(tt => ({...tt, task_status: v.status}))
-    result.push(...events);
-  });
-  chartList.value.unshift(...result);
 };
+
 // 处理键盘事件：回车发起任务，Ctrl+回车换行
 const handleKeyDown = (event: KeyboardEvent, context) => {
   const { e } = context;
@@ -506,32 +544,13 @@ const handleKeyDown = (event: KeyboardEvent, context) => {
     if (!isDisabled) {
       if (searchData.value.deep) {
         createTaskDeep();
-        return;
       } else {
         createTask('');
       }
     }
   }
 };
-const createTaskDeep = () => {
-  const confirmDia = DialogPlugin.confirm({
-    header: '提示',
-    body: () => (
-      <div>
-        该模式可能会使用工具远程执行命令，可能存在引发安全风险或性能损耗等不确定性风险，相关风险将由设备负责人承担，请负责人确认后操作。MCP 工具列表请参考运维文档。
-      </div>
-    ),
-    confirmBtn: '确定',
-    cancelBtn: '取消',
-    onConfirm: ({ e }) => {
-      confirmDia.destroy();
-      createTask('');
-    },
-    onClose: () => {
-      confirmDia.destroy();
-    },
-  });
-};
+
 const handlerChangeOutput = (data) => {
   const lastOutput = data[0]?.content || '';
   const index = outputList.value.findIndex(v => v.payload?.output[0]?.content === lastOutput);
@@ -544,7 +563,6 @@ const backNew = () => {
     emit('toggle', {outputStr: lastOutput, isLast: true});
   }
 };
-const fetchHistory = () => emit('updateHistory', keyword.value);
 
 // 监听数据变化，如果是初次加载数据，滚动到底部
 watch(() => chartList.value, (newList, oldList) => {
@@ -579,7 +597,9 @@ onMounted(() => {
     }, 300);
     setTimeout(() => {
       tableHeightStr.value = JSON.parse(JSON.stringify(tableHeight.value));
-      setTimeout(() => isFirst.value = false, 50);
+      setTimeout(() => {
+        isFirst.value = false;
+      }, 50);
     }, 500);
   });
 });

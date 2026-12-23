@@ -206,19 +206,6 @@ function severityTheme(severity: string): string {
   return themes[severity] ?? 'info';
 }
 
-async function loadSummary() {
-  try {
-    summary.value = await baselineApi.summary(projectId.value);
-  } catch (error: any) {
-    notifyError(error, '加载基线概览失败');
-  }
-  // 首次加载/手动触发后若扫描仍在进行，补上轮询（此前只在 onMounted 调
-  // schedulePoll，而当时 summary 尚未返回，导致进行中的任务永远不刷新）。
-  if (!pollDisposed && summary.value?.last_run?.status === 'running' && !pollTimer) {
-    schedulePoll();
-  }
-}
-
 async function loadAgents() {
   try {
     // 节点下拉用；page_size 守卫（issue #24）上限 100，超出走 fetchAllPages。
@@ -266,6 +253,45 @@ async function reloadScans() {
   }
 }
 
+// 扫描进行中时低频轮询刷新横幅与列表（20s，无则一次定时器都不留）。
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollDisposed = false;
+
+function clearPollTimer() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function schedulePoll(refresh: () => Promise<void>) {
+  if (pollDisposed || summary.value?.last_run?.status !== 'running') return;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    refresh().finally(() => {
+      // 卸载后不再续期，也不触发收尾刷新（否则会在页面销毁后继续发请求）。
+      if (pollDisposed) return;
+      if (summary.value?.last_run?.status !== 'running') {
+        reloadFindings();
+        reloadScans();
+      }
+    });
+  }, 20000);
+}
+
+async function loadSummary() {
+  try {
+    summary.value = await baselineApi.summary(projectId.value);
+  } catch (error: any) {
+    notifyError(error, '加载基线概览失败');
+  }
+  // 首次加载/手动触发后若扫描仍在进行，补上轮询（此前只在 onMounted 调
+  // schedulePoll，而当时 summary 尚未返回，导致进行中的任务永远不刷新）。
+  if (!pollDisposed && summary.value?.last_run?.status === 'running' && !pollTimer) {
+    schedulePoll(loadSummary);
+  }
+}
+
 function reloadAll() {
   loadSummary();
   reloadFindings();
@@ -301,32 +327,6 @@ async function onTriggerScan() {
   } finally {
     scanSubmitting.value = false;
   }
-}
-
-// 扫描进行中时低频轮询刷新横幅与列表（20s，无则一次定时器都不留）。
-let pollTimer: ReturnType<typeof setTimeout> | null = null;
-let pollDisposed = false;
-
-function clearPollTimer() {
-  if (pollTimer) {
-    clearTimeout(pollTimer);
-    pollTimer = null;
-  }
-}
-
-function schedulePoll() {
-  if (pollDisposed || summary.value?.last_run?.status !== 'running') return;
-  pollTimer = setTimeout(() => {
-    pollTimer = null;
-    loadSummary().finally(() => {
-      // 卸载后不再续期，也不触发收尾刷新（否则会在页面销毁后继续发请求）。
-      if (pollDisposed) return;
-      if (summary.value?.last_run?.status !== 'running') {
-        reloadFindings();
-        reloadScans();
-      }
-    });
-  }, 20000);
 }
 
 onBeforeUnmount(() => {

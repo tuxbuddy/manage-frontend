@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <ToolBox tips="物料按 sha256 内容寻址存储，重复上传自动去重。">
+    <tool-box tips="物料按 sha256 内容寻址存储，重复上传自动去重。">
       <template #left>
         <span class="artifact-title">物料管理</span>
         <el-upload
@@ -18,13 +18,13 @@
           刷新
         </el-button>
       </template>
-    </ToolBox>
+    </tool-box>
 
-    <SearchBox :show-query="false">
+    <search-box :show-query="false">
       <el-form-item label="关键字">
         <el-input v-model="keyword" placeholder="名称 / 文件名 / sha256" clearable style="width: 280px" @enter="reload" @clear="reload"/>
       </el-form-item>
-    </SearchBox>
+    </search-box>
 
     <div v-loading="loading">
       <el-empty v-if="!loading && rows.length === 0" description="暂无物料"/>
@@ -40,7 +40,7 @@
     </div>
     <el-pagination
       v-if="total > 0"
-      v-model="page"
+      v-model:current-page="page"
       v-model:page-size="pageSize"
       :total="total"
       style="margin-top: 12px; justify-content: flex-end"
@@ -58,6 +58,8 @@ import { artifactApi, downloadFile, type Artifact } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import ToolBox from '@/manage/components/ToolBox.vue';
 import SearchBox from '@/manage/components/SearchBox.vue';
+
+defineOptions({ name: 'ManageArtifacts' });
 
 const loading = ref(false);
 const uploading = ref(false);
@@ -106,7 +108,7 @@ function formatSize(size: number) {
   let index = 0;
   while (value >= 1024 && index < units.length - 1) {
     value /= 1024;
-    index++;
+    index += 1;
   }
   return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
@@ -128,11 +130,6 @@ function reload() {
   load();
 }
 
-// EP el-upload on-change 回调 (uploadFile, uploadFiles)；取 raw 原生 File 复用原上传逻辑
-function onFileChangeEl(uploadFile: { raw?: File }) {
-  return onFileChange(uploadFile ? [uploadFile] : []);
-}
-
 async function onFileChange(files: any[]) {
   const file = files?.[0]?.raw;
   if (!file) return;
@@ -146,6 +143,11 @@ async function onFileChange(files: any[]) {
   } finally {
     uploading.value = false;
   }
+}
+
+// EP el-upload on-change 回调 (uploadFile, uploadFiles)；取 raw 原生 File 复用原上传逻辑
+function onFileChangeEl(uploadFile: { raw?: File }) {
+  return onFileChange(uploadFile ? [uploadFile] : []);
 }
 
 function remove(row: Artifact) {

@@ -64,6 +64,8 @@ import { usePolling } from '@/manage/usePolling';
 import { manageApi, terminalApi, type Agent, type TerminalSession } from '@/manage/api';
 import { fetchAllPages } from '@/manage/fetchAll';
 
+defineOptions({ name: 'ManageTerminal' });
+
 // 可见缓冲上限（字符）：输出按片段拆成独立文本节点，只保留最近片段，
 // 避免单节点 20 万字符的整块重建（issue #23）。
 const MAX_SCREEN_CHARS = 24000;

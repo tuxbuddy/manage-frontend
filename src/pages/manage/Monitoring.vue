@@ -115,7 +115,7 @@
             <div v-for="group in groupedSeries" :key="group.name" class="chart-group" :id="`group-${group.id}`">
               <div class="chart-group__title">{{ group.name }}<span>（{{ group.items.length }}）</span></div>
               <div class="chart-grid">
-                <MetricChart
+                <metric-chart
                   v-for="item in group.items"
                   :key="item.metric"
                   :id="`metric-${item.metric}`"
@@ -130,16 +130,16 @@
                   <template v-if="item.insufficient" #extra>
                     <span class="chart-card__warn">采样点不足，速率需至少 2 个采样点</span>
                   </template>
-                </MetricChart>
+                </metric-chart>
               </div>
             </div>
 
-            <CardInfo card-title="最新值" class="latest-block">
+            <card-info card-title="最新值" class="latest-block">
               <template #title-extra>
                 <span class="portrait-filter__hint">{{ agentId ? '当前节点快照' : '项目聚合（各指标序列末点）' }}</span>
               </template>
               <MTable row-key="row_key" size="small" :data="latestRows" :columns="latestColumns"/>
-            </CardInfo>
+            </card-info>
           </template>
         </div>
 
@@ -249,7 +249,7 @@
             class="kernel-alert"
             title="窗口内暂无直方图数据——节点可能未启用 eBPF 采集或内核不支持对应探针；这不代表延迟为 0。"/>
           <div v-else class="chart-grid">
-            <HistogramChart
+            <histogram-chart
               v-for="card in kernelCards"
               :key="card.kind"
               :title="card.title"
@@ -416,7 +416,7 @@
     </el-dialog>
 
     <!-- 内核事件详情抽屉（与工作台共用一套实现；issue #11 携带项目作用域用于诊断创建） -->
-    <KernelEventDrawer
+    <kernel-event-drawer
       v-model:visible="kernelEventDrawerVisible"
       :event="currentKernelEvent"
       :project-id="projectId"
@@ -457,8 +457,6 @@ import {
   latestRowsFromSeries,
   metricDisplayGroup,
   metricDisplayName,
-  metricDisplayUnit,
-  metricUnit,
   summarizePoints,
   toCounterRates,
 } from '@/pages/manage/utils/metric-format';
@@ -495,6 +493,8 @@ import KernelEventDrawer from '@/pages/manage/components/KernelEventDrawer.vue';
 import DiagnosisDialog from '@/pages/manage/components/DiagnosisDialog.vue';
 import { useProjectScope } from '@/manage/projectScope';
 import CardInfo from '@/manage/components/CardInfo.vue';
+
+defineOptions({ name: 'ManageMonitoring' });
 
 const router = useRouter();
 const route = useRoute();
@@ -745,8 +745,6 @@ const series = computed(() => {
       const rawCount = rawCounts.value[metric] || 0;
       const values = samples.map((item) => item.value);
       const max = values.length ? Math.max(...values) : 0;
-      const min = values.length ? Math.min(...values) : 0;
-      const meta = metaByName.value[metric];
       // 图表单位与纵轴刻度必须同源，否则标题写 KB 而刻度是 GB 数值会读错量级。
       const scale = chartScale(metric, values);
       const stats = summarizePoints(samples.map((item) => ({ ts: item.ts, value: item.value })));
@@ -774,6 +772,22 @@ const series = computed(() => {
     });
   return items;
 });
+
+function rangeSeconds() {
+  switch (range.value) {
+  case '15m': return 900;
+  case '6h': return 21600;
+  case '24h': return 86400;
+  case '3d': return 259200;
+  case '7d': return 604800;
+  default: return 3600;
+  }
+}
+
+// 服务端降采样时间桶宽度（与查询参数一致）。
+function bucketStep() {
+  return Math.max(30, Math.floor(rangeSeconds() / 240));
+}
 
 // 实际覆盖的时间范围：服务端采样点上限可能导致实际覆盖区间小于所选时间范围。
 // 序列点是时间桶起点，末桶还要算到桶结束，才是真正的覆盖范围。
@@ -902,22 +916,6 @@ const latestRows = computed(() =>
   }),
 );
 
-// 服务端降采样时间桶宽度（与查询参数一致）。
-function bucketStep() {
-  return Math.max(30, Math.floor(rangeSeconds() / 240));
-}
-
-function rangeSeconds() {
-  switch (range.value) {
-    case '15m': return 900;
-    case '6h': return 21600;
-    case '24h': return 86400;
-    case '3d': return 259200;
-    case '7d': return 604800;
-    default: return 3600;
-  }
-}
-
 // 直方图 + 事件一次拉取；时间窗复用页面 range，节点复用 agent 筛选。
 // 请求序号防乱序：快速切节点/时间范围时，旧响应不得覆盖新选择。
 let kernelRequestSeq = 0;
@@ -976,6 +974,352 @@ function pickDefaultMetrics() {
   const available = wholeMachineMetrics.filter((name) => metricNames.value.includes(name));
   if (available.length) return available.slice(0, 8);
   return metricNames.value.slice(0, 4);
+}
+
+let metricsRequestSeq = 0;
+let latestRequestSeq = 0;
+// in-flight 守卫（issue #22）：旧版请求序号只丢弃过期响应、不阻止重叠，
+// 自动刷新上一轮未完成时新一轮会叠上去占满指标读并发闸；这里进行中就
+// 合并本轮，结束后补跑一次，保证最新筛选不丢。
+let metricsInFlight = false;
+let metricsReloadQueued = false;
+
+// gauge 序列不再分片（issue #22）：服务端聚合已是下推 SQL
+// （manage-service internal/app/metric/service.go Aggregate，#69），
+// 「单次最多读 1 万行原始采样点」的旧限制已不存在——窗口内样本全部参与
+// 聚合，仅当桶数超过 dao.MaxAggregateBuckets(20000) 才截断且显式带
+// truncated 标志（24h/60s 才 1440 桶）。一个指标一个请求覆盖整个窗口，
+// 7d 范围一次 query 的 /metrics/series 请求数 = 指标个数。
+async function fetchGaugeSeries(
+  metric: string,
+  from: number,
+  to: number,
+  step: number,
+): Promise<Array<{ bucket: number; avg: number }>> {
+  const result = await metricMetaApi.series(projectId.value, {
+    agent_id: agentId.value || undefined,
+    metric,
+    from,
+    to,
+    step,
+    agg: 'avg',
+  });
+  return result.list || [];
+}
+
+// 原始采样点接口单次最多返回 10000 条（超出后按时间倒序截断，最早的数据会被丢掉），
+// 因此长窗口按时间切片分批拉取，保证 6h/24h 窗口能覆盖完整区间。
+const COUNTER_QUERY_LIMIT = 10000;
+// 每片时长（秒）：单片原始采样点控制在万条以内。
+const COUNTER_CHUNK_SECONDS = 7200;
+// 切片数量上限：更长的窗口不再继续切片，避免请求风暴（此时覆盖区间会被截断）。
+const COUNTER_MAX_CHUNKS = 12;
+const counterChunkCache = new Map<string, CounterChunkEntry>();
+
+function counterChunkKey(metric: string, agentId: number | undefined, start: number, end: number): string {
+  return `${metric}|${agentId ?? 0}|${start}|${end}`;
+}
+
+function pruneCounterCache(minEnd: number) {
+  counterChunkCache.forEach((entry, key) => {
+    if (entry.end <= minEnd) counterChunkCache.delete(key);
+  });
+  // 兜底：切范围/切节点等场景下键整体失配时防止缓存无界增长
+  if (counterChunkCache.size > 400) counterChunkCache.clear();
+}
+
+async function fetchCounterSamples(metric: string, from: number, to: number): Promise<MetricSample[]> {
+  const agent = agentId.value || undefined;
+  const plans = planCounterChunks(from, to, COUNTER_CHUNK_SECONDS, COUNTER_MAX_CHUNKS);
+  const tasks = plans.map(({ start, end }) => {
+    const key = counterChunkKey(metric, agent, start, end);
+    const cached = counterChunkCache.get(key);
+    if (cached) return Promise.resolve(cached.samples);
+    return metricApi
+      .query(projectId.value, {
+        agent_id: agent,
+        metric,
+        // 每片额外向前取一段预热历史，保证片首的采样点也能配到同源前驱
+        from: start - COUNTER_WARMUP_SECONDS,
+        to: end,
+        limit: COUNTER_QUERY_LIMIT,
+      })
+      .then((result) => {
+        const samples = result.list || [];
+        counterChunkCache.set(key, { agentId: agent, start, end, samples });
+        return samples;
+      });
+  });
+  const lists = await Promise.all(tasks);
+  // 已滑出窗口的旧分片（栅格迁移后的残留）不再可能命中，顺手清掉
+  pruneCounterCache(plans[0]?.start ?? 0);
+  const merged = new Map<number, MetricSample>();
+  lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
+  return Array.from(merged.values());
+}
+
+// 单节点模式下图表未选中的累计计数器没有序列可差分，按指标补一次窄窗口原始采样换算速率。
+async function fetchCounterRates(agentID: number, counterMetrics: string[], to: number) {
+  const rates: Record<string, { value: number; ts: number }> = {};
+  if (!projectId.value || !counterMetrics.length) return rates;
+  const from = to - 900;
+  const results = await Promise.all(
+    counterMetrics.map((metric) =>
+      metricApi.query(projectId.value, {
+        agent_id: agentID,
+        metric,
+        // 额外向前取一段预热历史，让窗口起点也能配到同源前驱
+        from: from - COUNTER_WARMUP_SECONDS,
+        to,
+        limit: 2000,
+      }),
+    ),
+  );
+  results.forEach((result, index) => {
+    const samples = toCounterRates(result.list || []);
+    const last = samples[samples.length - 1];
+    if (last) rates[counterMetrics[index]] = { value: last.value, ts: last.ts };
+  });
+  return rates;
+}
+
+async function refreshLatest(agentID: number | undefined, to: number) {
+  latestRequestSeq += 1;
+  const requestId = latestRequestSeq;
+  if (!agentID) {
+    // 聚合模式没有单节点快照，用各指标序列末点回填，避免「最新值」表格恒为空。
+    latestRaw.value = latestRowsFromSeries(series.value);
+    return;
+  }
+  const latestData = await metricApi.latest(agentID);
+  if (requestId !== latestRequestSeq) return;
+  const rows = (latestData.list || []).map((row) => ({ ...row }));
+  // 累计计数器展示速率：优先用已查询的序列，未选中指标的计数器再补一次窄窗口采样。
+  const counters = rows.filter((row) => isCounterMetric(row.metric));
+  if (counters.length) {
+    const missing = counters
+      .filter((row) => !samplesByMetric.value[row.metric]?.length)
+      .map((row) => row.metric);
+    const extra = await fetchCounterRates(agentID, missing, to);
+    counters.forEach((row) => {
+      const samples = samplesByMetric.value[row.metric] || [];
+      const last = samples[samples.length - 1];
+      if (last) {
+        row.value = last.value;
+        row.ts = last.ts;
+      } else if (extra[row.metric]) {
+        row.value = extra[row.metric].value;
+        row.ts = extra[row.metric].ts;
+      }
+    });
+  }
+  latestRaw.value = rows;
+}
+
+async function runMetricsQuery() {
+  if (!projectId.value) return;
+  metricsRequestSeq += 1;
+  const requestId = metricsRequestSeq;
+  if (metrics.value.length === 0) {
+    latestRequestSeq += 1;
+    samplesByMetric.value = {};
+    rawCounts.value = {};
+    latestRaw.value = [];
+    loading.value = false;
+    return;
+  }
+  loading.value = true;
+  try {
+    const to = Math.floor(Date.now() / 1000);
+    queryEnd.value = to;
+    const from = to - rangeSeconds();
+    const step = bucketStep();
+    // 瞬时指标走服务端聚合序列；累计计数器必须取原始采样点，
+    // 先按节点差分成速率再跨节点平均（跨节点累计量级差异大，直接平均会产生假尖峰）。
+    const gaugeMetrics = metrics.value.filter((metric) => !isCounterMetric(metric));
+    const counterMetrics = metrics.value.filter((metric) => isCounterMetric(metric));
+    const [seriesResults, rawResults] = await Promise.all([
+      Promise.all(
+        gaugeMetrics.map((metric) => fetchGaugeSeries(metric, from, to, step)),
+      ),
+      Promise.all(
+        counterMetrics.map((metric) => fetchCounterSamples(metric, from, to)),
+      ),
+    ]);
+    if (requestId !== metricsRequestSeq) return;
+    const next: Record<string, MetricSample[]> = {};
+    const counts: Record<string, number> = {};
+    gaugeMetrics.forEach((metric, index) => {
+      const points = seriesResults[index] || [];
+      counts[metric] = points.length;
+      next[metric] = points
+        .map((point) => ({
+          id: 0,
+          agent_id: agentId.value || 0,
+          metric,
+          value: point.avg,
+          tags: '',
+          ts: point.bucket,
+        }));
+    });
+    counterMetrics.forEach((metric, index) => {
+      const raw = rawResults[index] || [];
+      counts[metric] = raw.length;
+      // since=from：剔除预热窗口的数据，预热样本只用于给窗口起点配到同源前驱
+      next[metric] = aggregateCounterRates(raw, step, metric, from);
+    });
+    samplesByMetric.value = next;
+    rawCounts.value = counts;
+    lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
+    await refreshLatest(agentId.value, to);
+  } catch (error: any) {
+    if (requestId !== metricsRequestSeq) return;
+    notifyError(error, '加载指标失败');
+  } finally {
+    if (requestId === metricsRequestSeq) loading.value = false;
+  }
+}
+
+async function loadMetrics() {
+  if (!projectId.value) return;
+  if (metricsInFlight) {
+    metricsReloadQueued = true;
+    return;
+  }
+  metricsInFlight = true;
+  try {
+    await runMetricsQuery();
+  } finally {
+    metricsInFlight = false;
+    if (metricsReloadQueued) {
+      metricsReloadQueued = false;
+      loadMetrics();
+    }
+  }
+}
+
+// 最热主机与序列查询重叠同一批指标、同一窗口（issue #22）：
+// 自动刷新下降频到 60s 一次，手动查询/切节点才强制重取。
+const HOT_HOSTS_MIN_INTERVAL_MS = 60000;
+let hotHostsLastAt = 0;
+let hotHostsInFlight = false;
+let hotHostsReloadQueued = false;
+
+// 最热主机：一次拉取最近一小时的原始点（未选节点时为全项目，选了节点时只取该主机），
+// 按主机聚合出占用最高的那台，避免为每台主机各发一次请求。
+// 同一份数据顺带产出「系统瓶颈分布」（epic #17 §十 层 2）：
+// 每资源按主机窗口最高值分档计数 + 偏高主机排行；口径与 KPI「最热主机」一致。
+const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
+
+async function runHotHostsQuery(to: number): Promise<void> {
+  const from = to - 3600;
+  hotHostsRequestSeq += 1;
+  const requestId = hotHostsRequestSeq;
+  const singleHost = !!agentId.value;
+  bottleneckLoading.value = true;
+  bottleneckError.value = false;
+  bottleneckPartialError.value = [];
+  bottleneckNoDataLabels.value = [];
+  try {
+    // 三项资源独立结算：部分失败仍展示成功项，并显式提示失败的资源；
+    // 只有全部失败才进入错误态，避免把接口错误当成「无采样」。
+    const settled = await Promise.allSettled(
+      HOT_METRICS.map((metric) =>
+        metricApi
+          .query(projectId.value, {
+            agent_id: agentId.value || undefined,
+            metric,
+            from,
+            to,
+            limit: 10000,
+          })
+          .then((r) => r.list || []),
+      ),
+    );
+    if (requestId !== hotHostsRequestSeq) return;
+    const inputs: HotHostMetricInput[] = [];
+    const failedLabels: string[] = [];
+    settled.forEach((result, index) => {
+      const metric = HOT_METRICS[index];
+      if (result.status === 'fulfilled') {
+        inputs.push({ metric, label: metricLabel(metric), samples: result.value });
+      } else {
+        failedLabels.push(metricLabel(metric));
+      }
+    });
+    if (inputs.length === 0) {
+      hotHosts.value = {};
+      bottleneckRows.value = [];
+      bottleneckFlagged.value = 0;
+      bottleneckNoDataLabels.value = [];
+      bottleneckPartialError.value = [];
+      bottleneckError.value = true;
+      return;
+    }
+    const summary = summarizeHotHosts(inputs, agents.value, { singleHost });
+    hotHosts.value = summary.hotHosts;
+    bottleneckRows.value = summary.rows;
+    bottleneckFlagged.value = summary.flagged;
+    bottleneckNoDataLabels.value = summary.noDataLabels;
+    bottleneckPartialError.value = failedLabels;
+    bottleneckError.value = false;
+  } catch {
+    if (requestId !== hotHostsRequestSeq) return;
+    hotHosts.value = {};
+    bottleneckRows.value = [];
+    bottleneckFlagged.value = 0;
+    bottleneckNoDataLabels.value = [];
+    bottleneckPartialError.value = [];
+    bottleneckError.value = true;
+  } finally {
+    if (requestId === hotHostsRequestSeq) bottleneckLoading.value = false;
+  }
+}
+
+async function loadHotHosts(to: number, force = false): Promise<void> {
+  if (!force && Date.now() - hotHostsLastAt < HOT_HOSTS_MIN_INTERVAL_MS) return;
+  if (hotHostsInFlight) {
+    hotHostsReloadQueued = true;
+    return;
+  }
+  hotHostsInFlight = true;
+  try {
+    await runHotHostsQuery(to);
+    hotHostsLastAt = Date.now();
+  } finally {
+    hotHostsInFlight = false;
+    if (hotHostsReloadQueued) {
+      hotHostsReloadQueued = false;
+      loadHotHosts(Math.floor(Date.now() / 1000), force);
+    }
+  }
+}
+
+// 全局查询入口：整机指标与内核观测共用（时间范围 / 节点筛选 / 查询按钮 /
+// 自动刷新都走这里），保证「时间范围切换与全局时间选择器联动」。
+// 瓶颈分布/最热主机与所选指标无关（固定 HOT_METRICS），随查询一并刷新，
+// 避免清空指标选择后分布区停在旧数据。
+async function query(forceHotHosts = false) {
+  // 指标选择弹层里的「查询 / 整机指标」也走这里：发起查询即收起弹层，避免遮挡刚刷新的图表。
+  metricPopupVisible.value = false;
+  if (!projectId.value) {
+    // 无项目作用域时不发起查询：如实结束加载态，分布区显示空态而非永久占位；
+    // 同时作废在途请求，避免旧响应在无作用域/切项目后回填。
+    hotHostsRequestSeq += 1;
+    kernelRequestSeq += 1;
+    metricsRequestSeq += 1;
+    latestRequestSeq += 1;
+    bottleneckLoading.value = false;
+    bottleneckError.value = false;
+    bottleneckPartialError.value = [];
+    bottleneckNoDataLabels.value = [];
+    bottleneckRows.value = [];
+    bottleneckFlagged.value = 0;
+    kernelLoading.value = false;
+    return;
+  }
+  const to = Math.floor(Date.now() / 1000);
+  await Promise.all([loadMetrics(), loadKernel(), loadHotHosts(to, forceHotHosts)]);
 }
 
 function selectWholeMachine() {
@@ -1054,154 +1398,6 @@ async function loadAgents() {
   await query();
 }
 
-// 全局查询入口：整机指标与内核观测共用（时间范围 / 节点筛选 / 查询按钮 /
-// 自动刷新都走这里），保证「时间范围切换与全局时间选择器联动」。
-// 瓶颈分布/最热主机与所选指标无关（固定 HOT_METRICS），随查询一并刷新，
-// 避免清空指标选择后分布区停在旧数据。
-async function query(forceHotHosts = false) {
-  // 指标选择弹层里的「查询 / 整机指标」也走这里：发起查询即收起弹层，避免遮挡刚刷新的图表。
-  metricPopupVisible.value = false;
-  if (!projectId.value) {
-    // 无项目作用域时不发起查询：如实结束加载态，分布区显示空态而非永久占位；
-    // 同时作废在途请求，避免旧响应在无作用域/切项目后回填。
-    hotHostsRequestSeq += 1;
-    kernelRequestSeq += 1;
-    metricsRequestSeq += 1;
-    latestRequestSeq += 1;
-    bottleneckLoading.value = false;
-    bottleneckError.value = false;
-    bottleneckPartialError.value = [];
-    bottleneckNoDataLabels.value = [];
-    bottleneckRows.value = [];
-    bottleneckFlagged.value = 0;
-    kernelLoading.value = false;
-    return;
-  }
-  const to = Math.floor(Date.now() / 1000);
-  await Promise.all([loadMetrics(), loadKernel(), loadHotHosts(to, forceHotHosts)]);
-}
-
-let metricsRequestSeq = 0;
-let latestRequestSeq = 0;
-// in-flight 守卫（issue #22）：旧版请求序号只丢弃过期响应、不阻止重叠，
-// 自动刷新上一轮未完成时新一轮会叠上去占满指标读并发闸；这里进行中就
-// 合并本轮，结束后补跑一次，保证最新筛选不丢。
-let metricsInFlight = false;
-let metricsReloadQueued = false;
-
-async function loadMetrics() {
-  if (!projectId.value) return;
-  if (metricsInFlight) {
-    metricsReloadQueued = true;
-    return;
-  }
-  metricsInFlight = true;
-  try {
-    await runMetricsQuery();
-  } finally {
-    metricsInFlight = false;
-    if (metricsReloadQueued) {
-      metricsReloadQueued = false;
-      loadMetrics();
-    }
-  }
-}
-
-async function runMetricsQuery() {
-  if (!projectId.value) return;
-  metricsRequestSeq += 1;
-  const requestId = metricsRequestSeq;
-  if (metrics.value.length === 0) {
-    latestRequestSeq += 1;
-    samplesByMetric.value = {};
-    rawCounts.value = {};
-    latestRaw.value = [];
-    loading.value = false;
-    return;
-  }
-  loading.value = true;
-  try {
-    const to = Math.floor(Date.now() / 1000);
-    queryEnd.value = to;
-    const from = to - rangeSeconds();
-    const step = bucketStep();
-    // 瞬时指标走服务端聚合序列；累计计数器必须取原始采样点，
-    // 先按节点差分成速率再跨节点平均（跨节点累计量级差异大，直接平均会产生假尖峰）。
-    const gaugeMetrics = metrics.value.filter((metric) => !isCounterMetric(metric));
-    const counterMetrics = metrics.value.filter((metric) => isCounterMetric(metric));
-    const [seriesResults, rawResults] = await Promise.all([
-      Promise.all(
-        gaugeMetrics.map((metric) => fetchGaugeSeries(metric, from, to, step)),
-      ),
-      Promise.all(
-        counterMetrics.map((metric) => fetchCounterSamples(metric, from, to)),
-      ),
-    ]);
-    if (requestId !== metricsRequestSeq) return;
-    const next: Record<string, MetricSample[]> = {};
-    const counts: Record<string, number> = {};
-    gaugeMetrics.forEach((metric, index) => {
-      const points = seriesResults[index] || [];
-      counts[metric] = points.length;
-      next[metric] = points
-        .map((point) => ({
-          id: 0,
-          agent_id: agentId.value || 0,
-          metric,
-          value: point.avg,
-          tags: '',
-          ts: point.bucket,
-        }));
-    });
-    counterMetrics.forEach((metric, index) => {
-      const raw = rawResults[index] || [];
-      counts[metric] = raw.length;
-      // since=from：剔除预热窗口的数据，预热样本只用于给窗口起点配到同源前驱
-      next[metric] = aggregateCounterRates(raw, step, metric, from);
-    });
-    samplesByMetric.value = next;
-    rawCounts.value = counts;
-    lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
-    await refreshLatest(agentId.value, to);
-  } catch (error: any) {
-    if (requestId !== metricsRequestSeq) return;
-    notifyError(error, '加载指标失败');
-  } finally {
-    if (requestId === metricsRequestSeq) loading.value = false;
-  }
-}
-
-// 原始采样点接口单次最多返回 10000 条（超出后按时间倒序截断，最早的数据会被丢掉），
-// 因此长窗口按时间切片分批拉取，保证 6h/24h 窗口能覆盖完整区间。
-const COUNTER_QUERY_LIMIT = 10000;
-// 每片时长（秒）：单片原始采样点控制在万条以内。
-const COUNTER_CHUNK_SECONDS = 7200;
-// 切片数量上限：更长的窗口不再继续切片，避免请求风暴（此时覆盖区间会被截断）。
-const COUNTER_MAX_CHUNKS = 12;
-
-// gauge 序列不再分片（issue #22）：服务端聚合已是下推 SQL
-// （manage-service internal/app/metric/service.go Aggregate，#69），
-// 「单次最多读 1 万行原始采样点」的旧限制已不存在——窗口内样本全部参与
-// 聚合，仅当桶数超过 dao.MaxAggregateBuckets(20000) 才截断且显式带
-// truncated 标志（24h/60s 才 1440 桶）。一个指标一个请求覆盖整个窗口，
-// 7d 范围一次 query 的 /metrics/series 请求数 = 指标个数。
-async function fetchGaugeSeries(
-  metric: string,
-  from: number,
-  to: number,
-  step: number,
-): Promise<Array<{ bucket: number; avg: number }>> {
-  const result = await metricMetaApi.series(projectId.value, {
-    agent_id: agentId.value || undefined,
-    metric,
-    from,
-    to,
-    step,
-    agg: 'avg',
-  });
-  return result.list || [];
-}
-
 // counter 分片缓存（issue #22）：原始点接口的 1 万行上限仍然存在，分片保留；
 // 但原始采样点不可变，已完成的历史片缓存复用，自动刷新只重取尾部片——
 // 分片边界锚定到固定栅格（chunkLength 对齐），窗口整体前移时除尾片外
@@ -1211,210 +1407,6 @@ interface CounterChunkEntry {
   start: number;
   end: number;
   samples: MetricSample[];
-}
-const counterChunkCache = new Map<string, CounterChunkEntry>();
-
-function counterChunkKey(metric: string, agentId: number | undefined, start: number, end: number): string {
-  return `${metric}|${agentId ?? 0}|${start}|${end}`;
-}
-
-function pruneCounterCache(minEnd: number) {
-  counterChunkCache.forEach((entry, key) => {
-    if (entry.end <= minEnd) counterChunkCache.delete(key);
-  });
-  // 兜底：切范围/切节点等场景下键整体失配时防止缓存无界增长
-  if (counterChunkCache.size > 400) counterChunkCache.clear();
-}
-
-async function fetchCounterSamples(metric: string, from: number, to: number): Promise<MetricSample[]> {
-  const agent = agentId.value || undefined;
-  const plans = planCounterChunks(from, to, COUNTER_CHUNK_SECONDS, COUNTER_MAX_CHUNKS);
-  const tasks: Array<Promise<MetricSample[]>> = [];
-  for (const { start, end } of plans) {
-    const key = counterChunkKey(metric, agent, start, end);
-    const cached = counterChunkCache.get(key);
-    if (cached) {
-      tasks.push(Promise.resolve(cached.samples));
-      continue;
-    }
-    tasks.push(
-      metricApi
-        .query(projectId.value, {
-          agent_id: agent,
-          metric,
-          // 每片额外向前取一段预热历史，保证片首的采样点也能配到同源前驱
-          from: start - COUNTER_WARMUP_SECONDS,
-          to: end,
-          limit: COUNTER_QUERY_LIMIT,
-        })
-        .then((result) => {
-          const samples = result.list || [];
-          counterChunkCache.set(key, { agentId: agent, start, end, samples });
-          return samples;
-        }),
-    );
-  }
-  const lists = await Promise.all(tasks);
-  // 已滑出窗口的旧分片（栅格迁移后的残留）不再可能命中，顺手清掉
-  pruneCounterCache(plans[0]?.start ?? 0);
-  const merged = new Map<number, MetricSample>();
-  lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
-  return Array.from(merged.values());
-}
-
-// 单节点模式下图表未选中的累计计数器没有序列可差分，按指标补一次窄窗口原始采样换算速率。
-async function fetchCounterRates(agentID: number, counterMetrics: string[], to: number) {
-  const rates: Record<string, { value: number; ts: number }> = {};
-  if (!projectId.value || !counterMetrics.length) return rates;
-  const from = to - 900;
-  const results = await Promise.all(
-    counterMetrics.map((metric) =>
-      metricApi.query(projectId.value, {
-        agent_id: agentID,
-        metric,
-        // 额外向前取一段预热历史，让窗口起点也能配到同源前驱
-        from: from - COUNTER_WARMUP_SECONDS,
-        to,
-        limit: 2000,
-      }),
-    ),
-  );
-  results.forEach((result, index) => {
-    const samples = toCounterRates(result.list || []);
-    const last = samples[samples.length - 1];
-    if (last) rates[counterMetrics[index]] = { value: last.value, ts: last.ts };
-  });
-  return rates;
-}
-
-// 最热主机：一次拉取最近一小时的原始点（未选节点时为全项目，选了节点时只取该主机），
-// 按主机聚合出占用最高的那台，避免为每台主机各发一次请求。
-// 同一份数据顺带产出「系统瓶颈分布」（epic #17 §十 层 2）：
-// 每资源按主机窗口最高值分档计数 + 偏高主机排行；口径与 KPI「最热主机」一致。
-const HOT_METRICS = ['cpu_usage', 'mem_usage', 'disk_usage'];
-
-// 最热主机与序列查询重叠同一批指标、同一窗口（issue #22）：
-// 自动刷新下降频到 60s 一次，手动查询/切节点才强制重取。
-const HOT_HOSTS_MIN_INTERVAL_MS = 60000;
-let hotHostsLastAt = 0;
-let hotHostsInFlight = false;
-let hotHostsReloadQueued = false;
-
-async function loadHotHosts(to: number, force = false): Promise<void> {
-  if (!force && Date.now() - hotHostsLastAt < HOT_HOSTS_MIN_INTERVAL_MS) return;
-  if (hotHostsInFlight) {
-    hotHostsReloadQueued = true;
-    return;
-  }
-  hotHostsInFlight = true;
-  try {
-    await runHotHostsQuery(to);
-    hotHostsLastAt = Date.now();
-  } finally {
-    hotHostsInFlight = false;
-    if (hotHostsReloadQueued) {
-      hotHostsReloadQueued = false;
-      loadHotHosts(Math.floor(Date.now() / 1000), force);
-    }
-  }
-}
-
-async function runHotHostsQuery(to: number): Promise<void> {
-  const from = to - 3600;
-  hotHostsRequestSeq += 1;
-  const requestId = hotHostsRequestSeq;
-  const singleHost = !!agentId.value;
-  bottleneckLoading.value = true;
-  bottleneckError.value = false;
-  bottleneckPartialError.value = [];
-  bottleneckNoDataLabels.value = [];
-  try {
-    // 三项资源独立结算：部分失败仍展示成功项，并显式提示失败的资源；
-    // 只有全部失败才进入错误态，避免把接口错误当成「无采样」。
-    const settled = await Promise.allSettled(
-      HOT_METRICS.map((metric) =>
-        metricApi
-          .query(projectId.value, {
-            agent_id: agentId.value || undefined,
-            metric,
-            from,
-            to,
-            limit: 10000,
-          })
-          .then((r) => r.list || []),
-      ),
-    );
-    if (requestId !== hotHostsRequestSeq) return;
-    const inputs: HotHostMetricInput[] = [];
-    const failedLabels: string[] = [];
-    settled.forEach((result, index) => {
-      const metric = HOT_METRICS[index];
-      if (result.status === 'fulfilled') {
-        inputs.push({ metric, label: metricLabel(metric), samples: result.value });
-      } else {
-        failedLabels.push(metricLabel(metric));
-      }
-    });
-    if (inputs.length === 0) {
-      hotHosts.value = {};
-      bottleneckRows.value = [];
-      bottleneckFlagged.value = 0;
-      bottleneckNoDataLabels.value = [];
-      bottleneckPartialError.value = [];
-      bottleneckError.value = true;
-      return;
-    }
-    const summary = summarizeHotHosts(inputs, agents.value, { singleHost });
-    hotHosts.value = summary.hotHosts;
-    bottleneckRows.value = summary.rows;
-    bottleneckFlagged.value = summary.flagged;
-    bottleneckNoDataLabels.value = summary.noDataLabels;
-    bottleneckPartialError.value = failedLabels;
-    bottleneckError.value = false;
-  } catch {
-    if (requestId !== hotHostsRequestSeq) return;
-    hotHosts.value = {};
-    bottleneckRows.value = [];
-    bottleneckFlagged.value = 0;
-    bottleneckNoDataLabels.value = [];
-    bottleneckPartialError.value = [];
-    bottleneckError.value = true;
-  } finally {
-    if (requestId === hotHostsRequestSeq) bottleneckLoading.value = false;
-  }
-}
-
-async function refreshLatest(agentID: number | undefined, to: number) {
-  latestRequestSeq += 1;
-  const requestId = latestRequestSeq;
-  if (!agentID) {
-    // 聚合模式没有单节点快照，用各指标序列末点回填，避免「最新值」表格恒为空。
-    latestRaw.value = latestRowsFromSeries(series.value);
-    return;
-  }
-  const latestData = await metricApi.latest(agentID);
-  if (requestId !== latestRequestSeq) return;
-  const rows = (latestData.list || []).map((row) => ({ ...row }));
-  // 累计计数器展示速率：优先用已查询的序列，未选中指标的计数器再补一次窄窗口采样。
-  const counters = rows.filter((row) => isCounterMetric(row.metric));
-  if (counters.length) {
-    const missing = counters
-      .filter((row) => !samplesByMetric.value[row.metric]?.length)
-      .map((row) => row.metric);
-    const extra = await fetchCounterRates(agentID, missing, to);
-    counters.forEach((row) => {
-      const samples = samplesByMetric.value[row.metric] || [];
-      const last = samples[samples.length - 1];
-      if (last) {
-        row.value = last.value;
-        row.ts = last.ts;
-      } else if (extra[row.metric]) {
-        row.value = extra[row.metric].value;
-        row.ts = extra[row.metric].ts;
-      }
-    });
-  }
-  latestRaw.value = rows;
 }
 
 async function openMeta() {
