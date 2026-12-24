@@ -139,4 +139,7 @@ Chromium 系（Chrome、Edge）≥ 84，Firefox ≥ 83，Safari ≥ 14.1，不�
 
 ## 许可
 
-前端内嵌 **TDesign** 相关资源遵循 **MIT** 协议（见 [`LICENSE`](./LICENSE)）。
+本仓第一方代码采用 **GNU General Public License v2.0 only**（SPDX: `GPL-2.0-only`，见 [`LICENSE`](./LICENSE)），
+源自 OpenCloudOS OCManager 的 `manager/frontend`（GPL-2.0）；归属与第三方许可说明见 [`NOTICE`](./NOTICE)。
+
+前端内嵌 **TDesign** 相关资源遵循 **MIT** 协议（见 [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md)）。
