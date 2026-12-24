@@ -1,9 +1,10 @@
 // 告警详情 · 处理效果验证（manage-frontend#29 点 2/3/4/5）组件回归：
-// 1. 仅浏览详情零写入：不自动创建、不自动发请求；
+// 1. 仅浏览详情零写入：不自动创建、不自动发请求（指标目录候选为只读 GET）；
 // 2. 显式创建 → 按 ID 轮询 → 终态渲染前后对比（样本量/变化幅度/阈值/证据编号/判定）；
 // 3. 无新样本（inconclusive）与「已取消」分别呈现，失败类可重试；
-// 4. 快速切换两条告警：卸载后迟到响应被丢弃，不写入状态。
-import { flushPromises, mount } from '@vue/test-utils';
+// 4. 快速切换两条告警：卸载后迟到响应被丢弃，不写入状态、轮询停止、互不串台；
+// 5. 会话内复访缓存：创建后抽屉重开按 ID 复访（utils/alert-verification）。
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AlertVerification from './AlertVerification.vue';
 
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   getTask: vi.fn(),
   cancelTask: vi.fn(),
   retryTask: vi.fn(),
+  metricNames: vi.fn(),
+  bpfKinds: vi.fn(),
   notifyError: vi.fn(),
   notifySuccess: vi.fn(),
 }));
@@ -23,6 +26,8 @@ vi.mock('@/manage/api', () => ({
     cancel: mocks.cancelTask,
     retry: mocks.retryTask,
   },
+  metricApi: { names: mocks.metricNames },
+  bpfApi: { kinds: mocks.bpfKinds },
   VERIFY_TERMINAL_STATUSES: new Set(['succeeded', 'failed', 'inconclusive', 'canceled']),
 }));
 
@@ -79,29 +84,33 @@ describe('alert verification panel', () => {
     mocks.create.mockResolvedValue(succeededTask());
     mocks.cancelTask.mockResolvedValue(succeededTask());
     mocks.retryTask.mockResolvedValue(succeededTask());
+    // 指标目录候选（只读 GET）：metric 面给少量候选，bpf 面给 kind 行。
+    mocks.metricNames.mockResolvedValue({ list: ['cpu_usage', 'memory_usage', 'load1'] });
+    mocks.bpfKinds.mockResolvedValue({ list: [{ kind: 'syscall_latency' }] });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('仅浏览详情零写入：不创建、不请求', async () => {
-    const wrapper = mountWith(baseAlert());
+  it('仅浏览详情零写入：不创建、不请求（指标目录候选为只读 GET）', async () => {
+    const wrapper = mountWith(baseAlert({ id: 1 }));
     await flushPromises();
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.getTask).not.toHaveBeenCalled();
+    expect(mocks.metricNames).toHaveBeenCalledWith(1); // 候选目录只读拉取
     expect(wrapper.text()).toContain('创建验证');
   });
 
   it('表单无效（指标名为空）时创建按钮禁用', async () => {
-    const wrapper = mountWith(baseAlert({ kind: '' }));
+    const wrapper = mountWith(baseAlert({ id: 2, kind: '' }));
     await flushPromises();
     const btn = wrapper.findAll('button').find((b) => b.text().includes('创建验证'))!;
     expect(btn.attributes('disabled')).toBeDefined();
   });
 
   it('显式创建 → 渲染终态前后对比（样本量/幅度/阈值/证据编号/判定）', async () => {
-    const wrapper = mountWith(baseAlert());
+    const wrapper = mountWith(baseAlert({ id: 11 }));
     await flushPromises();
     const btn = wrapper.findAll('button').find((b) => b.text().includes('创建验证'))!;
     await btn.trigger('click');
@@ -119,6 +128,9 @@ describe('alert verification panel', () => {
     expect(text).toContain('+42.5%'); // 变化幅度
     expect(text).toContain('≥20%'); // 阈值
     expect(text).toContain('不会自动关闭告警'); // 不自动关单口径
+    // 验证通过零副作用：除自身按钮点击外不向外 emit 任何事件
+    // （关告警/修复命令都在父层，组件不代发）。
+    expect(Object.keys(wrapper.emitted()).filter((name) => name !== 'click')).toEqual([]);
   });
 
   it('无新样本（inconclusive）判定为证据不足，幅度显示 -', async () => {
@@ -129,7 +141,7 @@ describe('alert verification panel', () => {
     data.task.evidence!.metrics[0].after = { count: 0, avg: 0, min: 0, max: 0, p50: 0, p95: 0, p99: 0 };
     data.task.message = '验证窗无样本';
     mocks.create.mockResolvedValue(data);
-    const wrapper = mountWith(baseAlert());
+    const wrapper = mountWith(baseAlert({ id: 12 }));
     await flushPromises();
     await wrapper.findAll('button').find((b) => b.text().includes('创建验证'))!.trigger('click');
     await flushPromises();
@@ -147,7 +159,7 @@ describe('alert verification panel', () => {
     delete (data.task as Record<string, unknown>).evidence;
     data.task.message = '已被操作员取消';
     mocks.create.mockResolvedValue(data);
-    const wrapper = mountWith(baseAlert());
+    const wrapper = mountWith(baseAlert({ id: 13 }));
     await flushPromises();
     await wrapper.findAll('button').find((b) => b.text().includes('创建验证'))!.trigger('click');
     await flushPromises();
@@ -159,7 +171,7 @@ describe('alert verification panel', () => {
   it('快速切换告警：卸载后迟到响应被丢弃，不写入状态', async () => {
     let resolveFirst!: (v: unknown) => void;
     mocks.create.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
-    const first = mountWith(baseAlert({ id: 11 }));
+    const first = mountWith(baseAlert({ id: 14 }));
     await flushPromises();
     await first.findAll('button').find((b) => b.text().includes('创建验证'))!.trigger('click');
     // 不等 create 返回直接卸载（模拟切到第二条告警）。
@@ -171,9 +183,74 @@ describe('alert verification panel', () => {
   });
 
   it('按 ID 复访：告警带 verification_task_id 时直接取详情', async () => {
-    mountWith(baseAlert({ verification_task_id: 77 }));
+    mountWith(baseAlert({ id: 21, verification_task_id: 77 }));
     await flushPromises();
     expect(mocks.getTask).toHaveBeenCalledWith(77);
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('指标候选来自接口目录（/metrics/names），不在前端硬编码清单', async () => {
+    const wrapper = mountWith(baseAlert({ id: 22 }));
+    await flushPromises();
+    expect(mocks.metricNames).toHaveBeenCalledWith(1);
+    // 预填值（alert.kind）在候选下拉中可见。
+    expect(wrapper.text()).toContain('cpu_usage');
+  });
+
+  it('会话内复访缓存：创建后抽屉重开按 ID 复访，不再二次创建', async () => {
+    const first = mountWith(baseAlert({ id: 31 }));
+    await flushPromises();
+    await first.findAll('button').find((b) => b.text().includes('创建验证'))!.trigger('click');
+    await flushPromises();
+    expect(first.text()).toContain('已改善');
+    first.unmount();
+
+    // 重开同一条告警（无 verification_task_id 字段）：会话缓存召回 #77。
+    mocks.getTask.mockClear();
+    const reopened = mountWith(baseAlert({ id: 31 }));
+    await flushPromises();
+    expect(mocks.getTask).toHaveBeenCalledWith(77);
+    expect(mocks.create).toHaveBeenCalledTimes(1); // 未二次创建
+    expect(reopened.text()).toContain('已改善');
+    reopened.unmount();
+  });
+
+  it('复访非终态任务恢复轮询，卸载后停止；双告警共存互不串台', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let a: VueWrapper | null = null;
+    let b: VueWrapper | null = null;
+    try {
+      const running = succeededTask();
+      delete (running.task as Record<string, unknown>).evidence;
+      running.task.status = 'running';
+      running.task.baseline_at = '2026-12-25T10:05:00Z';
+      running.task.verify_at = '2026-12-25T10:10:00Z';
+      mocks.getTask.mockResolvedValue(running);
+
+      // A 复访 running 任务（轮询恢复）；B 无任务（停在表单）。
+      a = mountWith(baseAlert({ id: 41, verification_task_id: 77 }));
+      b = mountWith(baseAlert({ id: 42, kind: 'memory_usage' }));
+      await flushPromises();
+      expect(mocks.getTask).toHaveBeenCalledTimes(1); // 只有 A 复访
+      expect(a!.text()).toContain('验证采样中');
+      expect(a!.text()).toContain('分钟后出结果'); // ETA = verify_at + verify_window
+      expect(b!.text()).toContain('创建验证');
+      expect(b!.text()).not.toContain('#77'); // 不串台
+
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(mocks.getTask).toHaveBeenCalledTimes(2); // A 轮询了一次，B 无轮询
+
+      // 卸载 A（切告警/退抽屉）：轮询停止，B 视图不受影响。
+      a!.unmount();
+      a = null;
+      await vi.advanceTimersByTimeAsync(20_000);
+      await flushPromises();
+      expect(mocks.getTask).toHaveBeenCalledTimes(2);
+      expect(b!.text()).not.toContain('#77');
+    } finally {
+      vi.useRealTimers();
+      b?.unmount();
+    }
   });
 });

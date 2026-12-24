@@ -17,7 +17,14 @@
             <el-option value="metric" label="节点指标"/>
             <el-option value="bpf" label="eBPF 直方图"/>
           </el-select>
-          <el-input v-model="form.name" size="small" style="width: 170px" placeholder="指标名，如 cpu_usage"/>
+          <!-- 指标候选来自接口目录（metric: /metrics/names，bpf: /bpf/kinds），
+               不在硬编码清单里编造；目录缺失时可自由手输（allow-create）。 -->
+          <el-select
+            v-model="form.name" size="small" style="width: 170px" filterable allow-create
+            default-first-option placeholder="选择或输入指标名"
+          >
+            <el-option v-for="c in candidates" :key="c" :value="c" :label="c"/>
+          </el-select>
           <el-select v-model="form.agg" size="small" style="width: 90px">
             <el-option v-for="a in aggOptions" :key="a" :value="a" :label="a"/>
           </el-select>
@@ -140,12 +147,19 @@ import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
 import { formatTime } from '@/manage/format';
 import {
+  bpfApi,
+  metricApi,
   verifyApi,
   VERIFY_TERMINAL_STATUSES,
   type AlertInstance,
   type VerificationTask,
   type VerifyEvidence,
 } from '@/manage/api';
+import {
+  forgetVerificationTask,
+  recallVerificationTask,
+  rememberVerificationTask,
+} from '@/pages/manage/utils/alert-verification';
 
 const props = defineProps<{ alert: AlertInstance }>();
 
@@ -165,8 +179,30 @@ const aggOptions = computed(() =>
 );
 function onSourceChange() {
   if (!aggOptions.value.includes(form.agg)) form.agg = 'avg';
+  loadCandidates();
 }
 const formValid = computed(() => form.name.trim() !== '' && form.min_pct > 0);
+
+// 指标候选目录（验收点 2：来自接口清单，不在前端硬编码指标名）。取不到
+// （旧服务缺路由/无数据）时保持空候选、纯手输，不阻塞创建。
+const candidates = ref<string[]>([]);
+async function loadCandidates() {
+  candidates.value = [];
+  try {
+    const projectId = Number(props.alert.project_id);
+    if (form.source === 'metric') {
+      const data = await metricApi.names(projectId);
+      if (alive) candidates.value = (data.list || []).slice(0, 50);
+    } else {
+      const data = await bpfApi.kinds(projectId);
+      if (alive) {
+        candidates.value = (data.list || []).map((row) => row?.kind || '').filter(Boolean).slice(0, 50);
+      }
+    }
+  } catch {
+    if (alive) candidates.value = [];
+  }
+}
 
 const task = ref<VerificationTask | null>(null);
 const creating = ref(false);
@@ -178,12 +214,13 @@ const isTerminal = computed(() => !!task.value && VERIFY_TERMINAL_STATUSES.has(t
 
 const statusLabel = computed(() => {
   switch (task.value?.status) {
+    case 'pending': return '基线采集中';
+    case 'running': return '验证采样中';
     case 'succeeded': return '已改善';
     case 'failed': return '未改善';
     case 'inconclusive': return '证据不足';
     case 'canceled': return '已取消';
-    case 'verifying': return '验证采样中';
-    default: return '基线采集中';
+    default: return task.value?.status || '-';
   }
 });
 const statusTheme = computed(() => {
@@ -251,10 +288,15 @@ onUnmounted(() => {
 });
 
 onMounted(async () => {
-  // 告警已带验证任务引用（case_ref 约定 "alert:<id>"）时按 ID 复访；
-  // 无引用则停在表单——浏览详情零写入。
-  const existing = props.alert.verification_task_id ? Number(props.alert.verification_task_id) : 0;
-  if (existing > 0) await fetchTask(existing);
+  // 按 ID 复访：告警字段优先，会话内复访缓存兜底（创建后抽屉重开/切回
+  // 可重新访问该任务）；都无则停在表单——浏览详情零写入。
+  const existing = recallVerificationTask(props.alert);
+  loadCandidates();
+  if (existing > 0) {
+    await fetchTask(existing);
+    // 复访到非终态任务时恢复轮询（与创建后同一节奏）。
+    if (alive && task.value && !isTerminal.value) schedulePoll();
+  }
 });
 
 async function createVerification() {
@@ -274,6 +316,7 @@ async function createVerification() {
     });
     if (!alive) return;
     task.value = data.task || null;
+    if (task.value) rememberVerificationTask(props.alert, task.value.id);
     MessagePlugin.success(`验证任务 #${task.value?.id} 已创建，正在采集基线`);
     schedulePoll();
   } catch (e: any) {
@@ -309,6 +352,8 @@ async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
       ? `验证任务 #${taskId} 不存在或已被清理`
       : `验证任务加载失败：${raw || '未知错误'}`;
     task.value = null;
+    // 任务已被清理：同时清掉会话复访缓存，避免下次打开重复注定失败的查询。
+    if (/not found/i.test(raw)) forgetVerificationTask(props.alert);
   } finally {
     if (!opts.silent && alive) polling.value = false;
   }
