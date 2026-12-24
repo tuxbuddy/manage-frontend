@@ -31,6 +31,7 @@
     "smoke": "node scripts/e2e/smoke.mjs",
     "test:e2e:report": "playwright show-report",
     "check:docs": "node scripts/check-readme-pages.mjs",
+    "check:license": "bash scripts/ci/check-license.sh",
     "gen:api-client": "node scripts/gen-api-client.mjs",
     "typecheck:manage": "vue-tsc --noEmit -p tsconfig.manage.json"
   },
