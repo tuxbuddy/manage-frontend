@@ -142,4 +142,9 @@ Chromium-based browsers (Chrome, Edge) ≥ 84, Firefox ≥ 83, Safari ≥ 14.1. 
 
 ## License
 
-The frontend embeds **TDesign** artifacts under **MIT** (see [`LICENSE`](./LICENSE)).
+First-party code in this repository is licensed under **GNU General Public License v2.0 only**
+(SPDX: `GPL-2.0-only`, see [`LICENSE`](./LICENSE)); it derives from OpenCloudOS OCManager's
+`manager/frontend` (GPL-2.0) — see [`NOTICE`](./NOTICE) for attribution and third-party terms.
+
+The frontend embeds **TDesign** artifacts under **MIT** (see
+[`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md)).

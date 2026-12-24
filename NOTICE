@@ -1,0 +1,27 @@
+manage-frontend
+Copyright (C) 2026 The manage-frontend Authors
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License version 2 as
+published by the Free Software Foundation. See the LICENSE file in
+the root of this repository for the full license text.
+
+SPDX-License-Identifier: GPL-2.0-only
+
+This product includes software licensed under other terms:
+
+- Derived from OpenCloudOS OCManager manager/frontend
+  (https://gitee.com/OpenCloudOS/ocmanager):
+  Copyright (C) 2024-2026 OpenCloudOS and The OCManager Authors.
+  OCManager is distributed under the GNU General Public License v2.0
+  (see its root LICENSE / NOTICE files). manage-frontend is a derivative
+  work and is distributed under GPL-2.0-only.
+
+- Embedded TDesign artifacts are licensed under the MIT License
+  (Copyright (c) 2021-present TDesign); full text in THIRD-PARTY-NOTICES.md.
+
+- npm dependencies: see package-lock.json for the full list.
+  Each package retains its original upstream license; this project does not
+  re-license them. When redistributed as part of manage-frontend builds, the
+  combined work is offered under GPL v2 (this LICENSE), without altering the
+  upstream package licenses.
