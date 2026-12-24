@@ -147,6 +147,9 @@
             :resource="detail.resource_id" :alert-id="detail.id" />
           <h4 class="detail-title">证据快照</h4>
           <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>
+          <!-- 关联诊断下钻（#29 只读一期）：仅凭 diagnosis_task_id 精确展开，
+               key 随告警切换重建，退出抽屉即卸载丢弃迟到响应。 -->
+          <alert-diagnosis v-if="detailVisible" :key="detail.id" :alert="detail"/>
           <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
             <el-space :size="10">
               <el-button v-if="!detail.acked_at" plain @click="ackAlert(detail)">确认告警</el-button>
@@ -353,6 +356,7 @@
 import { useRoute } from 'vue-router';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
+import AlertDiagnosis from '@/pages/manage/components/AlertDiagnosis.vue';
 import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';
