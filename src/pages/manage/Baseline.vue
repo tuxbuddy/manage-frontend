@@ -45,7 +45,7 @@
 
     <el-alert
       v-if="lastBanner"
-      :theme="lastBanner.theme"
+      :type="lastBanner.theme"
       class="scan-banner">{{ lastBanner.text }}</el-alert>
 
     <div v-loading="findingsLoading">
