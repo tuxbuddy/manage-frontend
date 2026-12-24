@@ -131,6 +131,19 @@ export type {
   DiagnosisApprovalGrant,
 } from './diagnosis';
 
+// 处理效果验证（verification-tasks，manage-frontend#29：告警→诊断→基线→前后对比）
+export { verifyApi, VERIFY_TERMINAL_STATUSES } from './verify';
+export type {
+  VerifySelector,
+  VerifyThreshold,
+  VerifyWindow,
+  VerifySummary,
+  VerifyMetricEvidence,
+  VerifyEvidence,
+  VerificationTask,
+  CreateVerificationInput,
+} from './verify';
+
 // 审计 / 权限
 export { auditApi, userPermissionApi } from './audit';
 

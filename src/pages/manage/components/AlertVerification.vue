@@ -1,0 +1,427 @@
+<template>
+  <!-- 告警详情 · 处理效果验证（manage-frontend#29 点 2/3/4）：
+       用户显式选定指标/改善方向/阈值/窗口后创建验证任务（本组件唯一写入点；
+       仅浏览详情零写入）。创建后按 ID 轮询，展示基线采集进度与预计完成时间；
+       终态展示前后样本量、变化幅度、阈值、证据编号与逐指标判定。
+       改善 / 未改善 / 证据不足 / 已取消 / 请求失败分别呈现；验证通过也不
+       自动关闭告警、不触发修复命令。切换告警/退出抽屉即丢弃迟到响应并停止轮询。 -->
+  <div class="alert-verify">
+    <h4 class="alert-verify__title">处理效果验证</h4>
+
+    <!-- 尚未创建：显式表单（仅用户点击「创建验证」才发请求）。 -->
+    <template v-if="!task && !loadError">
+      <div class="alert-verify__form">
+        <div class="alert-verify__row">
+          <span class="alert-verify__label">对比指标</span>
+          <el-select v-model="form.source" size="small" style="width: 110px" @change="onSourceChange">
+            <el-option value="metric" label="节点指标"/>
+            <el-option value="bpf" label="eBPF 直方图"/>
+          </el-select>
+          <el-input v-model="form.name" size="small" style="width: 170px" placeholder="指标名，如 cpu_usage"/>
+          <el-select v-model="form.agg" size="small" style="width: 90px">
+            <el-option v-for="a in aggOptions" :key="a" :value="a" :label="a"/>
+          </el-select>
+        </div>
+        <div class="alert-verify__row">
+          <span class="alert-verify__label">改善方向</span>
+          <el-select v-model="form.direction" size="small" style="width: 150px">
+            <el-option value="decrease" label="下降（延迟/使用率类）"/>
+            <el-option value="increase" label="上升（吞吐/可用类）"/>
+          </el-select>
+          <span class="alert-verify__label">最小改善</span>
+          <el-input-number v-model="form.min_pct" size="small" :min="1" :max="100" style="width: 110px"/>
+          <span class="alert-verify__unit">%</span>
+        </div>
+        <div class="alert-verify__row">
+          <span class="alert-verify__label">基线窗</span>
+          <el-input-number v-model="form.baseline_window_sec" size="small" :min="60" :step="60" style="width: 110px"/>
+          <span class="alert-verify__unit">秒</span>
+          <span class="alert-verify__label">验证窗</span>
+          <el-input-number v-model="form.verify_window_sec" size="small" :min="60" :step="60" style="width: 110px"/>
+          <span class="alert-verify__unit">秒</span>
+          <span class="alert-verify__label">基线后延迟</span>
+          <el-input-number v-model="form.verify_after_sec" size="small" :min="0" :step="60" style="width: 110px"/>
+          <span class="alert-verify__unit">秒</span>
+        </div>
+        <div class="alert-verify__actions">
+          <el-button type="primary" size="small" :loading="creating" :disabled="!formValid" @click="createVerification">
+            创建验证
+          </el-button>
+          <span class="alert-verify__hint">
+            创建后立即开始采集基线（约 {{ form.baseline_window_sec }} 秒）；请在基线完成后进行手工处理。
+          </span>
+        </div>
+      </div>
+    </template>
+
+    <!-- 已有任务：进度 / 结果 -->
+    <div v-else v-loading="polling">
+      <el-alert v-if="loadError" type="warning" :closable="false" :title="loadError"/>
+      <template v-else-if="task">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="验证任务">
+            <code class="alert-verify__code">#{{ task.id }}</code>
+          </el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag :type="statusTheme" light size="small">{{ statusLabel }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="对比指标" :span="2">
+            <code v-for="s in task.selectors" :key="s.source + s.name + s.agg" class="alert-verify__code" style="margin-right: 8px">
+              {{ s.source }}:{{ s.name }}:{{ s.agg }}
+            </code>
+          </el-descriptions-item>
+          <el-descriptions-item label="基线采集">
+            {{ task.baseline_at ? formatTime(task.baseline_at) + ' 已采集' : `进行中（约 ${task.baseline_window_sec} 秒）` }}
+          </el-descriptions-item>
+          <el-descriptions-item label="验证窗">
+            <template v-if="task.verify_at">
+              {{ formatTime(task.verify_at) }} 起 {{ task.verify_window_sec }} 秒
+              <span v-if="etaText">（{{ etaText }}）</span>
+            </template>
+            <template v-else>基线采集完成后 {{ task.verify_after_sec }} 秒开始</template>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="task.message" label="说明" :span="2">{{ task.message }}</el-descriptions-item>
+        </el-descriptions>
+
+        <!-- 前后对比证据（终态；#29 点 3：样本量/变化幅度/阈值/证据编号/判定） -->
+        <template v-if="task.evidence">
+          <div class="alert-verify__evidence-head">
+            <span>证据 <code class="alert-verify__code">{{ task.evidence.evidence_id }}</code></span>
+            <el-tag :type="overallTheme" light size="small">{{ overallLabel }}</el-tag>
+          </div>
+          <el-table :data="task.evidence.metrics" size="small" border>
+            <el-table-column prop="selector" label="指标" min-width="150">
+              <template #default="{ row }"><code class="alert-verify__code">{{ row.selector }}</code></template>
+            </el-table-column>
+            <el-table-column label="处理前" width="120">
+              <template #default="{ row }">{{ summaryText(row.before) }}</template>
+            </el-table-column>
+            <el-table-column label="处理后" width="120">
+              <template #default="{ row }">{{ summaryText(row.after) }}</template>
+            </el-table-column>
+            <el-table-column label="变化幅度" width="100">
+              <template #default="{ row }">
+                <span :class="row.verdict === 'pass' ? 'alert-verify__pass' : ''">{{ formatDelta(row) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="阈值" width="90">
+              <template #default="{ row }">≥{{ row.threshold }}% {{ row.direction === 'decrease' ? '↓' : '↑' }}</template>
+            </el-table-column>
+            <el-table-column label="判定" width="110">
+              <template #default="{ row }">
+                <el-tag :type="metricTheme(row.verdict)" light size="small">{{ metricLabel(row.verdict) }}</el-tag>
+                <span v-if="row.reason" class="alert-verify__reason">{{ row.reason }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <p class="alert-verify__note">
+            验证结论仅供参考，不会自动关闭告警或触发修复命令；请结合证据人工判断。
+            窗口：基线 [{{ shortTime(task.evidence.baseline_window.from) }}, {{ shortTime(task.evidence.baseline_window.to) }})、
+            验证 [{{ shortTime(task.evidence.verify_window.from) }}, {{ shortTime(task.evidence.verify_window.to) }})。
+          </p>
+        </template>
+
+        <!-- 操作：非终态可取消；失败类可重试 -->
+        <div class="alert-verify__actions">
+          <el-button v-if="!isTerminal" size="small" plain @click="cancelTask">取消验证</el-button>
+          <el-button
+            v-if="isTerminal && ['failed', 'inconclusive', 'canceled'].includes(task.status)"
+            size="small" plain :loading="retrying" @click="retryTask"
+          >重新验证</el-button>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { ElMessage as MessagePlugin } from 'element-plus';
+import { notifyError } from '@/manage/notify';
+import { formatTime } from '@/manage/format';
+import {
+  verifyApi,
+  VERIFY_TERMINAL_STATUSES,
+  type AlertInstance,
+  type VerificationTask,
+  type VerifyEvidence,
+} from '@/manage/api';
+
+const props = defineProps<{ alert: AlertInstance }>();
+
+// ---- 显式创建表单（预填一组通用默认；创建即开始采基线） ----
+const form = reactive({
+  source: 'metric' as 'metric' | 'bpf',
+  name: props.alert.kind || '',
+  agg: 'avg',
+  direction: 'decrease' as 'decrease' | 'increase',
+  min_pct: 20,
+  baseline_window_sec: 600,
+  verify_window_sec: 600,
+  verify_after_sec: 300,
+});
+const aggOptions = computed(() =>
+  form.source === 'bpf' ? ['p50', 'p95', 'p99'] : ['avg', 'max', 'min', 'p50', 'p95', 'p99'],
+);
+function onSourceChange() {
+  if (!aggOptions.value.includes(form.agg)) form.agg = 'avg';
+}
+const formValid = computed(() => form.name.trim() !== '' && form.min_pct > 0);
+
+const task = ref<VerificationTask | null>(null);
+const creating = ref(false);
+const retrying = ref(false);
+const polling = ref(false);
+const loadError = ref('');
+
+const isTerminal = computed(() => !!task.value && VERIFY_TERMINAL_STATUSES.has(task.value.status));
+
+const statusLabel = computed(() => {
+  switch (task.value?.status) {
+    case 'succeeded': return '已改善';
+    case 'failed': return '未改善';
+    case 'inconclusive': return '证据不足';
+    case 'canceled': return '已取消';
+    case 'verifying': return '验证采样中';
+    default: return '基线采集中';
+  }
+});
+const statusTheme = computed(() => {
+  switch (task.value?.status) {
+    case 'succeeded': return 'success';
+    case 'failed': return 'danger';
+    case 'inconclusive': return 'warning';
+    case 'canceled': return 'info';
+    default: return 'primary';
+  }
+});
+const overallLabel = computed(() => {
+  switch (task.value?.evidence?.verdict) {
+    case 'succeeded': return '判定：已改善';
+    case 'failed': return '判定：未改善';
+    default: return '判定：证据不足';
+  }
+});
+const overallTheme = computed(() =>
+  task.value?.evidence?.verdict === 'succeeded' ? 'success' : task.value?.evidence?.verdict === 'failed' ? 'danger' : 'warning',
+);
+
+/** 预计完成时刻 = verify_at + verify_window_sec（ms#117：worker 迟到不改窗口）。 */
+const etaText = computed(() => {
+  if (!task.value?.verify_at || isTerminal.value) return '';
+  const end = new Date(new Date(task.value.verify_at).getTime() + task.value.verify_window_sec * 1000);
+  const sec = Math.round((end.getTime() - Date.now()) / 1000);
+  if (sec <= 0) return '即将出结果';
+  return sec > 90 ? `约 ${Math.round(sec / 60)} 分钟后出结果` : `约 ${sec} 秒后出结果`;
+});
+
+function metricLabel(v: string) {
+  return v === 'pass' ? '达标' : v === 'fail' ? '未达标' : '证据不足';
+}
+function metricTheme(v: string) {
+  return v === 'pass' ? 'success' : v === 'fail' ? 'danger' : 'warning';
+}
+function summaryText(s: { count: number; avg: number }) {
+  if (!s || s.count === 0) return '无样本';
+  return `${s.count} 样本 · 均值 ${formatNum(s.avg)}`;
+}
+function formatNum(n: number) {
+  return Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2);
+}
+function formatDelta(row: { delta_pct: number; verdict: string }) {
+  if (row.verdict === 'inconclusive') return '-';
+  return `${row.delta_pct >= 0 ? '+' : ''}${row.delta_pct.toFixed(1)}%`;
+}
+function shortTime(t: string) {
+  return formatTime(t);
+}
+
+// ---- 迟到响应丢弃（切告警/退出抽屉即 alive=false，同时停轮询） ----
+let alive = true;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+onUnmounted(() => {
+  alive = false;
+  stopPolling();
+});
+
+onMounted(async () => {
+  // 告警已带验证任务引用（case_ref 约定 "alert:<id>"）时按 ID 复访；
+  // 无引用则停在表单——浏览详情零写入。
+  const existing = props.alert.verification_task_id ? Number(props.alert.verification_task_id) : 0;
+  if (existing > 0) await fetchTask(existing);
+});
+
+async function createVerification() {
+  if (!formValid.value || creating.value) return;
+  creating.value = true;
+  try {
+    const selectorKey = `${form.source}:${form.name.trim()}:${form.agg}`;
+    const data = await verifyApi.create(Number(props.alert.project_id), {
+      agent_id: Number(props.alert.agent_id),
+      case_ref: `alert:${props.alert.id}`,
+      diagnosis_task_id: props.alert.diagnosis_task_id ? Number(props.alert.diagnosis_task_id) : undefined,
+      baseline_window_sec: form.baseline_window_sec,
+      verify_window_sec: form.verify_window_sec,
+      verify_after_sec: form.verify_after_sec,
+      selectors: [{ source: form.source, name: form.name.trim(), agg: form.agg }],
+      thresholds: [{ selector: selectorKey, direction: form.direction, min_pct: form.min_pct }],
+    });
+    if (!alive) return;
+    task.value = data.task || null;
+    MessagePlugin.success(`验证任务 #${task.value?.id} 已创建，正在采集基线`);
+    schedulePoll();
+  } catch (e: any) {
+    if (!alive) return;
+    // 权限不足等以服务端回执原文透传，不在前端编造判定。
+    notifyError(e, '创建验证任务失败');
+  } finally {
+    if (alive) creating.value = false;
+  }
+}
+
+function schedulePoll() {
+  stopPolling();
+  if (!alive || !task.value || isTerminal.value) return;
+  pollTimer = setTimeout(async () => {
+    if (!alive || !task.value) return;
+    await fetchTask(task.value.id, { silent: true });
+    if (alive && !isTerminal.value) schedulePoll();
+  }, 5000);
+}
+
+async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
+  if (!opts.silent) polling.value = true;
+  try {
+    const data = await verifyApi.get(taskId);
+    if (!alive) return;
+    task.value = data.task || null;
+    if (!task.value) loadError.value = `验证任务 #${taskId} 详情为空`;
+  } catch (e: any) {
+    if (!alive) return;
+    const raw = String(e?.message || '');
+    loadError.value = /not found/i.test(raw)
+      ? `验证任务 #${taskId} 不存在或已被清理`
+      : `验证任务加载失败：${raw || '未知错误'}`;
+    task.value = null;
+  } finally {
+    if (!opts.silent && alive) polling.value = false;
+  }
+}
+
+async function cancelTask() {
+  const current = task.value;
+  if (!current) return;
+  try {
+    const data = await verifyApi.cancel(current.id);
+    if (!alive) return;
+    task.value = data.task || current;
+    stopPolling();
+  } catch (e) {
+    if (!alive) return;
+    notifyError(e, '取消验证任务失败');
+  }
+}
+
+async function retryTask() {
+  const current = task.value;
+  if (!current || retrying.value) return;
+  retrying.value = true;
+  try {
+    const data = await verifyApi.retry(current.id);
+    if (!alive) return;
+    task.value = data.task || current;
+    loadError.value = '';
+    schedulePoll();
+  } catch (e) {
+    if (!alive) return;
+    notifyError(e, '重试验证任务失败');
+  } finally {
+    if (alive) retrying.value = false;
+  }
+}
+</script>
+
+<style lang="less" scoped>
+.alert-verify {
+  margin-top: 4px;
+}
+
+.alert-verify__title {
+  margin: 14px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.alert-verify__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alert-verify__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alert-verify__label {
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+}
+
+.alert-verify__unit {
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  margin-right: 6px;
+}
+
+.alert-verify__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.alert-verify__hint {
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+}
+
+.alert-verify__code {
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.alert-verify__evidence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 6px;
+  font-size: 13px;
+}
+
+.alert-verify__reason {
+  margin-left: 6px;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+}
+
+.alert-verify__pass {
+  color: var(--el-color-success, #67c23a);
+  font-weight: 600;
+}
+
+.alert-verify__note {
+  margin: 8px 0 0;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+</style>

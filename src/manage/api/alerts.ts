@@ -65,6 +65,8 @@ export interface AlertInstance {
   threshold: number;
   state: string;
   diagnosis_task_id?: number;
+  /** 契约预留（manage-frontend#29）：服务端暂不回填；回填后详情抽屉即可按 ID 复访验证任务。 */
+  verification_task_id?: number;
   suppressed_reason?: string;
   summary?: string;
   evidence?: string;

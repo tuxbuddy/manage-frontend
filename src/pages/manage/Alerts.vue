@@ -150,6 +150,9 @@
           <!-- 关联诊断下钻（#29 只读一期）：仅凭 diagnosis_task_id 精确展开，
                key 随告警切换重建，退出抽屉即卸载丢弃迟到响应。 -->
           <alert-diagnosis v-if="detailVisible" :key="detail.id" :alert="detail"/>
+          <!-- 处理效果验证（#29 点 2/3）：显式创建验证任务并查看前后对比，
+               key 随告警切换重建，退出抽屉即卸载并停止轮询。 -->
+          <alert-verification v-if="detailVisible" :key="'verify-' + detail.id" :alert="detail"/>
           <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
             <el-space :size="10">
               <el-button v-if="!detail.acked_at" plain @click="ackAlert(detail)">确认告警</el-button>
@@ -357,6 +360,7 @@ import { useRoute } from 'vue-router';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import AlertDiagnosis from '@/pages/manage/components/AlertDiagnosis.vue';
+import AlertVerification from '@/pages/manage/components/AlertVerification.vue';
 import { DialogPlugin } from '@/manage/confirm';
 import { ElMessage as MessagePlugin } from 'element-plus';
 import { notifyError } from '@/manage/notify';

@@ -55,6 +55,9 @@ const RUNTIME_SURFACE_BASELINE = [
   'taskApi',
   'terminalApi',
   'userPermissionApi',
+  // manage-frontend#29：处理效果验证客户端（verification-tasks）
+  'VERIFY_TERMINAL_STATUSES',
+  'verifyApi',
 ].sort();
 
 describe('manage api barrel 出口兼容基线', () => {
