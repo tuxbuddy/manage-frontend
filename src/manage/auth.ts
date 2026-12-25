@@ -76,6 +76,10 @@ export interface ManageUser {
   is_super_admin: boolean;
   status: number;
   created_at: number;
+  /** 是否已绑定当前统一身份（Zeus）；超管在用户管理中显式绑定。 */
+  oidc_bound?: boolean;
+  /** 统一身份 subject（Zeus 用户编号），仅已绑定时返回。 */
+  oidc_sub?: string;
 }
 
 export interface ManageSession {
