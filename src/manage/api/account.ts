@@ -87,6 +87,12 @@ export const manageApi = {
   deleteUser: (id: number) => del<{ ok: boolean }>(`/api/v1/users/${id}`),
   resetUserPassword: (id: number, newPassword: string) =>
     post<{ ok: boolean }>(`/api/v1/users/${id}/password`, { new_password: newPassword }),
+  /** 把已有本地账号显式绑定到当前统一身份 issuer 下的 Zeus 用户编号（sub）。 */
+  bindUserOIDC: (id: number, sub: string) =>
+    put<{ user: ManageUser }>(`/api/v1/users/${id}/oidc-binding`, { sub }),
+  /** 解除已有本地账号的统一身份绑定，保留本地口令与部门权限。 */
+  unbindUserOIDC: (id: number) =>
+    del<{ user: ManageUser }>(`/api/v1/users/${id}/oidc-binding`),
 
   listProjects: (params: { page?: number; page_size?: number; keyword?: string }) =>
     get<PageData<Project>>('/api/v1/projects', params as Record<string, unknown>),

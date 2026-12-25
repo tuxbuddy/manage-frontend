@@ -28,6 +28,13 @@
           <template #status="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag>
           </template>
+          <template #oidc="{ row }">
+            <template v-if="row.oidc_bound">
+              <el-tag type="success" effect="light">已绑定 #{{ row.oidc_sub }}</el-tag>
+              <el-link underline="never" type="primary" style="margin-left: 8px" @click="unbindOIDC(row)">解绑</el-link>
+            </template>
+            <el-link v-else underline="never" type="primary" @click="openBindOIDC(row)">绑定统一身份</el-link>
+          </template>
           <template #action="{ row }">
             <el-space :size="8" separator="|">
               <el-link underline="never" type="primary" @click="openEdit(row)">编辑</el-link>
@@ -108,6 +115,23 @@
       </template>
     </MTable>
   </el-dialog>
+
+  <el-dialog v-model="bindOIDCVisible" title="绑定统一身份" width="480px">
+    <p class="manage-tip">
+      将本地账号「{{ bindOIDCTarget?.username }}」绑定到当前 Zeus 的指定用户编号（sub）。
+      绑定后该账号可从「统一身份登录」进入，并保留原有的超级管理员、部门与权限配置。
+      用户编号可在 Zeus 管理后台的用户信息中查看。
+    </p>
+    <el-form :model="bindOIDCForm" label-position="top" @submit.prevent="submitBindOIDC">
+      <el-form-item label="Zeus 用户编号（sub）">
+        <el-input v-model="bindOIDCForm.sub" placeholder="例如 1" autocomplete="off"/>
+      </el-form-item>
+      <div class="manage-dialog-actions">
+        <el-button plain @click="bindOIDCVisible = false">取消</el-button>
+        <el-button type="primary" native-type="submit" :loading="bindingOIDC">绑定</el-button>
+      </div>
+    </el-form>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -155,6 +179,7 @@ const columns = [
   { colKey: 'display_name', title: '显示名', width: 160 },
   { colKey: 'is_super_admin', title: '类型', width: 110 },
   { colKey: 'status', title: '状态', width: 90 },
+  { colKey: 'oidc', title: '统一身份', width: 160 },
   { colKey: 'created_display', title: '创建时间', width: 170 },
   // 固定在最右侧：1280 宽下表格会横向溢出，「删除」原本被裁切到可视区外。
   { colKey: 'action', title: '操作', width: 220, fixed: 'right' as const },
@@ -213,6 +238,51 @@ const resetVisible = ref(false);
 const resetting = ref(false);
 const resetTarget = ref<ManageUser | null>(null);
 const resetForm = reactive({ password: '' });
+
+const bindOIDCVisible = ref(false);
+const bindingOIDC = ref(false);
+const bindOIDCTarget = ref<ManageUser | null>(null);
+const bindOIDCForm = reactive({ sub: '' });
+function openBindOIDC(row: ManageUser) {
+  bindOIDCTarget.value = row;
+  bindOIDCForm.sub = '';
+  bindOIDCVisible.value = true;
+}
+async function submitBindOIDC() {
+  if (!bindOIDCTarget.value) return;
+  const sub = bindOIDCForm.sub.trim();
+  if (!sub) {
+    MessagePlugin.warning('请输入 Zeus 用户编号（sub）');
+    return;
+  }
+  bindingOIDC.value = true;
+  try {
+    await manageApi.bindUserOIDC(bindOIDCTarget.value.id, sub);
+    MessagePlugin.success('已绑定统一身份');
+    bindOIDCVisible.value = false;
+    await load();
+  } catch (error: any) {
+    notifyError(error, '绑定失败');
+  } finally {
+    bindingOIDC.value = false;
+  }
+}
+function unbindOIDC(row: ManageUser) {
+  const dialog = DialogPlugin.confirm({
+    header: '解除统一身份绑定',
+    body: `确认解除账号「${row.username}」的统一身份绑定？解除后该账号将不能通过统一身份登录，本地口令与部门权限保持不变。`,
+    onConfirm: async () => {
+      try {
+        await manageApi.unbindUserOIDC(row.id);
+        MessagePlugin.success('已解除绑定');
+        await load();
+      } catch (error: any) {
+        notifyError(error, '解除绑定失败');
+      }
+      dialog.hide();
+    },
+  });
+}
 function openReset(row: ManageUser) {
   resetTarget.value = row;
   resetForm.password = '';
