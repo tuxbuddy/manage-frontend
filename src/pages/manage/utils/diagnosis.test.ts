@@ -61,7 +61,7 @@ describe('诊断任务状态口径', () => {
     expect(diagnosisStatusTheme('succeeded')).toBe('success');
     expect(diagnosisStatusTheme('failed')).toBe('danger');
     expect(diagnosisStatusTheme('running')).toBe('primary');
-    expect(diagnosisStatusTheme('canceled')).toBe('default');
+    expect(diagnosisStatusTheme('canceled')).toBe('info');
   });
 });
 

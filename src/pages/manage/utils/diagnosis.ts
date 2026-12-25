@@ -40,13 +40,17 @@ export function diagnosisStatusLabel(status: string): string {
   return DIAGNOSIS_STATUS_LABEL[status] || status;
 }
 
-/** 状态 Tag 主题：进行中主色、成功绿、失败红、取消/未知灰黄。 */
-export function diagnosisStatusTheme(status: string): 'default' | 'primary' | 'success' | 'danger' | 'warning' {
+/** 状态 Tag 主题：进行中主色、成功绿、失败红、未知黄、取消灰。
+ *
+ * 返回值直接喂给 Element Plus 的 el-tag `type`（合法值 primary / success /
+ * info / warning / danger）。TDesign 时代的 'default' 在 EP 里是非法值——
+ * 标签拿不到样式且每次渲染刷 Vue 警告，已统一为 'info'。 */
+export function diagnosisStatusTheme(status: string): 'info' | 'primary' | 'success' | 'danger' | 'warning' {
   if (status === 'succeeded') return 'success';
   if (status === 'failed') return 'danger';
   if (status === 'unknown') return 'warning';
   if (status === 'pending' || status === 'leased' || status === 'running') return 'primary';
-  return 'default';
+  return 'info';
 }
 
 export const DIAGNOSIS_RISK_LABEL: Record<string, string> = {
