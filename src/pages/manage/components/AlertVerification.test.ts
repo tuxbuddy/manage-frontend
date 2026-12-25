@@ -217,6 +217,9 @@ describe('alert verification panel', () => {
 
   it('复访非终态任务恢复轮询，卸载后停止；双告警共存互不串台', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // ETA 相对 Date.now() 计算：钉住当前时刻，避免用例随真实日期滑过验证窗后
+    // 从「约 N 分钟后出结果」变成「即将出结果」而假失败。
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-25T10:11:00Z').getTime());
     let a: VueWrapper | null = null;
     let b: VueWrapper | null = null;
     try {
