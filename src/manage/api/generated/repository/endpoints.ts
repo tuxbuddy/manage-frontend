@@ -176,7 +176,7 @@ export const REPOSITORY_SERVICE_ENDPOINTS: readonly RepositoryEndpointDescriptor
     request: 'ListTasksReq',
     response: 'ListTasksResp',
     pathFields: ['repository_id'],
-    queryFields: ['page', 'page_size'],
+    queryFields: ['page', 'page_size', 'task_type', 'project_id'],
     bodyFields: [],
     rawBodyFields: [],
     headerFields: [],
@@ -349,7 +349,7 @@ export type TriggerCheckPathParams = Pick<TriggerCheckReq, 'repository_id'>;
 export type TriggerCheckResponse = TriggerCheckResp;
 
 export type ListTasksPathParams = Pick<ListTasksReq, 'repository_id'>;
-export type ListTasksQuery = Pick<ListTasksReq, 'page' | 'page_size'>;
+export type ListTasksQuery = Pick<ListTasksReq, 'page' | 'page_size' | 'task_type' | 'project_id'>;
 export type ListTasksResponse = ListTasksResp;
 
 export type TriggerSyncPathParams = Pick<TriggerSyncReq, 'repository_id'>;

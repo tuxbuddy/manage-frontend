@@ -149,6 +149,8 @@ export interface ListTasksReq {
   repository_id: string;
   page: number;
   page_size: number;
+  task_type: string;
+  project_id: number;
 }
 
 export interface ListTasksResp {
@@ -156,6 +158,7 @@ export interface ListTasksResp {
   total: number;
   page: number;
   page_size: number;
+  project_id: number;
 }
 
 export interface RepositoryPackage {

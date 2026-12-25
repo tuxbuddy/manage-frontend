@@ -9,6 +9,6 @@ export const REPOSITORY_IDL_MANIFEST = {
   toolchain: 'protobufjs',
   idlFiles: [
     { path: 'api/api.proto', sha256: '0a8bf341758ac6cf20cbd56c223c7ae720780a6a76dce5ee414f45c3491e826d' },
-    { path: 'http/repository.proto', sha256: '99daef8ede131433e9eaf55bf497fa99b7d8f2a448a69ae2c53768feebeb15b2' },
+    { path: 'http/repository.proto', sha256: 'e04c85b6611b51c483a6552b24f95571b154332bdce1b365510b13b9ef81d050' },
   ],
 } as const;
