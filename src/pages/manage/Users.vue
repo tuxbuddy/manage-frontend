@@ -191,7 +191,14 @@ async function load() {
   loading.value = true;
   try {
     const data = await manageApi.listUsers({ page: page.value, page_size: pageSize.value, keyword: keyword.value || undefined });
-    list.value = data.list || [];
+    // 用户列表走 IDL 生成的 UserInfo（不含 OIDC 字段），绑定状态由专用只读接口补齐。
+    const bindings = await manageApi.listUserOIDCBindings()
+      .then((res) => res.bindings || {})
+      .catch(() => ({} as Record<string, string>));
+    list.value = (data.list || []).map((item) => {
+      const sub = bindings[String(item.id)];
+      return { ...item, oidc_bound: Boolean(sub), oidc_sub: sub || undefined };
+    });
     total.value = data.total || 0;
   } catch (error: any) {
     notifyError(error, '加载用户失败');

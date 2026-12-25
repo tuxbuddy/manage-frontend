@@ -80,6 +80,8 @@ export const manageApi = {
 
   listUsers: (params: { page?: number; page_size?: number; keyword?: string }) =>
     get<PageData<ManageUser>>('/api/v1/users', params as Record<string, unknown>),
+  listUserOIDCBindings: () =>
+    get<{ bindings: Record<string, string> }>('/api/v1/auth/oidc/user-bindings'),
   createUser: (data: { username: string; password: string; display_name?: string; is_super_admin?: boolean }) =>
     post<{ user: ManageUser }>('/api/v1/users', data),
   updateUser: (id: number, data: { username?: string; display_name?: string; is_super_admin?: boolean; status?: number }) =>
