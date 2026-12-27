@@ -46,6 +46,18 @@
         <input v-model.number="slot" aria-label="同步查看各分钟峰值" type="range" min="0" max="29" step="1">
         <span>{{ clock(data.to) }}</span>
       </div>
+      <div v-if="comparisons.length" class="companions" data-testid="comparison-signals">
+        <div class="readings">
+          <b>同对象 · {{ clock(data.from + slot * 60) }}</b>
+          <span v-for="row in comparisons" :key="row.metric" :data-comparison="row.metric">
+            {{ row.name }}
+            <strong :class="{ missing: !row.points[slot] }">{{ valueAt(row) }}</strong>
+          </span>
+        </div>
+        <small v-if="hasOomCounter">累计值须对照事件前后的变化和旧容器日志，单点无法判定退出原因。</small>
+        <small v-else-if="hasGap">所选分钟有缺测，不能据此确认业务恢复。</small>
+        <small v-else>按同一分钟的峰值对照。先核实负载可比，再分别复测。</small>
+      </div>
       <p v-if="data.edge_unavailable" role="status">离线补传记录暂时无法读取</p>
       <details v-else-if="data.edge_plans?.length" data-testid="edge-receipts" class="receipts">
         <summary>节点离线补传 · 窗口内最近 {{ data.edge_plans.length }} 条</summary>
@@ -59,7 +71,7 @@
       </details>
       <details>
         <summary>峰值与采样时间 · 空白表示缺测，虚线表示触发时间</summary>
-        <div v-for="row in plots" :key="row.metric" class="samples">
+        <div v-for="row in [...plots, ...comparisons]" :key="row.metric" class="samples">
           <code>{{ row.metric }} {{ row.label ? row.label + '=' + row.target : '节点' }}</code>
           <span>{{ formatTime(row.points[slot]?.unix) }} {{ valueAt(row) }}</span>
         </div>
@@ -83,6 +95,14 @@ const busy = ref(false);
 const slot = ref(29);
 const reload = ref(0);
 const plots = computed(() => data.value?.series.map(drawPlot) || []);
+const comparisons = computed(() => {
+  const a = props.alert;
+  if (!a.target_label || !a.target_value) return [];
+  return (data.value?.comparisons || []).filter(p => p.status === 'ok' && p.points.length === 30
+    && p.label === a.target_label && p.target === a.target_value);
+});
+const hasOomCounter = computed(() => comparisons.value.some(p => p.metric === 'container_mem_oom_kill_total'));
+const hasGap = computed(() => comparisons.value.some(p => !p.points[slot.value]));
 const trigger = computed(() => data.value ? Math.floor((data.value.fired - data.value.from) / 60) : -1);
 const gaps: Record<string, string> = {
   unbound: '原资源不可用', ambiguous: '目标身份不完整', error: '查询失败',
@@ -156,6 +176,17 @@ h3 { margin: 0 0 12px; font-size: 17px; line-height: 1.45; }
 .time-axis input { flex: 1; min-width: 70px; height: 14px; accent-color: var(--el-color-primary); }
 summary { cursor: pointer; font-size: 12px; }
 .samples { margin-top: 8px; }
+.companions {
+  margin: 10px 0;
+  padding: 8px 12px;
+  background: var(--el-fill-color-light);
+  font-size: 12px;
+  border-radius: 6px;
+}
+.companions small { color: var(--el-text-color-regular); font-size: 12px; }
+.readings { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-bottom: 3px; }
+.readings strong { margin-left: 4px; color: var(--el-color-primary); }
+.readings .missing { color: var(--el-text-color-regular); }
 .receipts { margin: 8px 0; font-size: 12px; overflow-wrap: anywhere; }
 .receipts > div { padding: 6px 0; }
 .receipts b, .receipts span { margin-right: 6px; }

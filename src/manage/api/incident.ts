@@ -177,6 +177,7 @@ export interface Investigation {
   fired: number;
   window: TimeWindow;
   series: Plot[];
+  comparisons?: Plot[];
 }
 function project(id: number) { return `/api/v1/projects/${id}`; }
 export const dutyApi = {

@@ -89,6 +89,11 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
       rows.push({ metric, value: minute > 18 ? 5 : 58 + (minute % 6), tags: { container_id: 'ctr-A' }, ts });
       rows.push({ metric: 'container_cpu_usage', value: 66 + (minute % 4) * 7, tags: { container_id: 'ctr-A' }, ts });
       rows.push({ metric: 'cpu_usage', value: 8 + (minute % 5), tags: { cpu_id: 'all' }, ts });
+      rows.push({ metric: 'container_checkout_rps', value: 4, tags: { container_id: 'ctr-A' }, ts });
+      if (minute >= 5) {
+        rows.push({ metric: 'container_checkout_p95_ms', value: 185, tags: { container_id: 'ctr-A' }, ts });
+      }
+      rows.push({ metric: 'container_checkout_p95_ms', value: 34, tags: { container_id: 'ctr-B' }, ts });
     }
     rows.push({ metric, value: 99, tags: { container_id: 'ctr-B' }, ts });
   }
@@ -119,6 +124,15 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await shot(page, 'incident-evidence');
   const cursor = investigation.getByRole('slider', { name: '同步查看各分钟峰值' });
   const latest = await cursor.inputValue();
+  const context = investigation.getByTestId('comparison-signals');
+  const p95 = context.locator('[data-comparison="container_checkout_p95_ms"]');
+  await expect(p95).toContainText('缺测');
+  await expect(context).toContainText('4次/秒');
+  await expect(context).toContainText('不能据此确认业务恢复');
+  await cursor.fill(String(Number(latest) - 5));
+  await expect(p95).toContainText('185ms');
+  await cursor.fill(latest);
+  await expect(p95).toContainText('缺测');
   await cursor.press('ArrowLeft');
   const values = investigation.locator('.number b');
   await expect(values).toHaveText(['59%', '73%', '9%']);
