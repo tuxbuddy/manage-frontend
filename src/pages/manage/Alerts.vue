@@ -60,7 +60,7 @@
       </el-tab-pane>
       <el-tab-pane name="incidents" label="故障队列">
         <incident-queue v-if="activeTab === 'incidents' && projectId" :key="projectId" :project="projectId"
-          :revision="deskRevision" @open="openIncident"/>
+          :revision="deskRevision" @open="openIncident" @view="viewAlert"/>
       </el-tab-pane>
       <el-tab-pane name="duty" label="值班策略">
         <duty-settings v-if="activeTab === 'duty' && projectId" :key="projectId" :project="projectId" @view="viewAlert"/>
@@ -491,7 +491,7 @@ import {
   type DiagnosisTemplate,
 } from '@/manage/api';
 import {
-  containerMetric, diagnosisText, evaluationText, stateLabel, stateTheme, targetLabels, targetText,
+  containerMetric, diagnosisText, evaluationText, severityLabel, severityTheme, stateLabel, stateTheme, targetLabels, targetText,
 } from '@/pages/manage/utils/alert-signal';
 import ruleToInput from '@/pages/manage/utils/alert-rule-input';
 import { BPF_EVENT_KINDS } from '@/pages/manage/utils/kernel-events';
@@ -1280,32 +1280,6 @@ function deleteChannel(row: AlertChannel) {
 // ==================== 展示辅助 ====================
 function needsAttention(status?: string) {
   return !status || ['error', 'no_data', 'no_agents', 'stale', 'not_evaluated', 'insufficient'].includes(status);
-}
-
-function severityLabel(severity?: string): string {
-  switch (severity) {
-  case 'critical':
-    return '严重';
-  case 'warning':
-    return '警告';
-  case 'info':
-    return '提示';
-  default:
-    return severity || '-';
-  }
-}
-
-function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'info' {
-  switch (severity) {
-  case 'critical':
-    return 'danger';
-  case 'warning':
-    return 'warning';
-  case 'info':
-    return 'primary';
-  default:
-    return 'info';
-  }
 }
 
 function sourceLabel(source: string): string {

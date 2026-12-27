@@ -43,7 +43,7 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   }
   const shot = async (tab: Page, name: string) => {
     await tab.mouse.move(1, 1);
-    await expect(tab.locator('.el-message:visible')).toHaveCount(0);
+    await expect(tab.locator('.el-message:visible, .el-dropdown-menu:visible')).toHaveCount(0);
     await tab.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
   };
 
@@ -193,7 +193,20 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await page.locator('.el-drawer__close-btn').click();
   await page.getByRole('tab', { name: '故障队列' }).click();
   await expect(page.getByTestId('incident-queue')).toContainText('仅订单容器 A');
+  const queue = page.getByTestId('incident-queue');
+  const current = queue.locator(`[data-incident="${selected.incident_id}"]`);
+  await expect(current.getByTestId('signal-scope')).toContainText('ctr-A');
+  await expect(current).toContainText('共 1 条告警 · 1 条告警中');
+  const neighbors = current.getByTestId('nearby-cases');
+  await expect(neighbors).toContainText('ctr-B');
+  const related = (await list()).find(a => a.id === sibling.id)!;
+  expect(related.incident_id).not.toBe(sibling.incident_id);
+  await expect(neighbors).toContainText(`#${related.incident_id} `);
   await shot(page, 'incident-queue');
+  await neighbors.getByRole('button', { name: /ctr-B/ }).click();
+  await expect(page.getByTestId('incident-panel')).toContainText(`故障 #${related.incident_id}`);
+  await expect(page).toHaveURL(new RegExp(`alert_id=${sibling.id}(&|$)`));
+  await page.locator('.el-drawer__close-btn').click();
   await page.getByRole('tab', { name: '值班策略' }).click();
   await page.getByLabel('项目值班组').fill('应用值班');
   await page.getByRole('button', { name: '保存值班策略' }).click();

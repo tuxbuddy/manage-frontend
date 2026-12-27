@@ -21,6 +21,31 @@ export interface Incident {
   impact: string;
   next_step: string;
 }
+export interface IncidentPeer {
+  incident_id: number;
+  alert_id: number;
+  rule_name: string;
+  kind: string;
+  target_label?: string;
+  target_value?: string;
+}
+export interface IncidentPreview {
+  agent_id: number;
+  alert_id: number;
+  alert_count: number;
+  active_count: number;
+  kind: string;
+  severity: string;
+  state: string;
+  fired_at: string;
+  target_label?: string;
+  target_value?: string;
+  peers: IncidentPeer[];
+  more: boolean;
+}
+export interface IncidentListItem extends Incident {
+  preview?: IncidentPreview | null;
+}
 export interface IncidentEvent {
   id: number;
   action: string;
@@ -156,7 +181,7 @@ export interface Investigation {
 function project(id: number) { return `/api/v1/projects/${id}`; }
 export const dutyApi = {
   list: (id: number, status: string, page: number) =>
-    get<PageData<Incident>>(`${project(id)}/incidents`, { status, page, page_size: 20 }),
+    get<PageData<IncidentListItem>>(`${project(id)}/incidents`, { status, page, page_size: 20 }),
   detail: (id: number, incident: number, alert?: number, before?: number) =>
     get<IncidentDetail>(`${project(id)}/incidents/${incident}`, { alert_id: alert, before }),
   act: (id: number, incident: number, body: DutyAction) =>

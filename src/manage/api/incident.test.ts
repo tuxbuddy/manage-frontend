@@ -7,6 +7,13 @@ vi.mock('./client', () => ({ get: vi.fn(), post: vi.fn(), del: vi.fn(), put: vi.
 beforeEach(() => vi.clearAllMocks());
 
 describe('项目值班接口', () => {
+  it('队列读取本项目指定分页，候选摘要随列表返回', () => {
+    dutyApi.list(24, 'mine', 3);
+    expect(get).toHaveBeenCalledOnce();
+    expect(get).toHaveBeenCalledWith('/api/v1/projects/24/incidents', { status: 'mine', page: 3, page_size: 20 });
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('刷新和复访只读，保留游标与告警编号', () => {
     dutyApi.detail(12, 9, 7, 65);
     dutyApi.investigate(7, 'trigger');
