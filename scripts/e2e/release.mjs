@@ -177,7 +177,17 @@ test('告警翻页和筛选以最新请求为准，规则和渠道开关能双�
       const params = new URL(request.url()).searchParams;
       const state = params.get('state') || 'firing';
       const id = (Number(params.get('page')) - 1) * 20 + 1;
-      const send = () => ok({ list: [{ id, state, summary: `告警-${state}-${id}`, severity: 'warning' }], total: 42 });
+      const row = { id, state, summary: `告警-${state}-${id}`, severity: 'warning' };
+      const send = () => {
+        if (state === 'resolved') {
+          return ok({ list: [
+            { ...row, resolution_reason: 'observed' },
+            { ...row, id: id + 1, summary: `历史告警-${id + 1}` },
+          ], total: 2 });
+        }
+        if (state === 'closed') return ok({ list: [{ ...row, resolution_reason: 'manual' }], total: 1 });
+        return ok({ list: [row], total: 42 });
+      };
       if (params.get('state') === 'firing') {
         return slow.promise.then(send);
       }
@@ -206,13 +216,18 @@ test('告警翻页和筛选以最新请求为准，规则和渠道开关能双�
     const started = page.waitForRequest((r) => r.url().includes('state=firing'));
     await selectOption(page, '.alert-toolbar:visible .el-select', '告警触发');
     await started;
-    await selectOption(page, '.alert-toolbar:visible .el-select', '已恢复');
+    await selectOption(page, '.alert-toolbar:visible .el-select', '恢复记录 / 历史结案');
     await expect(page.getByText('告警-resolved-1')).toBeVisible();
     const response = page.waitForResponse((r) => r.url().includes('state=firing'));
     slow.resolve();
     await (await response).finished();
     await afterRender(page);
-    await expect(page.getByText('告警-resolved-1')).toBeVisible();
+    const rowFor = (summary) => page.getByRole('row').filter({ hasText: summary });
+    await expect(rowFor('告警-resolved-1').getByText('已恢复', { exact: true })).toBeVisible();
+    await expect(rowFor('历史告警-2').getByText('历史结案，恢复未核实', { exact: true })).toBeVisible();
+    await selectOption(page, '.alert-toolbar:visible .el-select', '人工关闭');
+    await expect(rowFor('告警-closed-1').getByText('人工关闭', { exact: true })).toBeVisible();
+    await expect(rowFor('告警-resolved-1')).toHaveCount(0);
     async function checkToggle(label, rowName) {
       await page.getByRole('tab', { name: label }).click();
       const toggle = page.getByRole('row').filter({ hasText: rowName }).locator('.el-switch');
