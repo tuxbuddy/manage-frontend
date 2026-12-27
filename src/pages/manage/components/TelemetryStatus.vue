@@ -22,8 +22,8 @@
       <p v-else-if="result.store.mode === 'rollup_guarded'">原始样本保留目标 {{ result.store.raw_hours }} 小时，汇总进度落后时延长。
         5 分钟汇总保留 {{ result.store.rollup_5m_hours }} 小时，小时汇总保留 {{ result.store.rollup_1h_hours }} 小时。</p>
       <p v-else-if="result.store.mode === 'scheduled'">原始样本保留 {{ result.store.raw_hours }} 小时，按小时清理。</p>
-      <p v-if="last">本副本最近清理 {{ formatTime(last.ended_at) }} · {{ last.purged }} 行 · {{ last.duration_ms }} ms
-        · 截至 {{ formatTime(last.cutoff) }} {{ last.held_back ? ' · 等待汇总' : '' }} {{ last.failed ? ' · 清理未完成' : '' }}</p>
+      <p v-if="last" data-testid="retention-last">本副本最近清理 {{ formatTime(last.ended_at) }} · {{ last.purged }} 行 · {{ last.duration_ms }} ms
+        · 截至 {{ formatTime(last.cutoff) }} {{ waitReason }} {{ last.failed ? ' · 清理未完成' : '' }}</p>
     </template>
   </section>
 </template>
@@ -38,6 +38,14 @@ const failed = ref(false);
 const revision = ref(0);
 const stats = computed(() => result.value?.export.stats);
 const last = computed(() => result.value?.store.last);
+const waitReason = computed(() => {
+  if (!last.value?.held_back) return '';
+  const steps = last.value.waiting_for_steps || [];
+  const names = [];
+  if (steps.includes(300)) names.push('5 分钟');
+  if (steps.includes(3600)) names.push('1 小时');
+  return names.length ? ` · 等待 ${names.join('、')}汇总` : ' · 等待汇总';
+});
 const states: Record<string, string> = {
   disabled: '未启用', invalid_config: '配置无效', unsupported_storage: '存储不支持',
   ready: '等待新样本', starting: '初始化中', exporting: '已收到成功回执', not_started: '未启动',

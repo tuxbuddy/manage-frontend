@@ -140,7 +140,15 @@ export interface TelemetryStatus {
     retention_hours: number;
     rollup_5m_hours: number;
     rollup_1h_hours: number;
-    last?: { ended_at: string; cutoff: string; purged: number; duration_ms: number; held_back: boolean; failed: boolean };
+    last?: {
+      ended_at: string;
+      cutoff: string;
+      purged: number;
+      duration_ms: number;
+      held_back: boolean;
+      waiting_for_steps?: number[];
+      failed: boolean;
+    };
   };
 }
 export interface PlotPoint {
