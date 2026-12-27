@@ -27,6 +27,7 @@
     "test:coverage": "vitest run --config vitest.unit.config.mts --coverage",
     "lint:repository:quality": "eslint src/pages/repository src/service/repository.ts --max-warnings 0 && node scripts/check-repository-comments.mjs && node --test scripts/repository-code-metrics.test.mjs",
     "test:e2e": "playwright test",
+    "test:e2e:alerts": "E2E_ALERT_TRUST=1 ALERT_EVAL_INTERVAL_SEC=10 ALERT_AUTO_RESOLVE=true ALERT_AUTODIAG_ENABLED=true VERIFY_WORKER_INTERVAL_SEC=5 playwright test e2e/alerts-trust.spec.ts",
     "test:release": "node --test scripts/e2e/release.mjs",
     "smoke": "node scripts/e2e/smoke.mjs",
     "test:e2e:report": "playwright show-report",

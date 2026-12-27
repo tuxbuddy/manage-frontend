@@ -160,6 +160,7 @@ export { alertApi } from './alerts';
 export type {
   AlertSource,
   AlertSeverity,
+  RuleCoverage,
   AlertRule,
   AlertRuleInput,
   AlertInstance,

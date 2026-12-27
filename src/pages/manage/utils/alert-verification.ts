@@ -4,7 +4,7 @@
 // 共享），告警详情抽屉重开/切回同一条告警时按此 ID 调 GET
 // /verification-tasks/:id 复访——不遍历全项目任务列表拼关联，也不按主机名/
 // 时间猜。仅当前页面会话有效（切项目带 project_id 前缀天然隔离，刷新即清）；
-// 服务端未来在告警上回填 alert.verification_task_id 后该字段优先接管。
+// 服务端回填的 alert.verification_task_id 优先，会话缓存兼容旧服务。
 
 interface VerificationAlertRef {
   project_id: number | string;

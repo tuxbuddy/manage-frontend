@@ -14,6 +14,8 @@ import { get, post } from './client';
 
 /** 指标选择器：metric 面支持 avg/max/min/p50/p95/p99，bpf 面仅分位数。 */
 export interface VerifySelector {
+  target_label?: string;
+  target_value?: string;
   source: 'metric' | 'bpf';
   name: string;
   agg: string;
@@ -34,6 +36,9 @@ export interface VerifyWindow {
 
 /** 窗口聚合摘要（count 是「样本量」展示口径）。 */
 export interface VerifySummary {
+  first_unix?: number;
+  last_unix?: number;
+  incomplete?: boolean;
   count: number;
   avg: number;
   min: number;
@@ -45,6 +50,8 @@ export interface VerifySummary {
 
 /** 单指标前后对比与判定：pass / fail / inconclusive（缺数据或 before=0）。 */
 export interface VerifyMetricEvidence {
+  target_label?: string;
+  target_value?: string;
   selector: string;
   before: VerifySummary;
   after: VerifySummary;

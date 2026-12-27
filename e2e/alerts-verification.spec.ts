@@ -307,7 +307,7 @@ test('无新样本（证据不足）按服务端 verdict 呈现，不臆造结�
 
   state.phase = 'inconclusive';
   await expect(page.getByText('证据不足').first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('no samples in verify window')).toBeVisible();
+  await expect(page.getByText('验证窗内无样本')).toBeVisible();
   await expect(page.getByText('无样本').first()).toBeVisible();
   await expect(page.getByRole('button', { name: '重新验证' })).toBeVisible();
   await shot(page, '04-verify-inconclusive');

@@ -11,7 +11,21 @@ import type { PageData } from './types';
 export type AlertSource = 'metric' | 'event' | 'histogram';
 export type AlertSeverity = 'info' | 'warning' | 'critical';
 
+export interface RuleCoverage {
+  enabled: number;
+  interval_sec: number;
+  recent: number;
+  failed: number;
+  no_data: number;
+  no_agents: number;
+  pending: number;
+  overdue: number;
+}
+
 export interface AlertRule {
+  group_by?: string;
+  last_evaluated_at?: string;
+  last_evaluation?: string;
   id: number;
   project_id: number;
   name: string;
@@ -35,6 +49,7 @@ export interface AlertRule {
 }
 
 export interface AlertRuleInput {
+  group_by?: string;
   name: string;
   source: AlertSource;
   kind: string;
@@ -65,7 +80,17 @@ export interface AlertInstance {
   threshold: number;
   state: string;
   diagnosis_task_id?: number;
-  /** 契约预留（manage-frontend#29）：服务端暂不回填；回填后详情抽屉即可按 ID 复访验证任务。 */
+  target_label?: string;
+  target_value?: string;
+  evaluation_status?: string;
+  last_sample_unix?: number;
+  diagnosis_status?: string;
+  resolution_reason?: string;
+  closed_at?: string;
+  closed_by_id?: number;
+  closed_by_name?: string;
+  close_reason?: string;
+  /** 详情接口按项目、节点、资源与告警引用返回最近一条验证任务。 */
   verification_task_id?: number;
   suppressed_reason?: string;
   summary?: string;
@@ -139,7 +164,7 @@ export const alertApi = {
   templateMappings: () => get<{ list: Record<string, string>[] }>('/api/v1/alert-template-mappings'),
 
   listRules: (projectId: number, params?: { page?: number; page_size?: number }) =>
-    get<PageData<AlertRule>>(`/api/v1/projects/${projectId}/alert-rules`, params as Record<string, unknown>),
+    get<PageData<AlertRule> & { coverage?: RuleCoverage }>(`/api/v1/projects/${projectId}/alert-rules`, params as Record<string, unknown>),
   createRule: (projectId: number, body: AlertRuleInput) =>
     post<{ rule: AlertRule }>(`/api/v1/projects/${projectId}/alert-rules`, body),
   updateRule: (ruleId: number, body: AlertRuleInput) =>
@@ -152,7 +177,7 @@ export const alertApi = {
   ) => get<PageData<AlertInstance>>(`/api/v1/projects/${projectId}/alerts`, params as Record<string, unknown>),
   getAlert: (alertId: number) => get<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}`),
   ackAlert: (alertId: number) => post<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}/ack`),
-  resolveAlert: (alertId: number) => post<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}/resolve`),
+  resolveAlert: (alertId: number, reason?: string) => post<{ alert: AlertInstance }>(`/api/v1/alerts/${alertId}/resolve`, { reason }),
 
   listChannels: () => get<{ list: AlertChannel[] }>('/api/v1/alert-channels'),
   createChannel: (body: AlertChannelInput) => post<{ channel: AlertChannel }>('/api/v1/alert-channels', body),

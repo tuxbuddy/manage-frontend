@@ -22,6 +22,7 @@ export default function ruleToInput(row: AlertRule): AlertRuleInput {
     enabled: row.enabled,
   };
   if (row.source === 'metric') {
+    if (row.group_by) input.group_by = row.group_by;
     input.severity = row.severity || 'warning';
     input.comparator = row.comparator || 'above';
   } else if (row.source === 'event') {

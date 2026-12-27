@@ -75,4 +75,9 @@ describe('ruleToInput', () => {
     const histogram = ruleToInput(makeRule({ source: 'histogram', quantile: 'p95' }));
     expect(histogram.quantile).toBe('p95');
   });
+  it('启停规则保留原有分组字段', () => {
+    expect(ruleToInput(makeRule({ group_by: 'device', enabled: false }))).toMatchObject({
+      group_by: 'device', enabled: false,
+    });
+  });
 });

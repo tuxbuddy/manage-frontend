@@ -220,7 +220,6 @@ describe('alert verification panel', () => {
     // ETA 相对 Date.now() 计算：钉住当前时刻，避免用例随真实日期滑过验证窗后
     // 从「约 N 分钟后出结果」变成「即将出结果」而假失败。
     vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-25T10:11:00Z').getTime());
-    let a: VueWrapper | null = null;
     let b: VueWrapper | null = null;
     try {
       const running = succeededTask();
@@ -231,7 +230,7 @@ describe('alert verification panel', () => {
       mocks.getTask.mockResolvedValue(running);
 
       // A 复访 running 任务（轮询恢复）；B 无任务（停在表单）。
-      a = mountWith(baseAlert({ id: 41, verification_task_id: 77 }));
+      const a = mountWith(baseAlert({ id: 41, verification_task_id: 77 }));
       b = mountWith(baseAlert({ id: 42, kind: 'memory_usage' }));
       await flushPromises();
       expect(mocks.getTask).toHaveBeenCalledTimes(1); // 只有 A 复访
@@ -246,7 +245,6 @@ describe('alert verification panel', () => {
 
       // 卸载 A（切告警/退抽屉）：轮询停止，B 视图不受影响。
       a!.unmount();
-      a = null;
       await vi.advanceTimersByTimeAsync(20_000);
       await flushPromises();
       expect(mocks.getTask).toHaveBeenCalledTimes(2);
@@ -255,5 +253,77 @@ describe('alert verification panel', () => {
       vi.useRealTimers();
       b?.unmount();
     }
+  });
+  it('复测精确传递告警目标，阈值引用同一对象，复访结果显示范围', async () => {
+    const target = { target_label: 'container_id', target_value: 'ctr-A' };
+    const key = 'metric:container_cpu_throttled:container_id=ctr-A:avg';
+    const selector = { source: 'metric', name: 'container_cpu_throttled', agg: 'avg', ...target };
+    const data = succeededTask();
+    data.task.selectors = [selector];
+    data.task.evidence.metrics[0].selector = key;
+    Object.assign(data.task.evidence.metrics[0], target);
+    mocks.create.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ id: 501, kind: selector.name, source: 'metric', ...target }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('容器 ID · ctr-A');
+    await wrapper.findAll('button').find(b => b.text().includes('创建验证'))!.trigger('click');
+    await flushPromises();
+    expect(mocks.create).toHaveBeenCalledWith(1, expect.objectContaining({
+      case_ref: 'alert:501',
+      selectors: [selector],
+      thresholds: [{ selector: key, direction: 'decrease', min_pct: 20 }],
+    }));
+    expect(wrapper.text()).toContain('容器 ID · ctr-A');
+    expect(wrapper.text()).toContain('已改善');
+    wrapper.unmount();
+  });
+
+  it.each([{}, { target_label: 'container_id', target_value: '' }])('容器身份缺失时禁止节点均值代替复测 %o', async target => {
+    const wrapper = mountWith(baseAlert({ id: 502, kind: 'container_cpu_throttled', source: 'metric', ...target }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('缺少对象身份');
+    expect(wrapper.findAll('button').find(b => b.text().includes('创建验证'))!.attributes('disabled')).toBeDefined();
+    expect(mocks.create).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('复访时不能把别的对象的改善结论显示到当前告警', async () => {
+    const wrapper = mountWith(baseAlert({ id: 503, kind: 'container_cpu_throttled', source: 'metric',
+      target_label: 'container_id', target_value: 'ctr-A', verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('范围不一致');
+    expect(wrapper.text()).not.toContain('已改善');
+    wrapper.unmount();
+  });
+
+  it.each(['case', 'evidence', 'key'])('复访拒绝错误关联的结论 %s', async mismatch => {
+    const data = succeededTask();
+    const target = { target_label: 'container_id', target_value: 'ctr-A' };
+    const name = 'container_cpu_throttled';
+    data.task.selectors = [{ source: 'metric', name, agg: 'avg', ...target }];
+    Object.assign(data.task, { case_ref: mismatch === 'case' ? 'alert:508' : 'alert:509' });
+    Object.assign(data.task.evidence.metrics[0], {
+      ...target, target_value: mismatch === 'evidence' ? 'ctr-B' : 'ctr-A',
+      selector: mismatch === 'key' ? 'metric:container_cpu_throttled:avg' : 'metric:container_cpu_throttled:container_id=ctr-A:avg',
+    });
+    mocks.getTask.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ id: 509, kind: name, source: 'metric', ...target, verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('范围不一致');
+    expect(wrapper.text()).not.toContain('已改善');
+    wrapper.unmount();
+  });
+
+  it('按实际阈值聚合展示分位数，不能把均值当作 P99', async () => {
+    const data = succeededTask();
+    data.task.selectors[0].agg = 'p99';
+    data.task.evidence.metrics[0].selector = 'metric:cpu_usage:p99';
+    data.task.evidence.metrics[0].before.p99 = 93;
+    mocks.getTask.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ id: 504, verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('p99 93.00');
+    expect(wrapper.text()).not.toContain('均值 88');
+    wrapper.unmount();
   });
 });

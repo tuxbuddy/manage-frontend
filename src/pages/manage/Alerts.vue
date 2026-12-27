@@ -13,18 +13,23 @@
           <el-select v-model="alertState" clearable placeholder="状态" style="width: 150px" @change="reloadAlerts">
             <el-option value="firing" label="告警触发"/>
             <el-option value="diagnosing" label="诊断中"/>
-            <el-option value="resolved" label="已恢复"/>
-            <el-option value="failed" label="处理失败"/>
+            <el-option value="resolved" label="恢复记录 / 历史结案"/>
+            <el-option value="closed" label="人工关闭"/>
+            <el-option value="failed" label="历史处理失败"/>
           </el-select>
           <el-button type="primary" @click="reloadAlerts">
             <template #icon><MIcon name="refresh"/></template>
             刷新
           </el-button>
         </div>
-        <div v-loading="alertLoading">
+        <div v-if="activeTab === 'alerts'" v-loading="alertLoading">
           <el-alert v-if="alertLoadFailed" type="error" :closable="false" title="告警列表加载失败，请刷新重试。"/>
           <el-empty v-else-if="!alertLoading && alertRows.length === 0" description="暂无告警（可在「告警规则」中创建阈值规则）"/>
           <MTable v-else row-key="id" hover stripe :data="alertRows" :columns="alertColumns">
+            <template #summary="{ row }">
+              <div class="signal-line">{{ row.rule_name || row.summary || row.kind }}</div>
+              <div class="signal-sub" :title="row.summary">节点 #{{ row.agent_id }} · {{ targetText(row.target_label, row.target_value) }}</div>
+            </template>
             <template #severity="{ row }">
               <el-tag :type="severityTheme(row.severity)" light>{{ severityLabel(row.severity) }}</el-tag>
             </template>
@@ -32,7 +37,11 @@
               <span>{{ formatValue(row.value) }} / {{ formatValue(row.threshold) }}</span>
             </template>
             <template #state="{ row }">
-              <el-tag :type="stateTheme(row.state)" light>{{ stateLabel(row.state) }}</el-tag>
+              <el-tag :type="stateTheme(row)" light>{{ stateLabel(row) }}</el-tag>
+              <div v-if="isOpenState(row.state) && row.source !== 'external'" class="signal-sub"
+                :class="{ 'signal-attention': needsAttention(row.evaluation_status) }">
+                {{ evaluationText(row.evaluation_status) }}
+              </div>
             </template>
             <template #fired_at="{ row }">{{ formatTime(row.fired_at, 'm') }}</template>
             <template #action="{ row }">
@@ -66,11 +75,27 @@
           </el-button>
           <el-button plain @click="loadRules">刷新</el-button>
         </div>
-        <div v-loading="ruleLoading">
+        <div v-if="coverage" class="coverage" data-testid="rule-coverage">
+          <strong>近 {{ 2 * coverage.interval_sec }} 秒已尝试评估 {{ coverage.recent }} / {{ coverage.enabled }} 条启用规则</strong>
+          <span :class="{ 'signal-attention': coverage.pending || coverage.overdue || coverage.failed }">
+            未评估 {{ coverage.pending }} · 超期 {{ coverage.overdue }} · 失败 {{ coverage.failed }}
+          </span>
+          <span>缺测 {{ coverage.no_data }} · 无节点 {{ coverage.no_agents }}</span>
+        </div>
+        <div v-if="activeTab === 'rules'" v-loading="ruleLoading">
           <el-empty v-if="!ruleLoading && rules.length === 0" description="暂无告警规则"/>
           <MTable v-else row-key="id" hover stripe :data="rules" :columns="ruleColumns">
             <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
-            <template #condition="{ row }">{{ ruleCondition(row) }}</template>
+            <template #condition="{ row }">
+              <div>{{ ruleCondition(row) }}</div>
+              <div v-if="row.source === 'metric'" class="signal-sub">{{ ruleScope(row) }}</div>
+            </template>
+            <template #evaluation="{ row }">
+              <span :class="{ 'signal-attention': row.enabled && needsAttention(row.last_evaluation) }">
+                {{ row.enabled ? evaluationText(row.last_evaluation) : '已停用' }}
+              </span>
+              <div v-if="row.last_evaluated_at" class="signal-sub">{{ formatTime(row.last_evaluated_at) }}</div>
+            </template>
             <template #enabled="{ row }">
               <el-switch :model-value="row.enabled" :loading="togglingRules.has(row.id)" @change="(val: boolean) => toggleRule(row, val)"/>
             </template>
@@ -102,7 +127,7 @@
             </el-button>
             <el-button plain @click="loadChannels">刷新</el-button>
           </div>
-          <div v-loading="channelLoading">
+          <div v-if="activeTab === 'channels'" v-loading="channelLoading">
             <el-empty v-if="!channelLoading && channels.length === 0" description="暂无通知渠道（未配置时仅控制台告警列表可见）"/>
             <MTable v-else row-key="id" hover stripe :data="channels" :columns="channelColumns">
               <template #type="{ row }">{{ channelTypeLabel(row.type) }}</template>
@@ -124,35 +149,54 @@
     </el-tabs>
 
     <!-- 告警详情 -->
-    <el-drawer v-model="detailVisible" title="告警详情" size="640px" >
+    <el-drawer v-model="detailVisible" title="告警详情" size="min(820px, 100vw)" >
       <div v-loading="detailLoading">
         <template v-if="detail">
+          <el-alert v-if="detailRefreshFailed" type="warning" :closable="false"
+            title="告警详情刷新失败，当前显示上一次读取的状态。"/>
           <div class="detail-grid">
             <div class="detail-item"><span>规则</span><b>{{ detail.rule_name || '-' }}</b></div>
-            <div class="detail-item"><span>状态</span><el-tag :type="stateTheme(detail.state)" light>{{ stateLabel(detail.state) }}</el-tag></div>
+            <div class="detail-item"><span>状态</span><el-tag :type="stateTheme(detail)" light>{{ stateLabel(detail) }}</el-tag></div>
             <div class="detail-item"><span>级别</span><el-tag :type="severityTheme(detail.severity)" light>{{ severityLabel(detail.severity) }}</el-tag></div>
             <div class="detail-item"><span>指标/事件</span><b>{{ detail.kind }}</b></div>
-            <div class="detail-item"><span>观测值 / 阈值</span><b>{{ formatValue(detail.value) }} / {{ formatValue(detail.threshold) }}</b></div>
+            <div class="detail-item"><span>最近命中值 / 阈值</span><b>{{ formatValue(detail.value) }} / {{ formatValue(detail.threshold) }}</b></div>
             <div class="detail-item"><span>节点 ID</span><b>{{ detail.agent_id }}</b></div>
             <div class="detail-item"><span>触发时间</span><b>{{ formatTime(detail.fired_at) }}</b></div>
-            <div class="detail-item"><span>恢复时间</span><b>{{ detail.resolved_at ? formatTime(detail.resolved_at) : '-' }}</b></div>
+            <div class="detail-item"><span>告警范围</span><b>{{ targetText(detail.target_label, detail.target_value) }}</b></div>
+            <template v-if="detail.source !== 'external'">
+              <div class="detail-item"><span>信号评估</span><b :class="{ 'signal-attention': needsAttention(detail.evaluation_status) }">{{ evaluationText(detail.evaluation_status) }}</b></div>
+              <div class="detail-item"><span>最近有效样本</span><b data-testid="last-signal-sample">{{ detail.last_sample_unix ? formatTime(detail.last_sample_unix) : '暂无记录' }}</b></div>
+            </template>
+            <div v-if="detail.diagnosis_task_id" class="detail-item"><span>诊断任务</span><b>#{{ detail.diagnosis_task_id }} · {{ diagnosisText(detail.diagnosis_status) }}</b></div>
+            <div v-if="detail.resolved_at" class="detail-item">
+              <span>{{ detail.resolution_reason ? '恢复时间' : '历史结案时间' }}</span><b>{{ formatTime(detail.resolved_at) }}</b>
+            </div>
+            <template v-if="detail.closed_at">
+              <div class="detail-item"><span>人工关闭时间</span><b>{{ formatTime(detail.closed_at) }}</b></div>
+              <div class="detail-item"><span>关闭人</span><b>{{ detail.closed_by_name || '-' }}</b></div>
+              <div class="detail-item"><span>关闭原因</span><b>{{ detail.close_reason || '未填写' }}</b></div>
+            </template>
             <div class="detail-item"><span>确认人</span><b>{{ detail.acked_by_name || '-' }}</b></div>
             <div class="detail-item"><span>通知时间</span><b>{{ detail.notified_at ? formatTime(detail.notified_at) : '-' }}</b></div>
           </div>
+          <el-alert v-if="detail.state === 'closed'" type="info" :closable="false" title="人工关闭仅结束处置，未确认信号恢复。"/>
+          <el-alert v-else-if="isOpenState(detail.state) && detail.diagnosis_status === 'succeeded'" type="info" :closable="false"
+            title="诊断执行成功，告警仍未恢复。请核对信号和验证结果。"/>
           <p v-if="detail.summary" class="alert-summary">{{ detail.summary }}</p>
           <el-alert v-if="detail.notify_error" type="warning" :title="`通知失败：${detail.notify_error}`"/>
-          <p v-if="detail.suppressed_reason" class="alert-tip">自动诊断抑制原因：<code>{{ detail.suppressed_reason }}</code></p>
           <asset-context-panel v-if="detailVisible && detail.agent_id && detail.project_id === projectId"
             :key="detail.id" :agent="detail.agent_id" :project="detail.project_id"
             :resource="detail.resource_id" :alert-id="detail.id" />
-          <h4 class="detail-title">证据快照</h4>
-          <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>
+          <details v-if="detail.evidence" class="evidence-fold">
+            <summary>查看触发时的证据快照</summary>
+            <pre class="alert-pre">{{ prettyJSON(detail.evidence) }}</pre>
+          </details>
           <!-- 关联诊断下钻（#29 只读一期）：仅凭 diagnosis_task_id 精确展开，
                key 随告警切换重建，退出抽屉即卸载丢弃迟到响应。 -->
           <alert-diagnosis v-if="detailVisible" :key="detail.id" :alert="detail"/>
           <!-- 处理效果验证（#29 点 2/3）：显式创建验证任务并查看前后对比，
                key 随告警切换重建，退出抽屉即卸载并停止轮询。 -->
-          <alert-verification v-if="detailVisible" :key="'verify-' + detail.id" :alert="detail"/>
+          <alert-verification v-if="detailVisible && !detailLoading" :key="'verify-' + detail.id" :alert="detail"/>
           <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
             <el-space :size="10">
               <el-button v-if="!detail.acked_at" plain @click="ackAlert(detail)">确认告警</el-button>
@@ -164,6 +208,15 @@
     </el-drawer>
 
     <!-- 新建 / 编辑规则 -->
+    <el-dialog v-model="closeVisible" title="人工关闭告警" width="min(460px, 96vw)" :close-on-click-modal="false">
+      <p>关闭「{{ closing?.rule_name || closing?.kind }}」#{{ closing?.id }} 会结束本次处置并取消在途诊断。仅凭关闭操作无法确认故障恢复。</p>
+      <el-input v-model="closeReason" type="textarea" aria-label="关闭原因" placeholder="关闭原因（选填）" :maxlength="256" show-word-limit/>
+      <template #footer>
+        <el-button :disabled="closeSaving" @click="closeVisible = false">取消</el-button>
+        <el-button type="danger" :loading="closeSaving" @click="submitClose">确认关闭</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="ruleDialogVisible" :title="ruleForm.id ? '编辑告警规则' : '新建告警规则'"  width="640px" :close-on-click-modal="false">
       <el-form :model="ruleForm" label-position="top" @submit.prevent="submitRule">
         <el-form-item label="规则名称" name="name" required-mark>
@@ -193,6 +246,13 @@
           </el-form-item>
         </div>
         <div class="form-grid">
+          <el-form-item v-if="ruleForm.source === 'metric'" label="告警范围">
+            <el-select v-if="!containerMetric(ruleForm.kind.trim())" v-model="ruleForm.group_by" placeholder="节点范围">
+              <el-option label="节点范围" value=""/>
+              <el-option v-for="item in targetLabels" :key="item.value" :label="item.label" :value="item.value"/>
+            </el-select>
+            <span v-else>按容器 ID 分别评估、通知和复测</span>
+          </el-form-item>
           <el-form-item v-if="ruleForm.source === 'metric'" label="比较符" name="comparator">
             <el-select v-model="ruleForm.comparator">
               <el-option value="above" label="above（窗口最大值 ≥ 阈值）"/>
@@ -371,6 +431,7 @@ import {
   diagnosisApi,
   manageSession,
   type AlertRule,
+  type RuleCoverage,
   type AlertInstance,
   type AlertChannel,
   type AlertRulePreset,
@@ -380,6 +441,9 @@ import {
   type AlertSource,
   type DiagnosisTemplate,
 } from '@/manage/api';
+import {
+  containerMetric, diagnosisText, evaluationText, stateLabel, stateTheme, targetLabels, targetText,
+} from '@/pages/manage/utils/alert-signal';
 import ruleToInput from '@/pages/manage/utils/alert-rule-input';
 import { BPF_EVENT_KINDS } from '@/pages/manage/utils/kernel-events';
 
@@ -401,11 +465,11 @@ const alertPageSize = ref(20);
 const alertState = ref(useRoute().query.state === 'firing' ? 'firing' : '');
 const alertColumns = [
   { colKey: 'severity', title: '级别', width: 90 },
-  { colKey: 'summary', title: '摘要', ellipsis: true },
-  { colKey: 'kind', title: '指标 / 事件', width: 140 },
-  { colKey: 'value', title: '观测值 / 阈值', width: 150 },
-  { colKey: 'state', title: '状态', width: 100 },
-  { colKey: 'fired_at', title: '触发时间', width: 140 },
+  { colKey: 'summary', title: '告警 / 范围', minWidth: 200 },
+  { colKey: 'kind', title: '指标 / 事件', width: 200 },
+  { colKey: 'value', title: '命中值 / 阈值', width: 128 },
+  { colKey: 'state', title: '状态 / 信号', width: 160 },
+  { colKey: 'fired_at', title: '触发时间', width: 156 },
   { colKey: 'action', title: '操作', width: 180 },
 ];
 
@@ -442,12 +506,56 @@ function reloadAlerts() {
   loadAlerts();
 }
 
+function isOpenState(state: string): boolean {
+  return state === 'firing' || state === 'diagnosing';
+}
+
 // 详情
 const detailVisible = ref(false);
+const closing = ref<AlertInstance | null>(null);
+const closeVisible = ref(false);
+const coverage = ref<RuleCoverage>();
 const detailLoading = ref(false);
 const detail = ref<AlertInstance | null>(null);
+const detailRefreshFailed = ref(false);
+
+// While operators wait for a diagnosis or verification, refresh the signal
+// independently. Keep the form and its own task polling mounted.
+watch(() => (detailVisible.value && !detailLoading.value && detail.value && isOpenState(detail.value.state)
+  ? detail.value.id : 0), (id, _, onCleanup) => {
+  detailRefreshFailed.value = false;
+  if (!id) return;
+  const project = projectId.value;
+  let active = true;
+  let timer: ReturnType<typeof setTimeout>;
+  const delay = () => Math.min(60000, Math.max(10000, (coverage.value?.interval_sec || 30) * 1000));
+  const refresh = async () => {
+    try {
+      const { alert } = await alertApi.getAlert(id);
+      if (!active || project !== projectId.value || detail.value?.id !== id) return;
+      if (alert?.id === id && alert.project_id === project) {
+        detail.value = alert;
+        detailRefreshFailed.value = false;
+        if (alertState.value && alertState.value !== alert.state) loadAlerts();
+        else alertRows.value = alertRows.value.map(item => (item.id === id ? alert : item));
+      } else detailRefreshFailed.value = true;
+    } catch {
+      if (active) detailRefreshFailed.value = true;
+    } finally {
+      if (active) timer = setTimeout(refresh, delay());
+    }
+  };
+  timer = setTimeout(refresh, delay());
+  onCleanup(() => {
+    active = false;
+    clearTimeout(timer);
+  });
+});
 
 watch(projectId, () => {
+  closeVisible.value = false;
+  closing.value = null;
+  coverage.value = undefined;
   detailVisible.value = false;
   detail.value = null;
   alertRevision += 1;
@@ -462,9 +570,9 @@ async function openAlertDetail(row: AlertInstance) {
     const data = await alertApi.getAlert(row.id);
     if (detail.value?.id === row.id && row.project_id === projectId.value) detail.value = data.alert || row;
   } catch (error: any) {
-    notifyError(error, '加载告警详情失败');
+    if (detail.value?.id === row.id && row.project_id === projectId.value) notifyError(error, '加载告警详情失败');
   } finally {
-    detailLoading.value = false;
+    if (detail.value?.id === row.id) detailLoading.value = false;
   }
 }
 
@@ -479,26 +587,32 @@ async function ackAlert(row: AlertInstance) {
   }
 }
 
+const closeReason = ref('');
+const closeSaving = ref(false);
+
 function resolveAlert(row: AlertInstance) {
-  const dialog = DialogPlugin.confirm({
-    header: '关闭告警',
-    body: `确定将告警「${row.rule_name || row.kind}」（#${row.id}）标记为已恢复？若仍在联动诊断中会同步取消任务。`,
-    confirmBtn: { content: '关闭告警', theme: 'danger' },
-    cancelBtn: '取消',
-    onConfirm: async () => {
-      try {
-        await alertApi.resolveAlert(row.id);
-        MessagePlugin.success('告警已关闭');
-        dialog.destroy();
-        loadAlerts();
-        if (detailVisible.value && detail.value?.id === row.id) openAlertDetail(row);
-      } catch (error: any) {
-        notifyError(error, '关闭告警失败');
-        dialog.destroy();
-      }
-    },
-    onClose: () => dialog.destroy(),
-  });
+  closing.value = row;
+  closeReason.value = '';
+  closeVisible.value = true;
+}
+
+async function submitClose() {
+  const row = closing.value;
+  if (!row || closeSaving.value || row.project_id !== projectId.value) return;
+  closeSaving.value = true;
+  try {
+    const data = await alertApi.resolveAlert(row.id, closeReason.value.trim());
+    if (row.project_id !== projectId.value) return;
+    closeVisible.value = false;
+    if (data.alert?.state === 'closed') MessagePlugin.success('已记录人工关闭');
+    else MessagePlugin.info('告警状态已更新，请查看详情');
+    loadAlerts();
+    if (detailVisible.value && detail.value?.id === row.id) openAlertDetail(row);
+  } catch (error) {
+    notifyError(error, '关闭告警失败');
+  } finally {
+    closeSaving.value = false;
+  }
 }
 
 // ==================== 告警规则 ====================
@@ -510,8 +624,9 @@ const rulePageSize = ref(20);
 const ruleColumns = [
   { colKey: 'name', title: '规则名称', ellipsis: true },
   { colKey: 'source', title: '触发源', width: 110 },
-  { colKey: 'condition', title: '触发条件', ellipsis: true },
+  { colKey: 'condition', title: '触发条件 / 范围', minWidth: 200 },
   { colKey: 'duration_sec', title: '窗口（秒）', width: 100 },
+  { colKey: 'evaluation', title: '最近评估', width: 176 },
   { colKey: 'enabled', title: '启用', width: 80 },
   { colKey: 'action', title: '操作', width: 130 },
 ];
@@ -594,6 +709,7 @@ async function loadRules() {
     });
     if (!current()) return;
     rules.value = data.list || [];
+    coverage.value = data.coverage;
     ruleTotal.value = data.total || 0;
   } catch (error: any) {
     if (current()) notifyError(error, '加载告警规则失败');
@@ -609,6 +725,7 @@ const ruleForm = reactive({
   name: '',
   source: 'metric' as AlertSource,
   kind: '',
+  group_by: '',
   severity: 'warning',
   quantile: 'p99',
   comparator: 'above',
@@ -630,6 +747,7 @@ function resetRuleForm() {
   ruleForm.name = '';
   ruleForm.source = 'metric';
   ruleForm.kind = '';
+  ruleForm.group_by = '';
   ruleForm.severity = 'warning';
   ruleForm.quantile = 'p99';
   ruleForm.comparator = 'above';
@@ -663,6 +781,7 @@ function openEditRule(row: AlertRule) {
   ruleForm.name = row.name;
   ruleForm.source = row.source;
   ruleForm.kind = row.kind;
+  ruleForm.group_by = row.group_by || '';
   ruleForm.severity = row.severity || 'warning';
   ruleForm.quantile = row.quantile || 'p99';
   ruleForm.comparator = row.comparator || 'above';
@@ -714,6 +833,7 @@ async function submitRule() {
     enabled: ruleForm.enabled,
   };
   if (ruleForm.source === 'metric') {
+    input.group_by = containerMetric(input.kind) ? 'container_id' : ruleForm.group_by;
     input.severity = ruleForm.severity;
     input.comparator = ruleForm.comparator;
     // 证据回溯仅 metric 规则支持（服务端 evidence_kind only applies to metric rules）
@@ -753,6 +873,7 @@ async function toggleRule(row: AlertRule, enabled: boolean) {
     await alertApi.updateRule(row.id, { ...ruleToInput(row), enabled });
     const current = rules.value.find((item) => item.id === row.id);
     if (current) current.enabled = enabled;
+    loadRules();
     MessagePlugin.success(enabled ? '规则已启用' : '规则已停用');
   } catch (error: any) {
     notifyError(error, '切换规则状态失败');
@@ -990,38 +1111,8 @@ function deleteChannel(row: AlertChannel) {
 }
 
 // ==================== 展示辅助 ====================
-function isOpenState(state: string): boolean {
-  return state === 'firing' || state === 'diagnosing';
-}
-
-function stateLabel(state: string): string {
-  switch (state) {
-  case 'firing':
-    return '告警触发';
-  case 'diagnosing':
-    return '诊断中';
-  case 'resolved':
-    return '已恢复';
-  case 'failed':
-    return '处理失败';
-  default:
-    return state || '-';
-  }
-}
-
-function stateTheme(state: string): 'danger' | 'primary' | 'success' | 'warning' | 'info' {
-  switch (state) {
-  case 'firing':
-    return 'danger';
-  case 'diagnosing':
-    return 'primary';
-  case 'resolved':
-    return 'success';
-  case 'failed':
-    return 'warning';
-  default:
-    return 'info';
-  }
+function needsAttention(status?: string) {
+  return !status || ['error', 'no_data', 'no_agents', 'stale', 'not_evaluated', 'insufficient'].includes(status);
 }
 
 function severityLabel(severity?: string): string {
@@ -1063,9 +1154,16 @@ function sourceLabel(source: string): string {
   }
 }
 
+function ruleScope(row: AlertRule) {
+  const group = containerMetric(row.kind) ? 'container_id' : row.group_by;
+  const label = targetLabels.find(item => item.value === group)?.label;
+  return label ? `按${label}分别评估` : '节点范围';
+}
+
 function ruleCondition(row: AlertRule): string {
   if (row.source === 'metric') {
-    return `${row.kind} ${row.comparator || 'above'} ${row.threshold}`;
+    const op: Record<string, string> = { above: '>', below: '<', growth: '增长量 >' };
+    return `${row.kind} ${op[row.comparator || 'above']} ${row.threshold}`;
   }
   if (row.source === 'histogram') {
     return `${row.kind} ${row.quantile || 'p99'} > ${row.threshold}`;
@@ -1173,19 +1271,24 @@ onMounted(async () => {
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
 
-  span {
+  > span:first-child {
     color: var(--td-text-color-secondary);
   }
 }
 
-.detail-title {
+.evidence-fold summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
   margin: 16px 0 8px;
   font-size: 14px;
 }
 
 .alert-summary {
   margin: 8px 0;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.6;
 }
@@ -1209,5 +1312,38 @@ onMounted(async () => {
 
 .alert-detail-actions {
   margin-top: 16px;
+}
+.coverage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.signal-line,
+.signal-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signal-sub {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.signal-attention {
+  color: var(--el-color-warning-dark-2);
+}
+
+.detail-item b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 550px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
