@@ -43,7 +43,7 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   }
   const shot = async (tab: Page, name: string) => {
     await tab.mouse.move(1, 1);
-    await expect(tab.locator('.el-message:visible, .el-dropdown-menu:visible')).toHaveCount(0);
+    await expect(tab.locator('.el-message:visible, .user-pop-dark:visible')).toHaveCount(0);
     await tab.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
   };
 
@@ -202,6 +202,10 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   const related = (await list()).find(a => a.id === sibling.id)!;
   expect(related.incident_id).not.toBe(sibling.incident_id);
   await expect(neighbors).toContainText(`#${related.incident_id} `);
+  await page.getByRole('tab', { name: '故障队列' }).hover();
+  await expect(page.locator('.user-pop-dark:visible')).toHaveCount(0);
+  await queue.getByRole('button', { name: '刷新队列' }).click();
+  await expect(neighbors).toContainText('ctr-B');
   await shot(page, 'incident-queue');
   await neighbors.getByRole('button', { name: /ctr-B/ }).click();
   await expect(page.getByTestId('incident-panel')).toContainText(`故障 #${related.incident_id}`);
