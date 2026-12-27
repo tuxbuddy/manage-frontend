@@ -1,0 +1,32 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { get, post, del, put } from './client';
+import { dutyApi } from './incident';
+import { verifyApi } from './verify';
+
+vi.mock('./client', () => ({ get: vi.fn(), post: vi.fn(), del: vi.fn(), put: vi.fn() }));
+beforeEach(() => vi.clearAllMocks());
+
+describe('项目值班接口', () => {
+  it('刷新和复访只读，保留游标与告警编号', () => {
+    dutyApi.detail(12, 9, 7, 65);
+    dutyApi.investigate(7, 'trigger');
+    dutyApi.deliveries(12, { alert_id: 7, before: 93 });
+    verifyApi.history(7, 2);
+    expect(get).toHaveBeenNthCalledWith(1, '/api/v1/projects/12/incidents/9', { alert_id: 7, before: 65 });
+    expect(get).toHaveBeenNthCalledWith(2, '/api/v1/alerts/7/investigation', { window: 'trigger' });
+    expect(get).toHaveBeenNthCalledWith(3, '/api/v1/projects/12/alert-deliveries', { alert_id: 7, before: 93 });
+    expect(get).toHaveBeenNthCalledWith(4, '/api/v1/alerts/7/verifications', { page: 2, page_size: 10 });
+    [post, put, del].forEach(method => expect(method).not.toHaveBeenCalled());
+  });
+  it('合并使用双方版本，重试和取消绑定原轮次，解除静默限定项目', () => {
+    const action = { action: 'merge' as const, version: 2, related_id: 4, related_version: 3, note: '同一故障' };
+    dutyApi.act(12, 9, action);
+    expect(post).toHaveBeenCalledWith('/api/v1/projects/12/incidents/9/actions', action);
+    verifyApi.retry(7, 4, '调整配额');
+    verifyApi.cancel(7, 5, '目标变化');
+    expect(post).toHaveBeenCalledWith('/api/v1/verification-tasks/7/retry', { attempt_id: 4, action: '调整配额' });
+    expect(post).toHaveBeenCalledWith('/api/v1/verification-tasks/7/cancel', { attempt_id: 5, message: '目标变化' });
+    dutyApi.unmute(12, 3);
+    expect(del).toHaveBeenCalledWith('/api/v1/projects/12/alert-silences/3');
+  });
+});

@@ -1,0 +1,69 @@
+<template>
+  <section class="telemetry" data-testid="telemetry-status">
+    <div class="head">
+      <strong>采集与导出</strong>
+      <span v-if="result">{{ result.store.storage }} · OTel {{ states[result.export.state] || '未知' }}</span>
+      <span v-else>{{ failed ? '状态获取失败' : '正在查询' }}</span>
+      <el-button type="primary" link size="small" @click="revision++">刷新</el-button>
+    </div>
+    <template v-if="result">
+      <p v-if="result.export.state === 'unsupported_storage'">已配置导出。ClickHouse 主存储不支持此导出器，当前已停用。</p>
+      <p v-else-if="result.export.state === 'disabled'">导出开关已关闭，控制台仍可查看本地证据。</p>
+      <p v-else-if="result.export.state === 'invalid_config'">导出地址配置无效，请联系平台管理员。</p>
+      <p v-else>本副本最近接收成功 {{ formatTime(result.export.last_accepted) }}
+        <span v-if="result.export.last_failure"> 最近异常 {{ formatTime(result.export.last_failure) }}
+          · {{ stages[result.export.failure_stage || ''] || '未知环节' }}</span>
+      </p>
+      <p v-if="stats">本副本启动以来 已接收 {{ stats.metrics }} 条指标、{{ stats.logs }} 条事件
+        · 失败批次涉及 {{ stats.failed }} 条 · 丢弃 {{ stats.dropped }} 条 · 未映射 {{ stats.unmapped }} 条
+        · 待发 {{ stats.queued }}/{{ stats.capacity }} 批</p>
+      <p v-if="result.store.mode === 'ttl'">指标 TTL {{ result.store.retention_hours }} 小时，由 ClickHouse 后台合并清理。</p>
+      <p v-else-if="result.store.mode === 'disabled'">原始样本定期清理已关闭。</p>
+      <p v-else-if="result.store.mode === 'rollup_guarded'">原始样本保留目标 {{ result.store.raw_hours }} 小时，汇总进度落后时延长。
+        5 分钟汇总保留 {{ result.store.rollup_5m_hours }} 小时，小时汇总保留 {{ result.store.rollup_1h_hours }} 小时。</p>
+      <p v-else-if="result.store.mode === 'scheduled'">原始样本保留 {{ result.store.raw_hours }} 小时，按小时清理。</p>
+      <p v-if="last">本副本最近清理 {{ formatTime(last.ended_at) }} · {{ last.purged }} 行 · {{ last.duration_ms }} ms
+        · 截至 {{ formatTime(last.cutoff) }} {{ last.held_back ? ' · 等待汇总' : '' }} {{ last.failed ? ' · 清理未完成' : '' }}</p>
+    </template>
+  </section>
+</template>
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { dutyApi, type TelemetryStatus } from '@/manage/api/incident';
+import { formatTime } from '@/manage/format';
+
+const props = defineProps<{ project: number }>();
+const result = ref<TelemetryStatus>();
+const failed = ref(false);
+const revision = ref(0);
+const stats = computed(() => result.value?.export.stats);
+const last = computed(() => result.value?.store.last);
+const states: Record<string, string> = {
+  disabled: '未启用', invalid_config: '配置无效', unsupported_storage: '存储不支持',
+  ready: '等待新样本', starting: '初始化中', exporting: '已收到成功回执', not_started: '未启动',
+  degraded: '异常', stopped: '已停止',
+};
+const stages: Record<string, string> = {
+  read: '读取样本', encode: '编码', post: '发送或接收异常', metadata: '资源信息', cursor: '初始化游标', queue: '队列已满',
+};
+watch(() => [props.project, revision.value], async (_, __, cleanup) => {
+  let live = true;
+  cleanup(() => { live = false; });
+  result.value = undefined;
+  failed.value = false;
+  if (!props.project) return;
+  try {
+    const data = await dutyApi.telemetry(props.project);
+    if (live) result.value = data;
+  } catch {
+    if (live) failed.value = true;
+  }
+}, { immediate: true });
+</script>
+<style scoped lang="less">
+.telemetry { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-lighter); padding: 12px 16px; margin: 14px 0; border-radius: 8px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.head strong { font-size: 14px; color: var(--el-text-color-primary); }
+.head span { margin-right: auto; }
+p { margin: 6px 0 0; line-height: 1.6; }
+</style>

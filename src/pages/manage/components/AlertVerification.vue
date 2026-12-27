@@ -1,6 +1,6 @@
 <template>
   <!-- 告警详情 · 处理效果验证（manage-frontend#29 点 2/3/4）：
-       用户显式选定指标/改善方向/阈值/窗口后创建验证任务（本组件唯一写入点；
+       用户显式选定指标/改善方向/阈值/窗口后创建验证任务（
        仅浏览详情零写入）。创建后按 ID 轮询，展示基线采集进度与预计完成时间；
        终态展示前后样本量、变化幅度、阈值、证据编号与逐指标判定。
        改善 / 未改善 / 证据不足 / 已取消 / 请求失败分别呈现；验证通过也不
@@ -59,6 +59,8 @@
           <el-input-number v-model="form.verify_after_sec" size="small" :min="1" :step="60" style="width: 110px"/>
           <span class="alert-verify__unit">秒</span>
         </div>
+        <el-input v-model="description" size="small" :maxlength="512" aria-label="本轮处置动作"
+          placeholder="本轮拟验证的处置动作，例如调整订单容器的 CPU 配额"/>
         <div class="alert-verify__actions">
           <el-button type="primary" size="small" :loading="creating" :disabled="!formValid" @click="createVerification">
             创建验证
@@ -80,6 +82,9 @@
           <strong>验证范围</strong> · 节点 #{{ task.agent_id }} · {{ targetText(s.target_label, s.target_value) }}
         </div>
         <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="本轮处置" :span="2">{{ task.action || '未填写' }}</el-descriptions-item>
+          <el-descriptions-item label="操作者">{{ task.operator_name || '未记录' }}</el-descriptions-item>
+          <el-descriptions-item label="轮次">{{ task.attempt_id }}</el-descriptions-item>
           <el-descriptions-item label="验证任务">
             <code class="alert-verify__code">#{{ task.id }}</code>
           </el-descriptions-item>
@@ -143,16 +148,21 @@
           </p>
         </template>
 
-        <!-- 操作：非终态可取消；失败类可重试 -->
+        <el-input v-if="task.status !== 'succeeded'" v-model="description" size="small"
+          :maxlength="isTerminal ? 512 : 500" :aria-label="isTerminal ? '重试处置动作' : '取消原因'"
+          :placeholder="isTerminal ? '本轮新动作，留空表示再次取证' : '如需取消，请填写取消原因'"/>
         <div class="alert-verify__actions">
-          <el-button v-if="!isTerminal" size="small" plain @click="cancelTask">取消验证</el-button>
+          <el-button v-if="!isTerminal" size="small" plain :loading="pendingChange" @click="cancelTask">取消验证</el-button>
           <el-button
             v-if="isTerminal && ['failed', 'inconclusive', 'canceled'].includes(task.status)"
             size="small" plain :loading="retrying" @click="retryTask"
           >重新验证</el-button>
+          <el-button v-if="isTerminal" size="small" plain :disabled="retrying" @click="newTask">新建独立验证</el-button>
         </div>
       </template>
+      <el-button v-if="scopeMismatch || loadError" size="small" @click="newTask">新建独立验证</el-button>
     </div>
+    <verification-history :alert="alert" :mismatch="mismatch" :revision="historyRevision" @resume="resume"/>
   </div>
 </template>
 
@@ -179,7 +189,14 @@ import {
 
 import { containerMetric, selectorKey, targetText } from '@/pages/manage/utils/alert-signal';
 
+import VerificationHistory from './VerificationHistory.vue';
+import { verifyLabels } from '../utils/incident';
+
 let alive = true;
+let generation = 0;
+const description = ref('');
+const pendingChange = ref(false);
+
 
 const props = defineProps<{ alert: AlertInstance }>();
 
@@ -236,9 +253,8 @@ function onSourceChange() {
 }
 
 const task = ref<VerificationTask | null>(null);
-const scopeMismatch = computed(() => {
-  const current = task.value;
-  if (!current) return false;
+const historyRevision = computed(() => task.value ? [task.value.id, task.value.attempt_id, task.value.status].join('-') : '');
+function mismatch(current: VerificationTask) {
   if (Number(current.project_id) !== Number(props.alert.project_id) || Number(current.agent_id) !== Number(props.alert.agent_id)) return true;
   if (current.resource_id && props.alert.resource_id && current.resource_id !== props.alert.resource_id) return true;
   if (current.case_ref?.startsWith('alert:') && current.case_ref !== `alert:${props.alert.id}`) return true;
@@ -253,7 +269,8 @@ const scopeMismatch = computed(() => {
   const metrics = current.evidence.metrics || [];
   return metrics.length !== current.selectors.length || current.selectors.some(sel => !metrics.some(m =>
     m.selector === selectorKey(sel) && m.target_label === sel.target_label && m.target_value === sel.target_value));
-});
+}
+const scopeMismatch = computed(() => !!task.value && mismatch(task.value));
 const creating = ref(false);
 const retrying = ref(false);
 const polling = ref(false);
@@ -261,17 +278,7 @@ const loadError = ref('');
 
 const isTerminal = computed(() => !!task.value && VERIFY_TERMINAL_STATUSES.has(task.value.status));
 
-const statusLabel = computed(() => {
-  switch (task.value?.status) {
-  case 'pending': return '基线采集中';
-  case 'running': return '验证采样中';
-  case 'succeeded': return '已改善';
-  case 'failed': return '未改善';
-  case 'inconclusive': return '证据不足';
-  case 'canceled': return '已取消';
-  default: return task.value?.status || '-';
-  }
-});
+const statusLabel = computed(() => task.value && (verifyLabels[task.value.status] || task.value.status));
 const statusTheme = computed(() => {
   switch (task.value?.status) {
   case 'succeeded': return 'success';
@@ -360,14 +367,17 @@ onUnmounted(() => {
 });
 
 async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
+  generation += 1;
+  const request = generation;
   if (!opts.silent) polling.value = true;
   try {
     const data = await verifyApi.get(taskId);
-    if (!alive) return;
-    task.value = data.task || null;
+    if (!alive || request !== generation) return;
+    loadError.value = '';
+    task.value = data.task?.id === taskId ? data.task : null;
     if (!task.value) loadError.value = `验证任务 #${taskId} 详情为空`;
   } catch (e: any) {
-    if (!alive) return;
+    if (!alive || request !== generation) return;
     const raw = String(e?.message || '');
     loadError.value = /not found/i.test(raw)
       ? `验证任务 #${taskId} 不存在或已被清理`
@@ -376,7 +386,7 @@ async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
     // 任务已被清理：同时清掉会话复访缓存，避免下次打开重复注定失败的查询。
     if (/not found/i.test(raw)) forgetVerificationTask(props.alert);
   } finally {
-    if (!opts.silent && alive) polling.value = false;
+    if (!opts.silent && alive && request === generation) polling.value = false;
   }
 }
 
@@ -387,7 +397,7 @@ function schedulePoll() {
   pollTimer = setTimeout(async () => {
     if (!alive || !task.value) return;
     await fetchTask(task.value.id, { silent: true });
-    if (alive && !isTerminal.value) schedulePoll();
+    if (alive && !pendingChange.value && !isTerminal.value) schedulePoll();
   }, 5000);
 }
 
@@ -404,6 +414,23 @@ onMounted(async () => {
   }
 });
 
+function newTask() {
+  stopPolling();
+  generation += 1;
+  description.value = '';
+  polling.value = false;
+  loadError.value = '';
+  task.value = null;
+}
+
+async function resume(id: number) {
+  if (creating.value || pendingChange.value || retrying.value) return;
+  stopPolling();
+  description.value = '';
+  await fetchTask(id);
+  schedulePoll();
+}
+
 async function createVerification() {
   if (!formValid.value || creating.value) return;
   creating.value = true;
@@ -414,6 +441,7 @@ async function createVerification() {
       selector.target_value = scopeValue.value;
     }
     const data = await verifyApi.create(Number(props.alert.project_id), {
+      action: description.value.trim() || undefined,
       agent_id: Number(props.alert.agent_id),
       case_ref: `alert:${props.alert.id}`,
       diagnosis_task_id: props.alert.diagnosis_task_id ? Number(props.alert.diagnosis_task_id) : undefined,
@@ -425,6 +453,7 @@ async function createVerification() {
     });
     if (!alive) return;
     task.value = data.task || null;
+    description.value = '';
     if (task.value) rememberVerificationTask(props.alert, task.value.id);
     MessagePlugin.success(`验证任务 #${task.value?.id} 已创建，正在采集基线`);
     schedulePoll();
@@ -439,15 +468,23 @@ async function createVerification() {
 
 async function cancelTask() {
   const current = task.value;
-  if (!current) return;
+  if (!current || pendingChange.value) return;
+  generation += 1;
+  pendingChange.value = true;
+  stopPolling();
   try {
-    const data = await verifyApi.cancel(current.id);
+    const data = await verifyApi.cancel(current.id, current.attempt_id, description.value.trim());
     if (!alive) return;
     task.value = data.task || current;
+    description.value = '';
     stopPolling();
   } catch (e) {
     if (!alive) return;
     notifyError(e, '取消验证任务失败');
+    await fetchTask(current.id);
+  } finally {
+    pendingChange.value = false;
+    schedulePoll();
   }
 }
 
@@ -456,14 +493,17 @@ async function retryTask() {
   if (!current || retrying.value) return;
   retrying.value = true;
   try {
-    const data = await verifyApi.retry(current.id);
+    const data = await verifyApi.retry(current.id, current.attempt_id, description.value.trim());
     if (!alive) return;
     task.value = data.task || current;
+    description.value = '';
     loadError.value = '';
     schedulePoll();
   } catch (e) {
     if (!alive) return;
     notifyError(e, '重试验证任务失败');
+    await fetchTask(current.id);
+    schedulePoll();
   } finally {
     if (alive) retrying.value = false;
   }

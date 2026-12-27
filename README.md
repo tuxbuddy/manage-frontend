@@ -27,7 +27,7 @@
 | `/manage/plugins` | 插件管理 |
 | `/manage/monitoring` | 系统健康总览（原整机监控） |
 | `/manage/monitoring/bottleneck`、`/manage/monitoring/kernel-timeline` | 系统瓶颈分布 / 内核异常时间线（监控页分区直达） |
-| `/manage/alerts` | 告警中心（告警实例/规则/通知渠道：Webhook/邮件/钉钉/企微/飞书，渠道仅超管） |
+| `/manage/alerts` | 告警、故障队列与交接、同步证据曲线、历史复测和投递回执。项目管理员另管责任组策略与静默，超级管理员绑定通知渠道及查看全局导出统计 |
 | `/manage/terminal` | 远程终端（会话式 shell，行级输入/输出轮询；不支持全屏交互程序） |
 | `/manage/operations` | 运维任务 |
 | `/manage/artifacts` | 物料管理 |
@@ -107,6 +107,8 @@ vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 | `npm run test:operations` / `test:repository` | 按域运行单元测试 |
 | `npm run test:coverage` | 单元测试 + 覆盖率报告 |
 | `npm run test:e2e` | Playwright E2E（需浏览器环境，不随 `npm test` 运行） |
+| `npm run test:e2e:duty` | 启动隔离的本地控制面与 Vite。用两个独立浏览器会话验证值班交接、历史证据、归并与拆分、重开、静默和渠道编辑。需同级目录下带故障记录接口的 manage-service 和本机 Chrome。测试用例生成独立项目和模拟节点 |
+| `npm run test:e2e:alerts` | 验证告警评估、诊断与信号恢复独立、单容器复测和人工关闭 |
 | `npm run test:release` | 先执行 `npm run build`。离线检查实际发布包里的 AI、部门切换和仓库详情。使用 Playwright Chromium 或设置 `E2E_BROWSER_CHANNEL=chrome`，无须启动后端或连接模型 |
 | `npm run lint[:fix]` | ESLint with `--max-warnings 0` |
 | `npm run stylelint[:fix]` | Stylelint on .vue/.less |

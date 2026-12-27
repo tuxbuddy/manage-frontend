@@ -67,6 +67,8 @@ export interface AlertRuleInput {
 }
 
 export interface AlertInstance {
+  incident_id?: number;
+  environment?: string;
   id: number;
   rule_id: number;
   rule_name?: string;
@@ -140,7 +142,15 @@ export interface AlertChannelConfig {
   security_mode?: string;
 }
 
-export interface AlertChannel {
+interface ChannelScope {
+  project_id?: number;
+  group_name?: string;
+  environment?: string;
+  min_severity?: string;
+  status_only?: boolean;
+}
+
+export interface AlertChannel extends ChannelScope {
   id: number;
   name: string;
   type: AlertChannelType;
@@ -152,7 +162,7 @@ export interface AlertChannel {
   updated_at: string;
 }
 
-export interface AlertChannelInput {
+export interface AlertChannelInput extends ChannelScope {
   name: string;
   type: AlertChannelType;
   enabled?: boolean;

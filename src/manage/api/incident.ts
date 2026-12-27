@@ -1,0 +1,174 @@
+import { del, get, post, put } from './client';
+import type { AlertInstance } from './alerts';
+import type { PageData } from './types';
+
+export interface Incident {
+  id: number;
+  project_id: number;
+  version: number;
+  title: string;
+  status: 'open' | 'closed' | 'merged';
+  merged_into?: number;
+  group_name: string;
+  owner_id: number;
+  owner_name: string;
+  assignment_source: string;
+  claim_by?: string;
+  escalated_at?: string;
+  closed_at?: string;
+  created_at: string;
+  updated_at: string;
+  impact: string;
+  next_step: string;
+}
+export interface IncidentEvent {
+  id: number;
+  action: string;
+  actor_id: number;
+  actor_name: string;
+  related_id?: number;
+  alert_id?: number;
+  owner_name?: string;
+  group_name: string;
+  note: string;
+  created_at: string;
+}
+export interface IncidentDetail {
+  incident: Incident;
+  events: IncidentEvent[];
+  more: boolean;
+  can_manage: boolean;
+  alerts: AlertInstance[];
+  candidates: AlertInstance[];
+}
+export interface DutyAction {
+  action: 'claim' | 'assign' | 'transfer' | 'note' | 'handoff' | 'merge' | 'split' | 'close' | 'reopen';
+  version: number;
+  note?: string;
+  owner_id?: number;
+  group_name?: string;
+  related_id?: number;
+  related_version?: number;
+  alert_id?: number;
+  impact?: string;
+  next_step?: string;
+}
+export interface Delivery {
+  id: number;
+  alert_id: number;
+  incident_id: number;
+  event: string;
+  status: string;
+  reason: string;
+  group_name: string;
+  channel_name: string;
+  status_only: boolean;
+  silence_id?: number;
+  created_at: string;
+  updated_at: string;
+  next_at?: string;
+  attempts: number;
+}
+export interface DutyPolicy {
+  project_id: number;
+  version: number;
+  default_group: string;
+  escalation_group: string;
+  claim_timeout_sec: number;
+  external_only: boolean;
+}
+export interface MuteInput {
+  group_name: string;
+  agent_id?: number;
+  kind: string;
+  severity: string;
+  reason: string;
+  starts_at: string;
+  ends_at: string;
+}
+export interface Silence extends MuteInput {
+  id: number;
+  created_by_name: string;
+}
+export interface Duty {
+  policy: DutyPolicy;
+  silences: Silence[];
+  admin: boolean;
+  groups: string[];
+  active_channels: number;
+  default_channels: number;
+  escalation_channels: number;
+}
+export interface TelemetryStatus {
+  export: {
+    configured: boolean;
+    state: string;
+    failure_stage?: string;
+    last_accepted?: string;
+    last_failure?: string;
+    stats?: { metrics: number; logs: number; dropped: number; failed: number; unmapped: number; queued: number; capacity: number };
+  };
+  store: {
+    storage: string;
+    mode: string;
+    raw_hours: number;
+    retention_hours: number;
+    rollup_5m_hours: number;
+    rollup_1h_hours: number;
+    last?: { ended_at: string; cutoff: string; purged: number; duration_ms: number; held_back: boolean; failed: boolean };
+  };
+}
+export interface PlotPoint {
+  unix: number;
+  value: number;
+  count: number;
+}
+export interface Plot {
+  metric: string;
+  name: string;
+  unit: string;
+  label: string;
+  target: string;
+  status: string;
+  points: Array<PlotPoint | null>;
+}
+export type TimeWindow = 'recent' | 'trigger';
+export interface EdgePlan {
+  plan: string;
+  kind: 'collect_metric' | 'diag_snapshot';
+  ok: boolean;
+  truncated: boolean;
+  observed_at: string;
+  received_at: string;
+}
+export interface Investigation {
+  edge_plans?: EdgePlan[];
+  edge_unavailable?: boolean;
+  judgment: string;
+  impact: string;
+  next_step: string;
+  from: number;
+  to: number;
+  fired: number;
+  window: TimeWindow;
+  series: Plot[];
+}
+function project(id: number) { return `/api/v1/projects/${id}`; }
+export const dutyApi = {
+  list: (id: number, status: string, page: number) =>
+    get<PageData<Incident>>(`${project(id)}/incidents`, { status, page, page_size: 20 }),
+  detail: (id: number, incident: number, alert?: number, before?: number) =>
+    get<IncidentDetail>(`${project(id)}/incidents/${incident}`, { alert_id: alert, before }),
+  act: (id: number, incident: number, body: DutyAction) =>
+    post<Incident>(`${project(id)}/incidents/${incident}/actions`, body),
+  adopt: (alert: number) => post<Incident>(`/api/v1/alerts/${alert}/incident`),
+  investigate: (alert: number, window?: TimeWindow) =>
+    get<Investigation>(`/api/v1/alerts/${alert}/investigation`, { window }),
+  deliveries: (id: number, options: { alert_id?: number; incident_id?: number; before?: number }) =>
+    get<{ items: Delivery[] }>(`${project(id)}/alert-deliveries`, options),
+  policy: (id: number) => get<Duty>(`${project(id)}/alert-duty`),
+  update: (id: number, body: DutyPolicy) => put<DutyPolicy>(`${project(id)}/alert-duty`, body),
+  mute: (id: number, body: MuteInput) => post<Silence>(`${project(id)}/alert-silences`, body),
+  unmute: (id: number, silence: number) => del(`${project(id)}/alert-silences/${silence}`),
+  telemetry: (id: number) => get<TelemetryStatus>(`${project(id)}/telemetry-status`),
+};
