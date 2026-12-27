@@ -110,13 +110,27 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await expect(page.getByTestId('telemetry-status')).toContainText('OTel');
   const receipts = investigation.getByTestId('edge-receipts');
   await expect(receipts).toContainText('窗口内最近 1 条');
+  // A duty operator should see the judgment and all three plots on first open,
+  // before scrolling to the edge receipt or focusing any input in the drawer.
+  await expect(investigation.locator('h3')).toBeInViewport();
+  const plots = await investigation.locator('svg').all();
+  await Promise.all(plots.map(plot => expect(plot).toBeInViewport()));
+  console.info(`duty_evidence_ms=${Date.now() - started}`);
+  await shot(page, 'incident-evidence');
+  const cursor = investigation.getByRole('slider', { name: '同步查看各分钟峰值' });
+  const latest = await cursor.inputValue();
+  await cursor.press('ArrowLeft');
+  const values = investigation.locator('.number b');
+  await expect(values).toHaveText(['59%', '73%', '9%']);
+  await cursor.fill(String(Number(latest) - 14));
+  await expect(values).toHaveText(['缺测', '缺测', '缺测']);
+  await cursor.fill(latest);
+  await expect(values).toHaveText(['58%', '66%', '8%']);
   await receipts.locator('summary').click();
   await expect(receipts).toContainText('诊断快照');
   await expect(receipts).toContainText('执行成功');
   const detail = await api(`alerts/${selected.id}/investigation`);
   expect(JSON.stringify(detail)).not.toContain('PRIVATE-SNAPSHOT');
-  console.info(`duty_evidence_ms=${Date.now() - started}`);
-  await shot(page, 'incident-evidence');
   await receipts.locator('summary').click();
   await panel.getByRole('button', { name: '认领故障' }).click();
   await expect(panel).toContainText('处理中');
