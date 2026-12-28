@@ -57,6 +57,33 @@ describe('历史清理的汇总保护', () => {
     wrapper.unmount();
   });
 
+  it('刷新后区分内存压力与历史拒收，不把未确认批次算作补传成功', async () => {
+    const ingest = {
+      limit_bytes: 448 << 20, go_limit_bytes: 336 << 20, active_bytes: 396 << 20, reserved_bytes: 1024,
+      refused: 9, last_refused: at, busy: true,
+    };
+    telemetry.mockResolvedValueOnce({ ...sample(), ingest })
+      .mockResolvedValueOnce({ ...sample(), ingest: { ...ingest, active_bytes: undefined, busy: false } })
+      .mockResolvedValueOnce(sample());
+    const wrapper = render();
+    await flushPromises();
+    const panel = () => wrapper.get('[data-testid="ingest-memory"]').text();
+    expect(panel()).toContain('396 MiB / 448 MiB');
+    expect(panel()).toContain('336 MiB');
+    expect(panel()).toContain('503');
+    expect(panel()).toContain('拒收 9 批');
+    expect(panel()).toContain('最近拒收');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(panel()).toContain('暂无读数');
+    expect(panel()).not.toContain('503');
+    expect(panel()).toContain('核对采集端补传结果');
+    await wrapper.setProps({ project: 8 });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="ingest-memory"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('没有管理权限时不补出清理回执，切换项目后也不接受旧响应', async () => {
     let complete!: (data: TelemetryStatus) => void;
     const restricted = sample();

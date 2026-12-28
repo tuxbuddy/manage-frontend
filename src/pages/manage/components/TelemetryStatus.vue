@@ -7,6 +7,15 @@
       <el-button type="primary" link size="small" @click="revision++">刷新</el-button>
     </div>
     <template v-if="result">
+      <div v-if="ingest" class="ingest" data-testid="ingest-memory">
+        <p><strong>本副本上报保护</strong> · 容器占用 {{ mib(ingest.active_bytes) }} / {{ mib(ingest.limit_bytes) }}
+          · 写入预留 {{ mib(ingest.reserved_bytes) }}
+          <span v-if="ingest.go_limit_bytes"> · Go 内存软上限 {{ mib(ingest.go_limit_bytes) }}</span></p>
+        <p v-if="ingest.busy" role="status" class="pressure">内存余量不足，批量上报暂时返回 503。请检查积压和容量，保留未确认批次。</p>
+        <p>本进程启动以来因内存保护拒收 {{ ingest.refused }} 批
+          <span v-if="ingest.last_refused"> · 最近拒收 {{ formatTime(ingest.last_refused) }}</span>
+          <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
+      </div>
       <p v-if="result.export.state === 'unsupported_storage'">已配置导出。ClickHouse 主存储不支持此导出器，当前已停用。</p>
       <p v-else-if="result.export.state === 'disabled'">导出开关已关闭，控制台仍可查看本地证据。</p>
       <p v-else-if="result.export.state === 'invalid_config'">导出地址配置无效，请联系平台管理员。</p>
@@ -36,6 +45,12 @@ const props = defineProps<{ project: number }>();
 const result = ref<TelemetryStatus>();
 const failed = ref(false);
 const revision = ref(0);
+const ingest = computed(() => result.value?.ingest);
+function mib(bytes: number | undefined) {
+  if (bytes === undefined) return '暂无读数';
+  if (bytes > 0 && bytes < 1048576) return '<1 MiB';
+  return `${Math.round(bytes / 1048576)} MiB`;
+}
 const stats = computed(() => result.value?.export.stats);
 const last = computed(() => result.value?.store.last);
 const waitReason = computed(() => {
@@ -71,6 +86,8 @@ watch(() => [props.project, revision.value], async (_, __, cleanup) => {
 <style scoped lang="less">
 .telemetry { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-lighter); padding: 12px 16px; margin: 14px 0; border-radius: 8px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ingest { margin-top: 8px; padding: 4px 0 8px; border-block: 1px solid var(--el-border-color-light); }
+.pressure { color: var(--el-color-danger); }
 .head strong { font-size: 14px; color: var(--el-text-color-primary); }
 .head span { margin-right: auto; }
 p { margin: 6px 0 0; line-height: 1.6; }

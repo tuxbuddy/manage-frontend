@@ -125,6 +125,15 @@ export interface Duty {
   escalation_channels: number;
 }
 export interface TelemetryStatus {
+  ingest?: {
+    limit_bytes: number;
+    go_limit_bytes?: number;
+    active_bytes?: number;
+    reserved_bytes: number;
+    refused: number;
+    last_refused?: string;
+    busy: boolean;
+  };
   export: {
     configured: boolean;
     state: string;
