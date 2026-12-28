@@ -17,15 +17,18 @@
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
       <div v-if="writes" class="ingest" data-testid="ingest-sqlite">
-        <p><strong>SQLite 写入</strong> · 本副本当前排队 {{ writes.waiting }} 批
-          · 启动以来排队 {{ writes.queued_total }} 批</p>
-        <p>遇锁重试 {{ writes.retries_total }} 次 · 重试后写入 {{ writes.recovered_total }} 批
-          · 放弃写入 {{ writes.refused_total }} 批
-          <span v-if="writes.refused_total">（排队超时 {{ writes.queue_timeouts_total }} 批，写锁重试耗尽 {{ writes.refused_total - writes.queue_timeouts_total }} 批）</span>
-          <span v-if="writes.last_refusal"> · 最近一次 {{ formatTime(writes.last_refusal) }}</span></p>
-        <p v-if="writes.refused_total" role="status" class="pressure">
-          请检查长事务和磁盘延迟，核对采集端补传。仅在收到明确拒收标记时整批重发。
-        </p>
+        <p class="write-header"><strong>SQLite 写入</strong><span>本副本当前排队 {{ writes.waiting }} 批</span></p>
+        <div class="write-statistics">
+          <span>启动以来排队 <b>{{ writes.queued_total }}</b> 批</span>
+          <span>遇锁重试 <b>{{ writes.retries_total }}</b> 次</span>
+          <span>重试后写入 <b>{{ writes.recovered_total }}</b> 批</span>
+          <span>放弃写入 <b>{{ writes.refused_total }}</b> 批</span>
+        </div>
+        <div v-if="writes.refused_total" class="pressure" role="status">
+          <p>排队超时 {{ writes.queue_timeouts_total }} 批，写锁重试耗尽 {{ writes.refused_total - writes.queue_timeouts_total }} 批</p>
+          <p v-if="writes.last_refusal">最近一次 <time :datetime="writes.last_refusal">{{ formatTime(writes.last_refusal) }}</time></p>
+          <p>请检查长事务和磁盘延迟，核对采集端补传。仅在收到明确拒收标记时整批重发。</p>
+        </div>
         <p>按写入批次统计。插件原始数据和派生指标分开计数。</p>
       </div>
       <p v-if="result.export.state === 'unsupported_storage'">已配置导出。ClickHouse 主存储不支持此导出器，当前已停用。</p>
@@ -100,7 +103,26 @@ watch(() => [props.project, revision.value], async (_, __, cleanup) => {
 .telemetry { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-lighter); padding: 12px 16px; margin: 14px 0; border-radius: 8px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .ingest { margin-top: 8px; padding: 4px 0 8px; border-block: 1px solid var(--el-border-color-light); }
-.pressure { color: var(--el-color-danger); }
+.pressure {
+  margin-top: 8px;
+  color: var(--el-text-color-primary);
+  border-inline-start: 3px solid var(--el-color-warning);
+  padding-inline-start: 10px;
+  overflow-wrap: anywhere;
+}
+.pressure p { margin-top: 2px; }
+.pressure time { display: inline-block; font-variant-numeric: tabular-nums; }
+.write-header { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.write-header strong, .write-statistics b { color: var(--el-text-color-primary); }
+.write-statistics {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .head strong { font-size: 14px; color: var(--el-text-color-primary); }
 .head span { margin-right: auto; }
 p { margin: 6px 0 0; line-height: 1.6; }

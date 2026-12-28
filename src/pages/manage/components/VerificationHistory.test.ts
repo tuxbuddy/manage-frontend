@@ -1,0 +1,100 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AlertInstance } from '@/manage/api';
+import VerificationHistory from './VerificationHistory.vue';
+
+const history = vi.hoisted(() => vi.fn());
+vi.mock('@/manage/api', () => ({ verifyApi: { history } }));
+
+const at = '2026-12-28T10:49:17.104166843Z';
+const alert = { id: 2, project_id: 1, agent_id: 1001, resource_id: 'lab-1001' } as AlertInstance;
+function result(generatedAt: string | undefined = at) {
+  return {
+    total: 1,
+    list: [{
+      ...alert, id: 4, attempt_id: 1, case_ref: 'alert:2', status: 'succeeded', archived: true,
+      action: '降低节流', operator_name: '交班员', created_at: '2026-12-28T10:48:14Z', selectors: [],
+      evidence_id: 'sample-4',
+      evidence: {
+        generated_at: generatedAt, metrics: [{
+          selector: 'metric:container_cpu_throttled:container_id=ctr-A:avg',
+          before: { count: 6, avg: 60 }, after: { count: 4, avg: 18 }, delta_pct: 70, verdict: 'pass',
+        }],
+      },
+    }],
+  };
+}
+function panel(mismatch = false) {
+  return mount(VerificationHistory, {
+    props: { alert, revision: 'one', mismatch: () => mismatch },
+    global: {
+      directives: { loading: () => undefined },
+      stubs: { ElButton: { template: '<button><slot /></button>' }, ElPagination: true },
+    },
+  });
+}
+
+describe('交班记录保留取证时的样本', () => {
+  beforeEach(() => history.mockReset());
+
+  it('显示取证时间和各自的样本数，刷新历史沿用已经归档的四条复测样本', async () => {
+    history.mockResolvedValue(result());
+    const wrapper = panel();
+    await flushPromises();
+    for (let n = 0; n < 2; n += 1) {
+      const receipt = wrapper.get('[data-testid="attempt"]');
+      expect(receipt.get('time').attributes('datetime')).toBe(at);
+      expect(receipt.text()).toContain('6 样本 · 60 → 4 样本 · 18');
+      expect(receipt.text()).toContain('70.0%');
+      expect(receipt.text()).toContain('补传可能改变同一窗口的统计值');
+      expect(receipt.text()).toContain('只读');
+      if (!n) {
+        await wrapper.get('button').trigger('click');
+        await flushPromises();
+      }
+    }
+    expect(history).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it('旧记录没有有效时间时，不把任务创建时间冒充取证时间', async () => {
+    history.mockResolvedValue(result(''));
+    const wrapper = panel();
+    await flushPromises();
+    expect(wrapper.text()).toContain('证据生成时间未记录');
+    expect(wrapper.find('time').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('目标不符时，不展示证据摘要和取证时间', async () => {
+    history.mockResolvedValue(result());
+    const wrapper = panel(true);
+    await flushPromises();
+    expect(wrapper.text()).toContain('目标待核对');
+    expect(wrapper.text()).not.toContain('sample-4');
+    expect(wrapper.find('time').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('切换项目先清空旧记录，旧请求最后到达时也不能覆盖新项目', async () => {
+    let finish!: (value: ReturnType<typeof result>) => void;
+    let refresh!: (value: { total: number; list: never[] }) => void;
+    history.mockResolvedValueOnce(result())
+      .mockReturnValueOnce(new Promise((ok) => { finish = ok; }))
+      .mockReturnValueOnce(new Promise((ok) => { refresh = ok; }));
+    const wrapper = panel();
+    await flushPromises();
+    expect(wrapper.text()).toContain('交班员');
+    await wrapper.get('button').trigger('click');
+    await wrapper.setProps({ alert: { ...alert, project_id: 3, agent_id: 8 } });
+    expect(wrapper.text()).not.toContain('交班员');
+    expect(wrapper.find('[data-testid="attempt"]').exists()).toBe(false);
+    refresh({ total: 0, list: [] });
+    await flushPromises();
+    finish(result());
+    await flushPromises();
+    expect(wrapper.text()).toContain('尚无复测记录');
+    expect(wrapper.text()).not.toContain('sample-4');
+    wrapper.unmount();
+  });
+});

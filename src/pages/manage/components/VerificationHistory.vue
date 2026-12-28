@@ -23,6 +23,7 @@
         <template v-if="!mismatch(item)">
           <template v-if="item.evidence">
             <p>证据 <code>{{ item.evidence_id }}</code></p>
+            <verification-evidence-time :at="item.evidence.generated_at"/>
             <p v-for="m in item.evidence.metrics" :key="m.selector">
               {{ m.selector }} {{ describe(m.before, m.selector) }} → {{ describe(m.after, m.selector) }}
               <b v-if="m.verdict !== 'inconclusive'"> {{ m.delta_pct.toFixed(1) }}%</b>
@@ -49,6 +50,7 @@ import { verifyApi, type AlertInstance, type VerificationTask, type VerifySummar
 import { formatTime } from '@/manage/format';
 import { selectorKey, targetText } from '../utils/alert-signal';
 import { relatesToAlert, verifyLabels } from '../utils/incident';
+import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
 
 const props = defineProps<{
   alert: AlertInstance;
@@ -88,7 +90,19 @@ async function load(index: number) {
     if (revision === request) busy.value = false;
   }
 }
-watch(() => [props.alert.project_id, props.alert.id, props.revision], () => { load(1); }, { immediate: true });
+watch(() => [
+  props.alert.project_id, props.alert.id, props.alert.agent_id, props.alert.resource_id, props.revision,
+], (current, previous) => {
+  // Clear the old scope before starting a new request. An in-place refresh
+  // of the same alert may preserve the current rows until the response.
+  if (!previous || current.slice(0, 4).some((id, i) => id !== previous[i])) {
+    rows.value = [];
+    page.value = 1;
+    total.value = 0;
+    error.value = false;
+  }
+  load(1);
+}, { immediate: true });
 onUnmounted(() => { request += 1; });
 </script>
 

@@ -102,6 +102,7 @@ describe('历史清理的汇总保护', () => {
     expect(panel()).toContain('重试后写入 2 批');
     expect(panel()).toContain('放弃写入 1 批');
     expect(panel()).toContain('最近一次');
+    expect(wrapper.get('[data-testid="ingest-sqlite"] [role="status"] time').attributes('datetime')).toBe(at);
     expect(panel()).toContain('排队超时 0 批，写锁重试耗尽 1 批');
     expect(panel()).toContain('核对采集端补传');
     expect(panel()).toContain('原始数据和派生指标分开计数');

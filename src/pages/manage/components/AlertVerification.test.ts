@@ -124,6 +124,8 @@ describe('alert verification panel', () => {
     const text = wrapper.text();
     expect(text).toContain('已改善'); // 总判定
     expect(text).toContain('ev_1'); // 证据编号
+    expect(wrapper.get('[data-testid="verification-snapshot-time"] time').attributes('datetime')).toBe('2026-12-25T10:20:00Z');
+    expect(text).toContain('补传可能改变同一窗口的统计值');
     expect(text).toContain('60 样本'); // 样本量
     expect(text).toContain('+42.5%'); // 变化幅度
     expect(text).toContain('≥20%'); // 阈值

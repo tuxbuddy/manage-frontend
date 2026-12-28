@@ -116,6 +116,7 @@
             <span>证据 <code class="alert-verify__code">{{ task.evidence.evidence_id }}</code></span>
             <el-tag :type="overallTheme" light size="small">{{ overallLabel }}</el-tag>
           </div>
+          <verification-evidence-time :at="task.evidence.generated_at"/>
           <el-table :data="task.evidence.metrics" size="small" border>
             <el-table-column prop="selector" label="指标" min-width="150">
               <template #default="{ row }"><code class="alert-verify__code">{{ selectorText(row.selector) }}</code></template>
@@ -190,6 +191,7 @@ import {
 import { containerMetric, selectorKey, targetText } from '@/pages/manage/utils/alert-signal';
 
 import VerificationHistory from './VerificationHistory.vue';
+import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
 import { verifyLabels } from '../utils/incident';
 
 let alive = true;
