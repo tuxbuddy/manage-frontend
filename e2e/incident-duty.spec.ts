@@ -280,5 +280,37 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   const updated = (await api('alert-channels')).list.filter((c: { name: string }) => c.name === '隔离演练接收组');
   expect(updated).toHaveLength(1);
   expect(updated[0]).toMatchObject({ project_id: pid, group_name: '应用值班', environment: '隔离环境', enabled: false });
+
+  // An invalid label must never broaden a query or leave stale evidence on screen.
+  await page.setViewportSize({ width: 320, height: 780 });
+  const waitForHistogram = (label: string | null) => page.waitForResponse(response => {
+    const target = new URL(response.url());
+    return target.pathname.endsWith(`/${project}/bpf/histograms`) &&
+      target.searchParams.get('label') === label && response.ok();
+  });
+  const firstHistogram = waitForHistogram(null);
+  await page.goto(`/#/manage/monitoring?project_id=${pid}`);
+  await firstHistogram;
+  const filter = page.getByTestId('histogram-filter');
+  const labelInput = filter.getByRole('textbox');
+  const applyLabels = filter.getByRole('button', { name: '筛选' });
+  const feedback = page.getByTestId('histogram-filter-notice');
+  await labelInput.fill('comm=orders,invalid');
+  await labelInput.press('Enter');
+  await expect(applyLabels).toBeDisabled();
+  await expect(feedback).toContainText('请填写键=值');
+  const filterBox = await filter.boundingBox();
+  expect(filterBox && filterBox.x >= 0 && filterBox.x + filterBox.width <= 321 && filterBox.width >= 180).toBeTruthy();
+  await labelInput.fill('comm=orders');
+  await expect(feedback).toContainText('条件已更改');
+  const narrowed = waitForHistogram('comm=orders');
+  await labelInput.press('Enter');
+  await narrowed;
+  await expect(feedback).toHaveCount(0);
+  await labelInput.clear();
+  const clearResponse = waitForHistogram(null);
+  await applyLabels.click();
+  await clearResponse;
+  await expect(feedback).toHaveCount(0);
   expect(failures).toEqual([]);
 });

@@ -226,21 +226,14 @@
              证据质量对齐 Evidence Contract——无数据 / 不支持 / 过期补发必须
              如实标注，绝不渲染成 0 值柱或 0 值平线。 -->
         <div class="chart-group" id="group-kernel-hist">
-          <div class="chart-group__title">
-            延迟直方图<span>（{{ kernelDistributions.length }}）</span>
-            <el-input
-              v-model="kernelLabelFilter"
-              size="small"
-              clearable
-              class="kernel-label-filter"
-              placeholder="按标签过滤，如 env=prod,region=bj"
-              @enter="query"
-              @clear="query">
-              <template #suffix><MIcon name="filter"/></template>
-            </el-input>
+          <div class="chart-group__title kernel-heading">
+            <div>延迟直方图<span>（{{ histogramNotice ? '待筛选' : kernelDistributions.length }}）</span></div>
+            <histogram-filter v-model="kernelLabelFilter" @apply="loadKernel()" />
           </div>
+          <el-alert v-if="histogramNotice" :title="histogramNotice" type="info" :closable="false"
+            class="kernel-alert" data-testid="histogram-filter-notice" />
           <el-alert
-            v-if="kernelError"
+            v-else-if="kernelError"
             type="error"
             class="kernel-alert"
             title="延迟直方图加载失败，请稍后重试或检查节点 bpf-sensor 状态。"/>
@@ -490,9 +483,11 @@ import {
   eventSummary,
   groupEventsByDay,
   qualityChips,
+  validHistogramLabels,
 } from '@/pages/manage/utils/kernel-observability';
 import MetricChart from '@/pages/manage/components/MetricChart.vue';
 import HistogramChart from '@/pages/manage/components/HistogramChart.vue';
+import HistogramFilter from '@/pages/manage/components/HistogramFilter.vue';
 import KernelEventDrawer from '@/pages/manage/components/KernelEventDrawer.vue';
 import DiagnosisDialog from '@/pages/manage/components/DiagnosisDialog.vue';
 import { useProjectScope } from '@/manage/projectScope';
@@ -587,6 +582,13 @@ const kernelError = ref(false);
 const kernelEventsError = ref(false);
 // 标签过滤（k=v,k2=v2，作用于直方图摘要行）；时间窗复用页面全局 range。
 const kernelLabelFilter = ref('');
+const lastHistogramLabel = ref('');
+const histogramNotice = computed(() => {
+  const draft = kernelLabelFilter.value.trim();
+  if (!validHistogramLabels(draft)) return '请填写键=值，多组标签用逗号分隔。';
+  if (draft !== lastHistogramLabel.value) return kernelLoading.value ? '正在查询直方图' : '条件已更改，请按回车或点击筛选。';
+  return '';
+});
 const kernelEventSeverity = ref('all');
 const kernelEventKind = ref('all');
 const kernelEventQuality = ref('all');
@@ -937,13 +939,13 @@ async function loadKernel(silent = false) {
   const label = kernelLabelFilter.value.trim();
   try {
     const results = await Promise.allSettled([
-      bpfApi.histograms(projectId.value, {
+      validHistogramLabels(label) ? bpfApi.histograms(projectId.value, {
         agent_id: agentId.value || undefined,
         label: label || undefined,
         from,
         to,
         limit: 500,
-      }),
+      }) : Promise.resolve({ list: [] }),
       bpfApi.kernelEvents(projectId.value, {
         agent_id: agentId.value || undefined,
         severity: kernelEventSeverity.value === 'all' ? undefined : kernelEventSeverity.value,
@@ -955,6 +957,7 @@ async function loadKernel(silent = false) {
       }),
     ]);
     if (requestId !== kernelRequestSeq) return;
+    lastHistogramLabel.value = label;
     const histResult = results[0];
     const eventResult = results[1];
     if (histResult.status === 'fulfilled') {
@@ -1756,11 +1759,11 @@ onMounted(async () => {
 }
 
 // 内核观测（issue #5）：直方图标签过滤、事件工具栏、时间线与按需诊断占位。
-.kernel-label-filter {
-  width: 210px;
-  margin-left: 12px;
-  font-weight: 400;
-  vertical-align: middle;
+.kernel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
 }
 
 .kernel-alert {
@@ -2060,6 +2063,102 @@ onMounted(async () => {
     padding-top: 12px;
     margin-top: 8px;
     border-top: 1px solid var(--td-component-border);
+  }
+}
+
+// Move section navigation above the charts before the main column collapses.
+@media (max-width: 1340px) {
+  .chart-grid,
+  .bottleneck-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  .portrait-filter,
+  .portrait-anchor {
+    position: static;
+  }
+
+  .portrait-body {
+    flex-direction: column;
+  }
+
+  .portrait-anchor {
+    display: flex;
+    flex-wrap: wrap;
+    order: -1;
+    width: 100%;
+    gap: 4px 8px;
+
+    &__item {
+      gap: 6px;
+      margin: 0;
+      padding: 6px 8px;
+    }
+  }
+
+  .portrait-filter__summary,
+  .kernel-events-toolbar,
+  .kernel-diag,
+  .detail-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .portrait-filter__row > *,
+  .kernel-events-toolbar > * {
+    max-width: 100%;
+  }
+
+  .portrait-filter__right {
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .portrait-page {
+    padding: 8px;
+  }
+
+  .portrait-filter__row {
+    gap: 8px;
+  }
+
+  .portrait-filter__row :deep(.el-radio-button__inner) {
+    padding: 7px 9px;
+  }
+
+  .chart-grid,
+  .bottleneck-list,
+  .kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .kernel-heading {
+    flex-direction: column;
+    align-items: stretch;
+
+    :deep(.hist-filter) {
+      flex-basis: auto;
+    }
+  }
+
+  .kernel-timeline__item,
+  .kernel-timeline__head {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .kernel-timeline__time {
+    text-align: left;
   }
 }
 </style>

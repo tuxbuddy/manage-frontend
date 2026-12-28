@@ -211,3 +211,8 @@ export function eventSummary(event: BPFKernelEvent): string {
   if (event.resource_id) parts.push(event.resource_id);
   return parts.join(' · ');
 }
+
+/** An empty filter clears the scope. Every non-empty clause must have a key and '='. */
+export function validHistogramLabels(raw: string): boolean {
+  return !raw.trim() || raw.split(',').every((part) => part.trim().indexOf('=') > 0);
+}
