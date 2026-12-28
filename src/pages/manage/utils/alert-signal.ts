@@ -23,6 +23,32 @@ export function selectorKey(sel: VerifySelector) {
   return `${sel.source}:${sel.name}${scope}:${sel.agg}`;
 }
 
+export function severityLabel(severity?: string): string {
+  switch (severity) {
+  case 'critical':
+    return '严重';
+  case 'warning':
+    return '警告';
+  case 'info':
+    return '提示';
+  default:
+    return severity || '-';
+  }
+}
+
+export function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'info' {
+  switch (severity) {
+  case 'critical':
+    return 'danger';
+  case 'warning':
+    return 'warning';
+  case 'info':
+    return 'primary';
+  default:
+    return 'info';
+  }
+}
+
 export function evaluationText(status?: string) {
   const names: Record<string, string> = {
     evaluated: '已评估',

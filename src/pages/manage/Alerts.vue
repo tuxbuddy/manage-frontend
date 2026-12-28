@@ -1,12 +1,9 @@
 <template>
   <!-- 告警中心：告警实例（确认/关闭/证据） + 告警规则（模板创建/CRUD） + 通知渠道（超管）。 -->
   <div class="page-container alert-page">
-    <h3 class="alert-intro">
-      告警中心汇聚基础监控（CPU/内存/磁盘/负载）与内核事件告警：规则周期评估落告警实例，
-      达到阈值后向已启用的通知渠道（Webhook/邮件/钉钉/企业微信/飞书）推送。
-    </h3>
-
-    <el-tabs v-model="activeTab" @tab-change="onTabChange">
+    <h3 class="alert-intro">告警中心</h3>
+    <el-alert v-if="blocked" title="无法访问此交接链接，请核对项目与记录权限。" type="warning" :closable="false"/>
+    <el-tabs v-else v-model="activeTab" @tab-change="onTabChange">
       <!-- ============ 告警实例 ============ -->
       <el-tab-pane name="alerts"  label="告警实例">
         <div class="alert-toolbar">
@@ -61,6 +58,14 @@
           style="margin-top: 12px; justify-content: flex-end"
           @change="loadAlerts"/>
       </el-tab-pane>
+      <el-tab-pane name="incidents" label="故障队列">
+        <incident-queue v-if="activeTab === 'incidents' && projectId" :key="projectId" :project="projectId"
+          :revision="deskRevision" @open="openIncident" @view="viewAlert"/>
+      </el-tab-pane>
+      <el-tab-pane name="duty" label="值班策略">
+        <duty-settings v-if="activeTab === 'duty' && projectId" :key="projectId" :project="projectId" @view="viewAlert"/>
+      </el-tab-pane>
+
 
       <!-- ============ 告警规则 ============ -->
       <el-tab-pane name="rules"  label="告警规则">
@@ -118,7 +123,7 @@
 
       <!-- ============ 通知渠道 ============ -->
       <el-tab-pane name="channels"  label="通知渠道">
-        <el-alert v-if="!isSuperAdmin" type="info" title="通知渠道为全局配置，仅超级管理员可查看和修改。"/>
+        <el-alert v-if="!isSuperAdmin" type="info" title="渠道由超级管理员管理，每个渠道只接收已绑定项目的消息。"/>
         <template v-else>
           <div class="alert-toolbar">
             <el-button type="primary" @click="openCreateChannel">
@@ -127,10 +132,19 @@
             </el-button>
             <el-button plain @click="loadChannels">刷新</el-button>
           </div>
+          <el-alert v-if="channels.some(row => !row.project_id)" type="warning" :closable="false"
+            title="存在未绑定项目的渠道。升级后这些渠道暂停业务推送，请逐一确认归属。"/>
           <div v-if="activeTab === 'channels'" v-loading="channelLoading">
             <el-empty v-if="!channelLoading && channels.length === 0" description="暂无通知渠道（未配置时仅控制台告警列表可见）"/>
             <MTable v-else row-key="id" hover stripe :data="channels" :columns="channelColumns">
               <template #type="{ row }">{{ channelTypeLabel(row.type) }}</template>
+              <template #scope="{ row }">
+                <template v-if="row.project_id">
+                  <strong>{{ projectLabel(row.project_id) }}</strong> · {{ row.status_only ? '状态同步' : row.group_name || '项目值班组' }}
+                  <div>{{ row.environment || '所有环境' }} · {{ row.min_severity ? severityLabel(row.min_severity) + '及以上' : '所有级别' }}</div>
+                </template>
+                <el-tag v-else type="warning">未绑定 · 停发</el-tag>
+              </template>
               <template #enabled="{ row }">
                 <el-switch :model-value="row.enabled" :loading="togglingChannels.has(row.id)" @change="(val: boolean) => toggleChannel(row, val)"/>
               </template>
@@ -149,9 +163,15 @@
     </el-tabs>
 
     <!-- 告警详情 -->
-    <el-drawer v-model="detailVisible" title="告警详情" size="min(820px, 100vw)" >
+    <el-drawer v-model="detailVisible" title="告警详情" size="min(880px, 100vw)" @close="dismiss">
       <div v-loading="detailLoading">
-        <template v-if="detail">
+        <incident-panel v-if="detailVisible && !detailLoading && (standalone || detail?.project_id === projectId)"
+          :key="[projectId, standalone, detail?.id, detail?.incident_id].join('-')" :project="projectId"
+          :incident-id="standalone || detail?.incident_id || 0" :alert="detail || undefined" :open="openWorkspace"
+          @changed="refreshDuty" @view="viewAlert" @follow="openIncident"/>
+        <template v-if="detail && detail.project_id === projectId">
+          <alert-investigation v-if="detailVisible && !detailLoading" :key="'plot-' + detail.id"
+            :alert="detail" :revision="deskRevision"/>
           <el-alert v-if="detailRefreshFailed" type="warning" :closable="false"
             title="告警详情刷新失败，当前显示上一次读取的状态。"/>
           <div class="detail-grid">
@@ -193,6 +213,7 @@
           </details>
           <!-- 关联诊断下钻（#29 只读一期）：仅凭 diagnosis_task_id 精确展开，
                key 随告警切换重建，退出抽屉即卸载丢弃迟到响应。 -->
+          <telemetry-status v-if="detailVisible && !detailLoading" :project="projectId"/>
           <alert-diagnosis v-if="detailVisible" :key="detail.id" :alert="detail"/>
           <!-- 处理效果验证（#29 点 2/3）：显式创建验证任务并查看前后对比，
                key 随告警切换重建，退出抽屉即卸载并停止轮询。 -->
@@ -346,6 +367,27 @@
           </el-form-item>
         </div>
 
+        <div class="form-grid">
+          <el-form-item label="绑定项目" required>
+            <el-select v-model="channelForm.project_id" aria-label="绑定项目" :disabled="channelForm.bound" filterable placeholder="选择唯一项目">
+              <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name + ' · #' + p.id"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="channelForm.type === 'webhook'" label="发送内容">
+            <el-switch v-model="channelForm.status_only" active-text="仅同步状态和回链"/>
+          </el-form-item>
+          <el-form-item v-if="!channelForm.status_only || channelForm.type !== 'webhook'" label="责任组">
+            <el-input v-model="channelForm.group_name" maxlength="128" placeholder="留空跟随项目值班组"/>
+          </el-form-item>
+          <el-form-item label="环境">
+            <el-input v-model="channelForm.environment" maxlength="128" placeholder="留空为所有环境"/>
+          </el-form-item>
+          <el-form-item label="最低级别">
+            <el-select v-model="channelForm.min_severity" clearable placeholder="所有级别">
+              <el-option v-for="level in ['info', 'warning', 'critical']" :key="level" :value="level" :label="severityLabel(level)"/>
+            </el-select>
+          </el-form-item>
+        </div>
         <template v-if="channelForm.type === 'webhook'">
           <el-form-item label="Webhook URL" required-mark>
             <el-input v-model="channelForm.url" placeholder="http(s)://..."/>
@@ -416,8 +458,15 @@
 </template>
 
 <script setup lang="ts">
-import { useRoute } from 'vue-router';
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { dutyApi } from '@/manage/api/incident';
+import IncidentQueue from './components/IncidentQueue.vue';
+import IncidentPanel from './components/IncidentPanel.vue';
+import AlertInvestigation from './components/AlertInvestigation.vue';
+import DutySettings from './components/DutySettings.vue';
+import TelemetryStatus from './components/TelemetryStatus.vue';
+import { caseQuery, positiveId } from './utils/incident';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import AlertDiagnosis from '@/pages/manage/components/AlertDiagnosis.vue';
 import AlertVerification from '@/pages/manage/components/AlertVerification.vue';
@@ -442,14 +491,26 @@ import {
   type DiagnosisTemplate,
 } from '@/manage/api';
 import {
-  containerMetric, diagnosisText, evaluationText, stateLabel, stateTheme, targetLabels, targetText,
+  containerMetric, diagnosisText, evaluationText, severityLabel, severityTheme, stateLabel, stateTheme, targetLabels, targetText,
 } from '@/pages/manage/utils/alert-signal';
 import ruleToInput from '@/pages/manage/utils/alert-rule-input';
 import { BPF_EVENT_KINDS } from '@/pages/manage/utils/kernel-events';
 
 defineOptions({ name: 'ManageAlerts' });
 
-const { projectId, bindScope } = useProjectScope();
+const { projects, projectId, bindScope, ensureProjects } = useProjectScope();
+const route = useRoute();
+const router = useRouter();
+const channelDialogVisible = ref(false);
+const blocked = ref(false);
+const deskRevision = ref(0);
+const openWorkspace = ref(false);
+const standalone = ref(0);
+let ready = false;
+let navigation = 0;
+function projectLabel(id: number) {
+  return projects.value.find(p => p.id === id)?.name || `项目 #${id}`;
+}
 const isSuperAdmin = manageSession.user()?.is_super_admin === true;
 const activeTab = ref('alerts');
 
@@ -553,6 +614,11 @@ watch(() => (detailVisible.value && !detailLoading.value && detail.value && isOp
 });
 
 watch(projectId, () => {
+  navigation += 1;
+  standalone.value = 0;
+  channelDialogVisible.value = false;
+  alertRows.value = [];
+  alertTotal.value = 0;
   closeVisible.value = false;
   closing.value = null;
   coverage.value = undefined;
@@ -562,19 +628,86 @@ watch(projectId, () => {
   ruleRevision += 1;
 });
 
-async function openAlertDetail(row: AlertInstance) {
-  detail.value = row;
-  detailVisible.value = true;
-  detailLoading.value = true;
-  try {
-    const data = await alertApi.getAlert(row.id);
-    if (detail.value?.id === row.id && row.project_id === projectId.value) detail.value = data.alert || row;
-  } catch (error: any) {
-    if (detail.value?.id === row.id && row.project_id === projectId.value) notifyError(error, '加载告警详情失败');
-  } finally {
-    if (detail.value?.id === row.id) detailLoading.value = false;
+function dismiss() {
+  navigation += 1;
+  if (!ready || blocked.value || route.name !== 'ManageAlerts') return;
+  if (positiveId(route.query.project_id) !== projectId.value) return;
+  if (route.query.alert_id || route.query.incident_id) {
+    router.replace({ path: route.path, query: { ...route.query, alert_id: undefined, incident_id: undefined } });
   }
 }
+
+async function navigate(alertId: number, incidentId: number, workspace: boolean) {
+  const id = projectId.value;
+  if (!id || !ready || (!alertId && !incidentId)) return;
+  navigation += 1;
+  const token = navigation;
+  const live = () => token === navigation && id === projectId.value && ready;
+  openWorkspace.value = workspace;
+  standalone.value = 0;
+  detail.value = null;
+  detailLoading.value = true;
+  detailVisible.value = true;
+  try {
+    if (!alertId) {
+      const view = await dutyApi.detail(id, incidentId);
+      if (!live()) return;
+      if (view.incident.project_id !== id || view.incident.id !== incidentId) throw new Error('项目不匹配');
+      alertId = view.alerts[0]?.id || 0;
+      if (!alertId) {
+        standalone.value = incidentId;
+        await router.replace({ path: route.path, query: { ...route.query, project_id: id, alert_id: undefined, incident_id: incidentId } });
+        return;
+      }
+    }
+    const { alert } = await alertApi.getAlert(alertId);
+    if (!live()) return;
+    if (!alert || alert.id !== alertId || alert.project_id !== id) throw new Error('无法在当前项目找到告警');
+    detail.value = alert;
+    if (incidentId && incidentId !== alert.incident_id) MessagePlugin.info('告警归属已变化，已打开当前故障记录');
+    await router.replace({ path: route.path, query: { ...route.query, ...caseQuery(alert) } });
+  } catch (error) {
+    if (live()) {
+      detailVisible.value = false;
+      notifyError(error, '读取交接记录失败，请核对项目与权限');
+    }
+  } finally {
+    if (live()) detailLoading.value = false;
+  }
+}
+function openAlertDetail(row: AlertInstance) {
+  if (row.project_id === projectId.value) return navigate(row.id, row.incident_id || 0, false);
+}
+function openIncident(id: number) { return navigate(0, id, true); }
+function viewAlert(id: number) { return navigate(id, 0, true); }
+function refreshDuty(alert?: number) {
+  deskRevision.value += 1;
+  if (alert) viewAlert(alert);
+  loadAlerts();
+}
+function invalidShare() {
+  if (route.query.alert_id === undefined && route.query.incident_id === undefined) return false;
+  return !projectId.value || positiveId(route.query.project_id) !== projectId.value
+    || (route.query.alert_id !== undefined && !positiveId(route.query.alert_id))
+    || (route.query.incident_id !== undefined && !positiveId(route.query.incident_id));
+}
+function followLink() {
+  if (!ready || route.name !== 'ManageAlerts') return;
+  blocked.value = invalidShare();
+  const id = positiveId(route.query.alert_id);
+  const incident = positiveId(route.query.incident_id);
+  if (blocked.value || (!id && !incident)) {
+    navigation += 1;
+    detailVisible.value = false;
+    detail.value = null;
+    return;
+  }
+  if (detailVisible.value && (id ? detail.value?.id === id && (detail.value.incident_id || 0) === incident
+    : standalone.value === incident)) return;
+  navigate(id, incident, false);
+}
+watch(() => [route.query.project_id, route.query.alert_id, route.query.incident_id], followLink);
+onUnmounted(() => { ready = false; navigation += 1; });
 
 async function ackAlert(row: AlertInstance) {
   try {
@@ -907,6 +1040,7 @@ function deleteRule(row: AlertRule) {
 const channelLoading = ref(false);
 const channels = ref<AlertChannel[]>([]);
 const channelColumns = [
+  { colKey: 'scope', title: '项目与路由', minWidth: 210 },
   { colKey: 'name', title: '渠道名称', ellipsis: true },
   { colKey: 'type', title: '类型', width: 140 },
   { colKey: 'enabled', title: '启用', width: 80 },
@@ -937,9 +1071,14 @@ async function loadChannels() {
   }
 }
 
-const channelDialogVisible = ref(false);
 const channelSaving = ref(false);
 const channelForm = reactive({
+  project_id: 0,
+  bound: false,
+  group_name: '',
+  environment: '',
+  min_severity: '',
+  status_only: false,
   id: 0,
   name: '',
   type: 'webhook' as AlertChannelType,
@@ -966,6 +1105,12 @@ function onSecurityModeChange() {
 }
 
 function resetChannelForm() {
+  channelForm.project_id = projectId.value;
+  channelForm.bound = false;
+  channelForm.group_name = '';
+  channelForm.environment = '';
+  channelForm.min_severity = '';
+  channelForm.status_only = false;
   channelForm.id = 0;
   channelForm.name = '';
   channelForm.type = 'webhook';
@@ -990,6 +1135,12 @@ function openCreateChannel() {
 
 function openEditChannel(row: AlertChannel) {
   resetChannelForm();
+  channelForm.project_id = row.project_id || 0;
+  channelForm.bound = !!row.project_id;
+  channelForm.group_name = row.group_name || '';
+  channelForm.environment = row.environment || '';
+  channelForm.min_severity = row.min_severity || '';
+  channelForm.status_only = !!row.status_only;
   channelForm.id = row.id;
   channelForm.name = row.name;
   channelForm.type = row.type;
@@ -1007,6 +1158,7 @@ function openEditChannel(row: AlertChannel) {
   // 存量渠道没有 security_mode：按 use_tls 派生展示（与服务端 normalizeChannelConfig 同口径）。
   channelForm.security_mode = cfg.security_mode || (cfg.use_tls ? 'tls' : 'starttls');
   smtpPortTouched = false;
+  channelDialogVisible.value = true;
 }
 
 function buildChannelConfig(): Record<string, unknown> {
@@ -1035,7 +1187,17 @@ async function submitChannel() {
     MessagePlugin.warning('请填写渠道名称');
     return;
   }
+  if (!channelForm.project_id) {
+    MessagePlugin.warning('请先确认渠道所属项目');
+    return;
+  }
+  const sync = channelForm.type === 'webhook' && channelForm.status_only;
   const input: AlertChannelInput = {
+    project_id: channelForm.project_id,
+    group_name: sync ? '' : channelForm.group_name.trim(),
+    environment: channelForm.environment.trim(),
+    min_severity: channelForm.min_severity || '',
+    status_only: sync,
     name: channelForm.name.trim(),
     type: channelForm.type,
     enabled: channelForm.enabled,
@@ -1065,6 +1227,11 @@ async function toggleChannel(row: AlertChannel, enabled: boolean) {
   togglingChannels.add(row.id);
   try {
     await alertApi.updateChannel(row.id, {
+      project_id: row.project_id,
+      group_name: row.group_name,
+      environment: row.environment,
+      min_severity: row.min_severity,
+      status_only: row.status_only,
       name: row.name,
       type: row.type,
       enabled,
@@ -1113,32 +1280,6 @@ function deleteChannel(row: AlertChannel) {
 // ==================== 展示辅助 ====================
 function needsAttention(status?: string) {
   return !status || ['error', 'no_data', 'no_agents', 'stale', 'not_evaluated', 'insufficient'].includes(status);
-}
-
-function severityLabel(severity?: string): string {
-  switch (severity) {
-  case 'critical':
-    return '严重';
-  case 'warning':
-    return '警告';
-  case 'info':
-    return '提示';
-  default:
-    return severity || '-';
-  }
-}
-
-function severityTheme(severity?: string): 'danger' | 'warning' | 'primary' | 'info' {
-  switch (severity) {
-  case 'critical':
-    return 'danger';
-  case 'warning':
-    return 'warning';
-  case 'info':
-    return 'primary';
-  default:
-    return 'info';
-  }
 }
 
 function sourceLabel(source: string): string {
@@ -1199,7 +1340,15 @@ function onTabChange(tab: string | number) {
 
 onMounted(async () => {
   try {
+    await ensureProjects();
+    if (invalidShare()) {
+      blocked.value = true;
+      ready = true;
+      return;
+    }
     await bindScope();
+    ready = true;
+    followLink();
     await Promise.all([loadAlerts(), loadRules(), loadPresets()]);
     // 联动模板下拉数据（issue #20）：白名单 + 缺省映射；失败静默降级为无选项下拉。
     loadDiagnosisTemplates();

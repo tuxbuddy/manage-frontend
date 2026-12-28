@@ -28,10 +28,20 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   }
   const login = await api('auth/login', { username: 'admin', password: process.env.ADMIN_INITIAL_PASSWORD || 'e2e-admin-pass' });
   auth.Authorization = `Bearer ${login.token}`;
-  await page.addInitScript(({ token, user }) => {
-    localStorage.setItem('manage_token', token);
-    localStorage.setItem('manage_user', JSON.stringify(user));
-  }, { token: login.token, user: login.user });
+  if (process.env.E2E_COOKIE === '1') {
+    const session = await page.request.post(url('auth/login'), {
+      data: { username: 'admin', password: process.env.ADMIN_INITIAL_PASSWORD || 'e2e-admin-pass' },
+    });
+    expect(session.ok()).toBeTruthy();
+    const cookies = await page.context().cookies(origin);
+    expect(cookies.some(c => c.httpOnly)).toBeTruthy();
+    expect(cookies.some(c => c.name === 'csrf_token')).toBeTruthy();
+  } else {
+    await page.addInitScript(({ token, user }) => {
+      localStorage.setItem('manage_token', token);
+      localStorage.setItem('manage_user', JSON.stringify(user));
+    }, { token: login.token, user: login.user });
+  }
   const suffix = Date.now().toString(36);
   const projectId = (await api('projects', { name: `告警实测-${suffix}` })).project.id;
   const project = `projects/${projectId}`;
@@ -99,6 +109,7 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   const dismiss = async () => {
     await page.locator('.el-drawer__close-btn').click();
     await expect(drawer).toBeHidden();
+    await expect(page).not.toHaveURL(/[?&](?:incident|alert)_id=/);
   };
   const shot = async (name: string) => {
     await page.mouse.move(5, 700);
@@ -141,8 +152,13 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   expect(bad.status()).toBe(400);
   const missing = (await api(`${project}/verification-tasks`, verifyBody)).task;
   await expect.poll(async () => (await task(created.id)).status, options).toBe('running');
+  // A shared link must restore the exact alert and its verification without
+  // another click on the list, even when other containers are firing.
+  await expect(page).toHaveURL(new RegExp(`[?&]alert_id=${a.id}(?:&|$)`));
+  const revisit = page.url();
   await page.reload();
-  await open('ctr-A');
+  await expect(page).toHaveURL(revisit);
+  await expect(drawer.getByRole('heading', { name: '处理效果验证' })).toBeVisible();
   await expect(panel).toContainText(`#${created.id}`);
   await expect(panel.getByTestId('verification-scope')).toContainText('ctr-A');
 

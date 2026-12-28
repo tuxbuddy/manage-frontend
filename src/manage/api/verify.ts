@@ -11,6 +11,7 @@
 // baseline_at + verify_after_sec，判定完成 = verify_at + verify_window_sec，
 // 前后窗不复用样本、边界点只归属一个窗口）。
 import { get, post } from './client';
+import type { PageData } from './types';
 
 /** 指标选择器：metric 面支持 avg/max/min/p50/p95/p99，bpf 面仅分位数。 */
 export interface VerifySelector {
@@ -74,6 +75,13 @@ export interface VerifyEvidence {
 
 /** 验证任务视图（GET /verification-tasks/:id 的 task 字段，对齐 verify.View）。 */
 export interface VerificationTask {
+  archived?: boolean;
+  action?: string;
+  operator_id?: number;
+  canceled_by_name?: string;
+  canceled_by_id?: number;
+  attempt_started_at?: string;
+  baseline?: Record<string, VerifySummary>;
   id: number;
   project_id: number;
   agent_id: number;
@@ -102,6 +110,7 @@ export interface VerificationTask {
 }
 
 export interface CreateVerificationInput {
+  action?: string;
   agent_id: number;
   case_ref?: string;
   diagnosis_task_id?: number;
@@ -124,6 +133,10 @@ export const verifyApi = {
   create: (projectId: number, input: CreateVerificationInput) =>
     post<{ task: VerificationTask }>(`/api/v1/projects/${projectId}/verification-tasks`, input),
   get: (taskId: number) => get<{ task: VerificationTask }>(`/api/v1/verification-tasks/${taskId}`),
-  cancel: (taskId: number) => post<{ task: VerificationTask }>(`/api/v1/verification-tasks/${taskId}/cancel`),
-  retry: (taskId: number) => post<{ task: VerificationTask }>(`/api/v1/verification-tasks/${taskId}/retry`),
+  history: (alert: number, page: number) =>
+    get<PageData<VerificationTask>>(`/api/v1/alerts/${alert}/verifications`, { page, page_size: 10 }),
+  cancel: (taskId: number, attempt?: number, message?: string) =>
+    post<{ task: VerificationTask }>(`/api/v1/verification-tasks/${taskId}/cancel`, { attempt_id: attempt, message }),
+  retry: (taskId: number, attempt?: number, action?: string) =>
+    post<{ task: VerificationTask }>(`/api/v1/verification-tasks/${taskId}/retry`, { attempt_id: attempt, action }),
 };
