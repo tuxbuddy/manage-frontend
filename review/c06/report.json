@@ -1,0 +1,16 @@
+{
+  "browser": "159.0.8154.113",
+  "ids": [
+    "S103",
+    "S102",
+    "S101",
+    "S104"
+  ],
+  "links": [
+    "S101",
+    "S104"
+  ],
+  "mobile": true,
+  "lateDisclosure": 0,
+  "externalRequests": 0
+}

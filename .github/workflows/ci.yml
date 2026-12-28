@@ -36,6 +36,8 @@ jobs:
         run: |
           npx --no-install playwright install --with-deps --only-shell chromium
           npm run test:release
+      - name: Verify the isolated security event review
+        run: node review/c06/check.mjs
       - name: Unit tests
         run: npm test
       - name: Typecheck

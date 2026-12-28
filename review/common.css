@@ -1,0 +1,55 @@
+* { box-sizing: border-box }
+:root { font: 15px/1.58 system-ui,"PingFang SC","Microsoft Yahei",sans-serif; color: #182b40; background: #f3f6fa; --muted:#516781; --line:#dce4ef; --blue:#1658bb; --mint:#007865 }
+body,h1,h2,h3,p,dl,dd { margin:0 }
+body { min-width: 300px }
+[hidden] { display:none!important }
+header { background:#102540; color:white; position:relative; z-index:4 }
+.bar,main { width:min(1160px,92%); margin:auto }
+.bar, .row, .brand, .context { display:flex; align-items:center; gap:12px }
+.bar, .spread { justify-content:space-between }
+.bar { min-height:68px }
+.brand { font: 650 19px/1.2 system-ui; letter-spacing:-.45px }
+.brand svg { width:30px; height:34px; color:#68dfc4 }
+.brand span { color:#bed0e5; font-size:14px; font-weight:500; margin-left:4px; padding-left:16px; border-left:1px solid #46627e; letter-spacing:.2px }
+.context { font-size:13px; color:#bed0e5 }
+.context select { background:#213b5b; border-color:#49637f; color:#fff; font-weight:550; min-width:170px }
+main { padding:32px 0 48px }
+section,.card,.panel { background:white; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 5px #132c4b04 }
+h1 { font-size:29px; line-height:1.4; letter-spacing:-.5px; font-weight:680 }
+h2 { font-size:18px; font-weight:650 }
+h3 { font-size:15px; font-weight:650 }
+.kicker { color:var(--muted); font-size:13px; margin-bottom:5px }
+.muted,small,dt { color:var(--muted); font-size:13px }
+footer { color:var(--muted); margin-top:22px; font-size:13px }
+button,input,select,textarea { color:inherit; font:inherit; font-size:14px; border-radius:7px; padding:8px 12px; border:1px solid #c8d5e4; min-height:39px; background:white; line-height:1.5; max-width:100% }
+select,button { cursor:pointer }
+button { font-weight:560; transition:background .15s }
+button:not(:disabled):hover { background:#eaf2fc }
+button:disabled { opacity:.5; cursor:default }
+button.primary { background:var(--blue); color:white; border-color:var(--blue) }
+button.primary:not(:disabled):hover { background:#0f448e }
+button.link { color:var(--blue); border:none; background:none; padding:6px 4px; min-height:32px }
+button.link:hover { text-decoration:underline }
+:focus-visible { outline:3px solid #56a5f4; outline-offset:3px }
+code,.num,time { font: 500 14px/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.tag { display:inline-flex; gap:6px; padding:4px 10px; align-items:center; font-size:13px; line-height:1.4; font-weight:570; border-radius:5px; color:#1452a0; background:#eaf3ff }
+.green { color:var(--mint); background:#dff6ef }
+.warn { color:#884800; background:#fff2d7 }
+.danger { background:#ffe9ea; color:#a02d36 }
+.neutral { background:#edf1f6; color:#405878 }
+.notice { padding:13px 17px; background:#fff8e9; border:1px solid #f3deb0; border-radius:8px; font-size:14px; color:#79450e }
+.blank { padding:54px 18px; text-align:center }
+.blank svg { color:#416caa; width:64px; height:64px; margin-bottom:14px }
+.blank h2 { font-size:22px; margin-bottom:9px }
+.blank p { max-width:460px; color:var(--muted); margin:0 auto 19px; line-height:1.8 }
+@media (max-width:690px) {
+  body { font-size:14px }
+  .bar { padding:14px 0; flex-wrap:wrap; gap:13px }
+  .brand { font-size:17px }
+  .brand svg { width:24px; height:26px }
+  .context { width:100%; justify-content:space-between }
+  .context select { flex:1; max-width:73% }
+  main { padding:21px 0 }
+  h1 { font-size:25px }
+  .blank { padding:34px 17px }
+}
