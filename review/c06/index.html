@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>安全事件 · TuxBuddy Manage 离线演练</title>
+  <link rel="stylesheet" href="../common.css">
+  <link rel="stylesheet" href="events.css">
+  <script defer src="fixture.js"></script>
+  <script defer src="events.js"></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg viewBox="0 0 32 36" aria-hidden="true"><path d="M16 2 30 8v9c0 7-5 13-14 17C7 30 2 24 2 17V8Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 14h16M16 14v11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      TuxBuddy <span>Manage · 安全中心</span>
+    </div>
+    <label class="context">演练场景
+      <select id="scenario">
+        <option value="off">未启用</option><option value="ops">已授权 · ops</option>
+        <option value="denied">无项目权限</option><option value="empty">无匹配记录</option>
+        <option value="degraded">节点能力不足</option><option value="noalerts">告警联动关闭</option>
+        <option value="pending">延迟返回</option><option value="unavailable">服务不可用</option>
+      </select>
+    </label>
+  </div>
+</header>
+<main>
+  <div class="row spread page-title">
+    <div><p class="kicker">安全中心　/　事件台账</p><h1>安全事件</h1></div>
+    <span class="tag neutral">离线演练 · C06</span>
+  </div>
+  <div id="content" aria-live="polite"></div>
+  <footer>仅使用脱敏样例　·　事件按发生时间排列　·　全部时间为 UTC</footer>
+</main>
+</body>
+</html>
