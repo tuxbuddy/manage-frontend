@@ -28,6 +28,40 @@ function render() {
 describe('历史清理的汇总保护', () => {
   beforeEach(() => telemetry.mockReset());
 
+  it('写入失败为尝试数，只有返回管理员统计时显示，切换项目立即移除', async () => {
+    const report = sample();
+    report.histogram_writes = {
+      accepted_total: 8, duplicate_total: 3, failed_total: 2, rollups_enabled: true, last_failure: at,
+    };
+    telemetry.mockResolvedValueOnce(report).mockResolvedValueOnce(sample());
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="histogram-writes"]');
+    expect(panel.text()).toContain('本副本启动以来');
+    expect(panel.text()).toContain('已启用分层汇总');
+    expect(panel.text()).toContain('新写入 8 批');
+    expect(panel.text()).toContain('重复 3 批');
+    expect(panel.text()).toContain('写入失败 2 次');
+    expect(panel.get('[role="status"]').text()).toContain('包含后续已补传');
+    expect(panel.get('time').attributes('datetime')).toBe(at);
+    await wrapper.setProps({ project: 2 });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="histogram-writes"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('汇总关闭时说明仍有原始分布，未失败不提示补传', async () => {
+    const report = sample();
+    report.histogram_writes = { accepted_total: 2, duplicate_total: 0, failed_total: 0, rollups_enabled: false };
+    telemetry.mockResolvedValue(report);
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="histogram-writes"]');
+    expect(panel.text()).toContain('仅写原始分布');
+    expect(panel.find('[role="status"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it.each([
     [[3600], '等待 1 小时汇总'],
     [[300], '等待 5 分钟汇总'],
@@ -59,7 +93,7 @@ describe('历史清理的汇总保护', () => {
 
   it('刷新后区分内存压力与历史拒收，不把未确认批次算作补传成功', async () => {
     const ingest = {
-      limit_bytes: 448 << 20, go_limit_bytes: 336 << 20, active_bytes: 396 << 20, reserved_bytes: 1024,
+      limit_bytes: 448 * 1024 * 1024, go_limit_bytes: 336 * 1024 * 1024, active_bytes: 396 * 1024 * 1024, reserved_bytes: 1024,
       refused: 9, last_refused: at, busy: true,
     };
     telemetry.mockResolvedValueOnce({ ...sample(), ingest })

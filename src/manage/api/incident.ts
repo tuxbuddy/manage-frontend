@@ -148,6 +148,13 @@ export interface AgentTraffic {
   task_pull: AgentTrafficLane;
 }
 export interface TelemetryStatus {
+  histogram_writes?: {
+    rollups_enabled: boolean;
+    accepted_total: number;
+    duplicate_total: number;
+    failed_total: number;
+    last_failure?: string;
+  };
   agent_traffic?: AgentTraffic;
   host_replay?: {
     checked_batches_total: number;

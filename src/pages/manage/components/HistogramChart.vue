@@ -17,6 +17,8 @@
       </div>
     </div>
 
+    <p v-if="coverage" class="hist-chart__coverage" :class="{ partial: truncated || incompleteSamples }"
+       data-testid="histogram-coverage">{{ coverage }}</p>
     <div ref="bodyRef" class="hist-chart__body" @mousemove="onMove" @mouseleave="hover = null">
       <svg v-if="bars.length" :viewBox="`0 0 ${chartWidth} ${chartHeight}`" preserveAspectRatio="none">
         <!-- 纵轴网格线与刻度（区间频次） -->
@@ -51,7 +53,8 @@
       </svg>
       <div v-else class="hist-chart__empty">
         <span>窗口内暂无桶分布</span>
-        <span class="hist-chart__empty-hint">节点未上报该探针的直方图批次，不代表延迟为 0</span>
+        <span v-if="incompleteSamples" class="hist-chart__empty-hint">已收到批次，分桶不完整，请检查补传记录</span>
+        <span v-else class="hist-chart__empty-hint">窗口内没有可用观测，无法判断延迟</span>
       </div>
 
       <!-- 悬停读数 -->
@@ -99,6 +102,9 @@ const props = withDefaults(defineProps<{
   p50?: number;
   p95?: number;
   p99?: number;
+  granularity?: string;
+  truncated?: boolean;
+  incompleteSamples?: number;
   /** 批次数 / 事件总数。 */
   sampleCount?: number;
   totalCount?: number;
@@ -110,6 +116,9 @@ const props = withDefaults(defineProps<{
   p50: 0,
   p95: 0,
   p99: 0,
+  granularity: '',
+  truncated: false,
+  incompleteSamples: 0,
   sampleCount: 0,
   totalCount: 0,
   quality: () => [],
@@ -256,7 +265,21 @@ const unitText = computed(() => {
   return props.unit;
 });
 
+const rollup = computed(() => ({ '1m': '1 分钟', '5m': '5 分钟', '1h': '1 小时' })[props.granularity]);
+const coverage = computed(() => {
+  if (props.incompleteSamples > 0) {
+    const scope = props.sampleCount
+      ? '分位数仅代表其余完整批次，请核对采集窗口。' : '暂无完整分布，无法确认延迟。';
+    return `已排除 ${props.incompleteSamples} 个分桶不完整的批次。${scope}`;
+  }
+  if (props.truncated) return '当前分布只覆盖部分批次。请核对筛选条件，或缩短时间范围。';
+  if (rollup.value) return `${rollup.value}汇总，分位数为近似值。核对告警时请查看同一节点和时段的原始分布。`;
+  return '';
+});
+
 const sampleCountText = computed(() => {
+  if (rollup.value) return `${props.totalCount} 次观测`;
+  if (props.incompleteSamples && !props.sampleCount) return '无完整批次';
   if (!props.sampleCount && !props.totalCount) return '窗口内暂无批次';
   return `${props.sampleCount} 个批次 / ${props.totalCount} 次`;
 });
@@ -269,8 +292,23 @@ const sampleCountText = computed(() => {
   border: 1px solid var(--td-component-border);
   border-radius: 6px;
 
+  &__coverage {
+    margin: 8px 0;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--el-text-color-regular);
+    background: var(--el-fill-color-lighter);
+    border-inline-start: 3px solid var(--el-color-info);
+
+    &.partial {
+      border-color: var(--el-color-warning);
+    }
+  }
+
   &__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;

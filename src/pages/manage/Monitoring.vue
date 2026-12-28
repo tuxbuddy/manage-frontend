@@ -259,6 +259,9 @@
               :p50="card.p50"
               :p95="card.p95"
               :p99="card.p99"
+              :granularity="card.granularity"
+              :truncated="card.truncated"
+              :incomplete-samples="card.incompleteSamples"
               :sample-count="card.sampleCount"
               :total-count="card.totalCount"
               :quality="card.quality"
@@ -619,6 +622,9 @@ const kernelCards = computed(() =>
     p50: dist.p50,
     p95: dist.p95,
     p99: dist.p99,
+    granularity: dist.granularity,
+    truncated: dist.truncated,
+    incompleteSamples: dist.incomplete_samples,
     sampleCount: dist.sample_count,
     totalCount: dist.total_count,
     quality: qualityChips(dist.quality_counts),

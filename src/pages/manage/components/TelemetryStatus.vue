@@ -16,7 +16,7 @@
           <span v-if="ingest.last_refused"> · 最近拒收 {{ formatTime(ingest.last_refused) }}</span>
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
-      <AgentTrafficPanel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
+      <agent-traffic-panel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
       <div v-if="replay" class="ingest" data-testid="host-replay">
         <p class="write-header"><strong>主机指标补传</strong><span>本副本启动以来</span></p>
         <div class="write-statistics">
@@ -30,6 +30,28 @@
           <p>只核对有来源和采样时间的主机采集批次。每个节点最多保留最近 {{ replay.receipt_limit }} 批的摘要，有效期 {{ replay.receipt_hours }} 小时。</p>
           <p>发现已提交的整批数据时只写入新增部分。仍需核对缺测时段，重复样本数无法说明缺口已补齐。</p>
           <p v-if="result.store.storage === 'clickhouse'">ClickHouse 和回执库分开提交。若写入结果未知，请同时核对两边记录。</p>
+        </details>
+      </div>
+      <div v-if="histograms" class="ingest" data-testid="histogram-writes">
+        <p class="write-header">
+          <strong>内核直方图</strong>
+          <span>本副本启动以来 · {{ histograms.rollups_enabled ? '已启用分层汇总' : '仅写原始分布' }}</span>
+        </p>
+        <div class="write-statistics">
+          <span>新写入 <b>{{ histograms.accepted_total }}</b> 批</span>
+          <span>重复 <b>{{ histograms.duplicate_total }}</b> 批</span>
+          <span>写入失败 <b>{{ histograms.failed_total }}</b> 次</span>
+        </div>
+        <div v-if="histograms.failed_total" class="pressure" role="status">
+          <p v-if="histograms.last_failure">
+            最近失败 <time :datetime="histograms.last_failure">{{ formatTime(histograms.last_failure) }}</time>
+          </p>
+          <p>请按节点和采集时间核对补传结果。失败次数包含后续已补传的尝试。</p>
+        </div>
+        <details>
+          <summary>如何核对分布</summary>
+          <p>按单个直方图批次计数。相同批次再次送达时不会重复累加。多副本部署请分别核对。</p>
+          <p>到监控页核对原始批次和事件总数。缺桶的批次不参与分位计算，长窗口汇总仅供趋势参考。</p>
         </details>
       </div>
       <div v-if="writes" class="ingest" data-testid="ingest-sqlite">
@@ -79,6 +101,7 @@ const failed = ref(false);
 const revision = ref(0);
 const ingest = computed(() => result.value?.ingest);
 const replay = computed(() => result.value?.host_replay);
+const histograms = computed(() => result.value?.histogram_writes);
 const writes = computed(() => result.value?.store.storage === 'sqlite' ? result.value.sqlite_writes : undefined);
 function mib(bytes: number | undefined) {
   if (bytes === undefined) return '暂无读数';
