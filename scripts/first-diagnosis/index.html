@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>首次诊断 · 观察记录</title>
+<link rel="stylesheet" href="sheet.css">
+<script defer src="record.js"></script>
+<script defer src="observer.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="brand">TUXBUDDY　/　A09　·　离线观察表</p><h1>第一次诊断</h1></div>
+    <div class="right"><strong id="total">0 / 5 已归档</strong><button id="download" disabled>导出正式记录</button></div>
+  </header>
+  <p class="notice" id="notice" role="status">仅限观察员。演练单独保存，不进入正式统计。请在另一窗口给试用者看<a href="participant.html" target="_blank" rel="noopener noreferrer">任务卡</a>。</p>
+  <nav id="slots" aria-label="匿名记录"></nav>
+  <div class="layout">
+    <section class="timer">
+      <p class="brand" id="current">演练</p>
+      <div id="clock" role="timer">00:00</div>
+      <p id="phase"></p>
+      <dl>
+        <dt>找齐三项</dt><dd id="found">—</dd>
+        <dt>复测等待</dt><dd id="wait">—</dd>
+        <dt>操作用时</dt><dd id="active">—</dd>
+      </dl>
+      <div class="setup">
+        <label>首次准备包和镜像（秒）<input type="number" id="install" min="0" max="86400" step="0.1" placeholder="取 prepare 输出"></label>
+        <label>本次启动到就绪（秒）<input type="number" id="setup" min="0" max="86400" step="0.1" placeholder="取 up 输出"></label>
+        <small>共用一次准备耗时，每次单记就绪时间。均不计入操作用时。</small>
+        <label class="check" id="consentLabel"><input id="consent" type="checkbox">已确认首次使用、独立操作，且本人同意匿名记录</label>
+      </div>
+      <button id="begin" class="primary">开始观察</button>
+      <button id="archive" class="primary">结束并归档</button>
+      <div class="erase"><button id="erase" class="text">清除此条</button><button id="confirm" hidden>确认删除当前记录</button></div>
+      <p class="fine">只在本机浏览器保存。请用一个普通窗口记录，导出核对后逐条清除。请勿展示本页或录入任何个人信息。</p>
+    </section>
+    <div>
+      <section>
+        <h2><span>01</span> 独立定位</h2>
+        <p>从看到告警列表开始。按说出的顺序打点，只有准确指出同一告警的对象、发生时间和有效指标才记录。可点一次撤销误按。</p>
+        <div class="marks">
+          <button data-mark="object">找对对象<em>—</em></button>
+          <button data-mark="time">说对时间<em>—</em></button>
+          <button data-mark="evidence">首条有效证据<em>—</em></button>
+        </div>
+        <h3>求助步骤</h3>
+        <div class="row">
+          <select aria-label="求助步骤" id="helpStep"></select>
+          <select aria-label="求助原因" id="helpReason"></select>
+          <button id="help">记一次求助</button>
+        </div>
+        <ol id="helps"></ol>
+      </section>
+      <section>
+        <h2><span>02</span> 复测与解释</h2>
+        <p>完成首轮定位或明确放弃后，由主持人运行 verify。只扣除等待系统出结果的时间，讲解与阅读时间保留。等待结束后再执行 close-control。</p>
+        <div class="row"><button id="startWait">开始等复测</button><button id="endWait">结果已可见</button></div>
+        <div class="rating" id="ratings"></div>
+        <h3>观察到的误读（可多选）</h3>
+        <div class="checks" id="misreads"></div>
+      </section>
+      <section>
+        <h2><span>03</span> 结束位置</h2>
+        <div class="row"><select aria-label="是否完成" id="outcome"></select><select aria-label="退出位置" id="exit"></select></div>
+        <p id="validation" aria-live="polite"></p>
+      </section>
+    </div>
+  </div>
+  <footer>本轮固定为隔离指标回放 · 无 AI · manage-frontend v0.7.0 · manage-service 59c2816 · cgroup-cpu-throttling</footer>
+</main>
+</body>
+</html>
