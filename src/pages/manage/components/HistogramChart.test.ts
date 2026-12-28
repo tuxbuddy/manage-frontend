@@ -46,6 +46,13 @@ describe('直方图的证据范围', () => {
     await wrapper.setProps({ granularity, sampleCount: 0 });
     expect(wrapper.get('[data-testid="histogram-coverage"]').text()).toContain(`${label}汇总`);
     expect(wrapper.get('.hist-chart__count').text()).toBe('100 次观测');
+    const coverage = () => wrapper.get('[data-testid="histogram-coverage"]');
+    expect(coverage().text()).toContain('整个时间桶');
+    expect(coverage().text()).not.toContain('旧版');
+    await wrapper.setProps({ legacyRollup: true });
+    expect(coverage().text()).toContain('汇总包含旧版数据');
+    expect(coverage().text()).toContain('可能偏高');
+    expect(coverage().classes()).toContain('partial');
     expect(wrapper.text()).not.toContain('0 个批次');
     wrapper.unmount();
   });

@@ -25,6 +25,8 @@ export interface BPFHistogramDistribution {
   granularity?: 'raw' | '1m' | '5m' | '1h';
   truncated?: boolean;
   incomplete_samples?: number;
+  /** 选中范围含旧版累计行，可能缺少中间分桶。 */
+  legacy_rollup?: boolean;
   kind: string;
   unit: string;
   /** 参与归并的直方图批次数。 */

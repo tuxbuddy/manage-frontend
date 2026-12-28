@@ -17,7 +17,7 @@
       </div>
     </div>
 
-    <p v-if="coverage" class="hist-chart__coverage" :class="{ partial: truncated || incompleteSamples }"
+    <p v-if="coverage" class="hist-chart__coverage" :class="{ partial: truncated || incompleteSamples || legacyRollup }"
        data-testid="histogram-coverage">{{ coverage }}</p>
     <div ref="bodyRef" class="hist-chart__body" @mousemove="onMove" @mouseleave="hover = null">
       <svg v-if="bars.length" :viewBox="`0 0 ${chartWidth} ${chartHeight}`" preserveAspectRatio="none">
@@ -105,6 +105,7 @@ const props = withDefaults(defineProps<{
   granularity?: string;
   truncated?: boolean;
   incompleteSamples?: number;
+  legacyRollup?: boolean;
   /** 批次数 / 事件总数。 */
   sampleCount?: number;
   totalCount?: number;
@@ -119,6 +120,7 @@ const props = withDefaults(defineProps<{
   granularity: '',
   truncated: false,
   incompleteSamples: 0,
+  legacyRollup: false,
   sampleCount: 0,
   totalCount: 0,
   quality: () => [],
@@ -273,7 +275,10 @@ const coverage = computed(() => {
     return `已排除 ${props.incompleteSamples} 个分桶不完整的批次。${scope}`;
   }
   if (props.truncated) return '当前分布只覆盖部分批次。请核对筛选条件，或缩短时间范围。';
-  if (rollup.value) return `${rollup.value}汇总，分位数为近似值。核对告警时请查看同一节点和时段的原始分布。`;
+  if (rollup.value && props.legacyRollup) {
+    return `${rollup.value}汇总包含旧版数据。中间分桶可能缺失，分位数可能偏高。请核对原始分布。`;
+  }
+  if (rollup.value) return `${rollup.value}汇总包含与窗口相交的整个时间桶。核对告警时请查看同一节点和时段的原始分布。`;
   return '';
 });
 

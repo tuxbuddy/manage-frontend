@@ -262,6 +262,7 @@
               :granularity="card.granularity"
               :truncated="card.truncated"
               :incomplete-samples="card.incompleteSamples"
+              :legacy-rollup="card.legacyRollup"
               :sample-count="card.sampleCount"
               :total-count="card.totalCount"
               :quality="card.quality"
@@ -625,6 +626,7 @@ const kernelCards = computed(() =>
     granularity: dist.granularity,
     truncated: dist.truncated,
     incompleteSamples: dist.incomplete_samples,
+    legacyRollup: dist.legacy_rollup,
     sampleCount: dist.sample_count,
     totalCount: dist.total_count,
     quality: qualityChips(dist.quality_counts),
