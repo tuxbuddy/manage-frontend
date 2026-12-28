@@ -114,6 +114,8 @@ vitest.*.config.mts  # 单元测试配置（unified / operations / repository）
 | `npm run check:docs` | README 页面清单/链接/scripts 与实现一致性检查 |
 | `npm run preview` | Preview a built `dist/` |
 
+首次诊断试用请参阅[离线观察表与任务卡](./scripts/first-diagnosis/README.md)。浏览器测试使用临时数据，执行 `npm run test:release` 时一并检查。
+
 ## Local development
 
 ```bash
