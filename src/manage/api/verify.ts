@@ -56,6 +56,8 @@ export interface VerifyMetricEvidence {
   selector: string;
   before: VerifySummary;
   after: VerifySummary;
+  /** 负基线使用绝对值作分母，旧记录可能缺失。 */
+  delta_basis?: string;
   delta_pct: number;
   threshold: number;
   direction: string;
@@ -101,6 +103,8 @@ export interface VerificationTask {
   verify_at?: string;
   evidence_id?: string;
   evidence?: VerifyEvidence;
+  /** 非空时核对历史证据，不直接采信原判定。 */
+  review_reason?: string;
   message?: string;
   attempt_id: number;
   operator_name: string;

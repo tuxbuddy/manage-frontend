@@ -41,19 +41,37 @@ describe('交班记录保留取证时的样本', () => {
     history.mockResolvedValue(result());
     const wrapper = panel();
     await flushPromises();
-    for (let n = 0; n < 2; n += 1) {
+    function checkReceipt() {
       const receipt = wrapper.get('[data-testid="attempt"]');
       expect(receipt.get('time').attributes('datetime')).toBe(at);
       expect(receipt.text()).toContain('6 样本 · 60 → 4 样本 · 18');
       expect(receipt.text()).toContain('70.0%');
       expect(receipt.text()).toContain('补传可能改变同一窗口的统计值');
       expect(receipt.text()).toContain('只读');
-      if (!n) {
-        await wrapper.get('button').trigger('click');
-        await flushPromises();
-      }
     }
+    checkReceipt();
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    checkReceipt();
     expect(history).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it('旧负基线的交接摘要隐藏误判，展开仍可核对原始证据', async () => {
+    const data = result();
+    const row = data.list[0].evidence.metrics[0];
+    row.before.avg = -10;
+    row.after.avg = -17;
+    history.mockResolvedValue(data);
+    const wrapper = panel();
+    await flushPromises();
+    const attempt = wrapper.get('[data-testid="attempt"]');
+    expect(attempt.get('summary').text()).toContain('待复核');
+    expect(attempt.get('summary').text()).not.toContain('已改善');
+    expect(attempt.get('[role="status"]').text()).toContain('负基线');
+    expect(attempt.get('.comparison').text()).toContain('-10 → 4 样本 · -17');
+    expect(attempt.get('.comparison').text()).not.toContain('70.0%');
+    expect(JSON.parse(attempt.get('pre').text()).evidence.metrics[0]).toEqual(row);
     wrapper.unmount();
   });
 

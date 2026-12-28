@@ -180,8 +180,28 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   await expect(lastSample).not.toHaveText(initialSample);
   await expect(panel).toContainText(`#${created.id}`);
   await panel.scrollIntoViewIfNeeded();
-  const tableBody = panel.locator('.el-table__body-wrapper .el-scrollbar__wrap');
-  expect(await tableBody.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  const results = panel.getByTestId('verification-results');
+  const viewport = page.viewportSize()!;
+  async function checkResults(width: number) {
+    await page.setViewportSize({ width, height: viewport.height });
+    await expect(results).toContainText('改善幅度');
+    await expect(results).toContainText('下降 ≥20%');
+    const decision = results.getByText('未达标', { exact: true });
+    await decision.scrollIntoViewIfNeeded();
+    await expect(decision).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(() => results.evaluate(el => {
+      const cells = [...el.querySelectorAll('tbody th, tbody td')];
+      return cells.length === 6 && cells.every(cell => {
+        const box = cell.getBoundingClientRect();
+        return box.width > 0 && box.left >= -1 && box.right <= window.innerWidth + 1
+          && cell.scrollWidth <= cell.clientWidth + 1;
+      });
+    })).toBeTruthy();
+  }
+  await checkResults(viewport.width);
+  await checkResults(390);
+  await checkResults(320);
+  await page.setViewportSize(viewport);
   await shot('unchanged-A');
   await dismiss();
   await page.reload();

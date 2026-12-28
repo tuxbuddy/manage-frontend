@@ -93,6 +93,42 @@ describe('alert verification panel', () => {
     vi.restoreAllMocks();
   });
 
+  it('旧版负基线只展示原始样本，不把旧判定和改善幅度当成交接建议', async () => {
+    const data = succeededTask();
+    Object.assign(data.task.evidence.metrics[0], {
+      before: { count: 8, avg: -10 }, after: { count: 6, avg: -3 }, delta_pct: 70,
+    });
+    mocks.getTask.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.get('[data-testid="verification-warning"]').text()).toContain('负基线');
+    const results = wrapper.get('[data-testid="verification-results"]');
+    expect(results.text()).toContain('待复核');
+    expect(results.text()).toContain('-10.00');
+    expect(results.text()).toContain('-3.00');
+    expect(results.text()).not.toContain('+70.0%');
+    expect(wrapper.text()).not.toContain('已改善');
+    expect(wrapper.text()).toContain('新建独立验证');
+    expect(mocks.create).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('新版带符号基线展示绝对值口径、方向和实际判定', async () => {
+    const data = succeededTask();
+    Object.assign(data.task.evidence.metrics[0], {
+      before: { count: 8, avg: -10 }, after: { count: 6, avg: -17 }, delta_pct: 70, delta_basis: 'absolute_baseline',
+    });
+    mocks.getTask.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('负基线按绝对值计算');
+    expect(wrapper.text()).toContain('已改善');
+    expect(wrapper.text()).toContain('+70.0%');
+    expect(wrapper.text()).toContain('下降 ≥20%');
+    expect(wrapper.text()).not.toContain('待复核');
+    wrapper.unmount();
+  });
+
   it('仅浏览详情零写入：不创建、不请求（指标目录候选为只读 GET）', async () => {
     const wrapper = mountWith(baseAlert({ id: 1 }));
     await flushPromises();
