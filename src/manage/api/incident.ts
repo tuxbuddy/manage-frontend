@@ -125,6 +125,15 @@ export interface Duty {
   escalation_channels: number;
 }
 export interface TelemetryStatus {
+  sqlite_writes?: {
+    waiting: number;
+    queued_total: number;
+    queue_timeouts_total: number;
+    retries_total: number;
+    recovered_total: number;
+    refused_total: number;
+    last_refusal?: string;
+  };
   ingest?: {
     limit_bytes: number;
     go_limit_bytes?: number;

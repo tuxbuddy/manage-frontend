@@ -16,6 +16,18 @@
           <span v-if="ingest.last_refused"> · 最近拒收 {{ formatTime(ingest.last_refused) }}</span>
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
+      <div v-if="writes" class="ingest" data-testid="ingest-sqlite">
+        <p><strong>SQLite 写入</strong> · 本副本当前排队 {{ writes.waiting }} 批
+          · 启动以来排队 {{ writes.queued_total }} 批</p>
+        <p>遇锁重试 {{ writes.retries_total }} 次 · 重试后写入 {{ writes.recovered_total }} 批
+          · 放弃写入 {{ writes.refused_total }} 批
+          <span v-if="writes.refused_total">（排队超时 {{ writes.queue_timeouts_total }} 批，写锁重试耗尽 {{ writes.refused_total - writes.queue_timeouts_total }} 批）</span>
+          <span v-if="writes.last_refusal"> · 最近一次 {{ formatTime(writes.last_refusal) }}</span></p>
+        <p v-if="writes.refused_total" role="status" class="pressure">
+          请检查长事务和磁盘延迟，核对采集端补传。仅在收到明确拒收标记时整批重发。
+        </p>
+        <p>按写入批次统计。插件原始数据和派生指标分开计数。</p>
+      </div>
       <p v-if="result.export.state === 'unsupported_storage'">已配置导出。ClickHouse 主存储不支持此导出器，当前已停用。</p>
       <p v-else-if="result.export.state === 'disabled'">导出开关已关闭，控制台仍可查看本地证据。</p>
       <p v-else-if="result.export.state === 'invalid_config'">导出地址配置无效，请联系平台管理员。</p>
@@ -46,6 +58,7 @@ const result = ref<TelemetryStatus>();
 const failed = ref(false);
 const revision = ref(0);
 const ingest = computed(() => result.value?.ingest);
+const writes = computed(() => result.value?.store.storage === 'sqlite' ? result.value.sqlite_writes : undefined);
 function mib(bytes: number | undefined) {
   if (bytes === undefined) return '暂无读数';
   if (bytes > 0 && bytes < 1048576) return '<1 MiB';
