@@ -16,6 +16,22 @@
           <span v-if="ingest.last_refused"> · 最近拒收 {{ formatTime(ingest.last_refused) }}</span>
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
+      <AgentTrafficPanel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
+      <div v-if="replay" class="ingest" data-testid="host-replay">
+        <p class="write-header"><strong>主机指标补传</strong><span>本副本启动以来</span></p>
+        <div class="write-statistics">
+          <span>核对上报 <b>{{ replay.checked_batches_total }}</b> 批</span>
+          <span>含重复样本 <b>{{ replay.replayed_batches_total }}</b> 批</span>
+          <span>避免重复写入 <b>{{ replay.deduplicated_samples_total }}</b> 条</span>
+        </div>
+        <p v-if="replay.last_replay">最近匹配 <time :datetime="replay.last_replay">{{ formatTime(replay.last_replay) }}</time></p>
+        <details>
+          <summary>核对范围与限制</summary>
+          <p>只核对有来源和采样时间的主机采集批次。每个节点最多保留最近 {{ replay.receipt_limit }} 批的摘要，有效期 {{ replay.receipt_hours }} 小时。</p>
+          <p>发现已提交的整批数据时只写入新增部分。仍需核对缺测时段，重复样本数无法说明缺口已补齐。</p>
+          <p v-if="result.store.storage === 'clickhouse'">ClickHouse 和回执库分开提交。若写入结果未知，请同时核对两边记录。</p>
+        </details>
+      </div>
       <div v-if="writes" class="ingest" data-testid="ingest-sqlite">
         <p class="write-header"><strong>SQLite 写入</strong><span>本副本当前排队 {{ writes.waiting }} 批</span></p>
         <div class="write-statistics">
@@ -55,12 +71,14 @@
 import { computed, ref, watch } from 'vue';
 import { dutyApi, type TelemetryStatus } from '@/manage/api/incident';
 import { formatTime } from '@/manage/format';
+import AgentTrafficPanel from './AgentTrafficPanel.vue';
 
 const props = defineProps<{ project: number }>();
 const result = ref<TelemetryStatus>();
 const failed = ref(false);
 const revision = ref(0);
 const ingest = computed(() => result.value?.ingest);
+const replay = computed(() => result.value?.host_replay);
 const writes = computed(() => result.value?.store.storage === 'sqlite' ? result.value.sqlite_writes : undefined);
 function mib(bytes: number | undefined) {
   if (bytes === undefined) return '暂无读数';
@@ -103,6 +121,10 @@ watch(() => [props.project, revision.value], async (_, __, cleanup) => {
 .telemetry { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-lighter); padding: 12px 16px; margin: 14px 0; border-radius: 8px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .ingest { margin-top: 8px; padding: 4px 0 8px; border-block: 1px solid var(--el-border-color-light); }
+.ingest + .ingest { border-top: 0; margin-top: 0; }
+.ingest details { margin-top: 6px; }
+.ingest summary { cursor: pointer; line-height: 1.6; width: fit-content; }
+.ingest time { display: inline-block; font-variant-numeric: tabular-nums; }
 .pressure {
   margin-top: 8px;
   color: var(--el-text-color-primary);
@@ -111,7 +133,6 @@ watch(() => [props.project, revision.value], async (_, __, cleanup) => {
   overflow-wrap: anywhere;
 }
 .pressure p { margin-top: 2px; }
-.pressure time { display: inline-block; font-variant-numeric: tabular-nums; }
 .write-header { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .write-header strong, .write-statistics b { color: var(--el-text-color-primary); }
 .write-statistics {

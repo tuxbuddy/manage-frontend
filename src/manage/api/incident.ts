@@ -124,7 +124,39 @@ export interface Duty {
   default_channels: number;
   escalation_channels: number;
 }
+export interface AgentTrafficLane {
+  limit: number;
+  queue_limit: number;
+  active: number;
+  waiting: number;
+  queued_total: number;
+  resumed_total: number;
+  timeouts_total: number;
+  full_total: number;
+  canceled_total: number;
+  last_refusal?: string;
+}
+export interface AgentTraffic {
+  open_limit: number;
+  in_use: number;
+  open: number;
+  pool_waits_total: number;
+  pool_wait_ms_total: number;
+  queue_timeout_ms: number;
+  upload: AgentTrafficLane;
+  heartbeat: AgentTrafficLane;
+  task_pull: AgentTrafficLane;
+}
 export interface TelemetryStatus {
+  agent_traffic?: AgentTraffic;
+  host_replay?: {
+    checked_batches_total: number;
+    replayed_batches_total: number;
+    deduplicated_samples_total: number;
+    last_replay?: string;
+    receipt_limit: number;
+    receipt_hours: number;
+  };
   sqlite_writes?: {
     waiting: number;
     queued_total: number;

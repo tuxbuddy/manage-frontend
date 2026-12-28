@@ -84,6 +84,50 @@ describe('历史清理的汇总保护', () => {
     wrapper.unmount();
   });
 
+  it('按副本区分已核对批次、补传和实际避免重复写入的样本，刷新后清空旧计数', async () => {
+    const report = sample();
+    report.host_replay = {
+      checked_batches_total: 18, replayed_batches_total: 2, deduplicated_samples_total: 42,
+      last_replay: at, receipt_limit: 16, receipt_hours: 24,
+    };
+    telemetry.mockResolvedValueOnce(report).mockResolvedValueOnce(sample());
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="host-replay"]');
+    expect(panel.text()).toContain('本副本启动以来');
+    expect(panel.text()).toContain('核对上报 18 批');
+    expect(panel.text()).toContain('含重复样本 2 批');
+    expect(panel.text()).toContain('避免重复写入 42 条');
+    expect(panel.get('time').attributes('datetime')).toBe(at);
+    expect(panel.text()).toContain('最近 16 批');
+    expect(panel.text()).toContain('有效期 24 小时');
+    expect(panel.text()).toContain('仍需核对缺测时段');
+    expect(panel.text()).not.toContain('ClickHouse');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="host-replay"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('ClickHouse 分开提交的边界可见，无重复时不填入最近匹配时间', async () => {
+    const report = sample();
+    report.store.storage = 'clickhouse';
+    report.host_replay = {
+      checked_batches_total: 3, replayed_batches_total: 0, deduplicated_samples_total: 0,
+      receipt_limit: 16, receipt_hours: 24,
+    };
+    telemetry.mockResolvedValueOnce(report);
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="host-replay"]');
+    expect(panel.text()).toContain('ClickHouse 和回执库分开提交');
+    expect(panel.text()).not.toContain('最近匹配');
+    expect(panel.find('time').exists()).toBe(false);
+    await wrapper.setProps({ project: 0 });
+    expect(wrapper.find('[data-testid="host-replay"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('区分 SQLite 排队、内部重试、拒收和实际补传，切项目不能残留', async () => {
     const values = sample();
     values.store.storage = 'sqlite';
@@ -132,6 +176,41 @@ describe('历史清理的汇总保护', () => {
     await wrapper.get('button').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="ingest-sqlite"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('按请求类型分开显示当前等待、启动以来的拒绝和取消，刷新后按新权限清除', async () => {
+    const lane = {
+      limit: 4, active: 0, queue_limit: 32, waiting: 0, queued_total: 3, resumed_total: 2,
+      timeouts_total: 0, full_total: 0, canceled_total: 1,
+    };
+    const traffic = {
+      open_limit: 20, open: 12, in_use: 7, pool_waits_total: 19, pool_wait_ms_total: 1300, queue_timeout_ms: 2000,
+      upload: { ...lane, active: 4, queued_total: 10, waiting: 2, timeouts_total: 3, full_total: 2, last_refusal: at },
+      heartbeat: { ...lane, active: 1 }, task_pull: { ...lane, full_total: 1 },
+    };
+    const data = sample([], false);
+    telemetry.mockResolvedValueOnce({ ...data, agent_traffic: traffic })
+      .mockResolvedValueOnce({ ...data, agent_traffic: { ...traffic, upload: { ...traffic.upload, waiting: 0 } } })
+      .mockResolvedValueOnce(data);
+    const wrapper = render();
+    await flushPromises();
+    const panel = () => wrapper.get('[data-testid="agent-traffic"]');
+    expect(panel().text()).toContain('数据库连接使用 7 / 20');
+    expect(panel().text()).toContain('处理中 4 / 4');
+    expect(panel().get('[role="status"]').text()).toContain('有 2 个请求');
+    expect(panel().get('summary').text()).toContain('启动以来拒绝 6 个请求');
+    expect(panel().get('time').attributes('datetime')).toBe(at);
+    expect(panel().findAll('dt').map((x) => x.text())).toEqual(['指标与插件上报', '节点心跳', '运维任务拉取']);
+    expect(panel().text()).toContain('累计等待 19 次，共 1300 毫秒');
+    expect(panel().text()).toContain('超时 3，队满 2，取消 1');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(panel().find('[role="status"]').exists()).toBe(false);
+    expect(panel().get('summary').text()).toContain('启动以来拒绝 6 个请求');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="agent-traffic"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
