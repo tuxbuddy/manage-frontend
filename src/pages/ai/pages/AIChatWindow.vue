@@ -54,14 +54,15 @@
       </t-space>
     </div>
 
-    <div class="chat-body">
+    <div ref="chatBody" class="chat-body" :class="{ 'is-compact': compact }">
       <div v-show="!historyCollapsed" class="history-sidebar-wrap">
-        <div class="history-search-wrap">
+        <div class="history-search-wrap" @keydown.esc="dismissHistory">
           <t-input v-model="historyKeyword" placeholder="搜索历史会话" clearable class="history-search-input">
             <template #suffix-icon>
               <search-icon />
             </template>
           </t-input>
+          <button v-if="compact" type="button" class="history-back" @click="dismissHistory">返回对话</button>
         </div>
         <chat-history
           ref="historyRef"
@@ -71,13 +72,13 @@
           @delete="onDeleteSession"
         />
       </div>
-      <div class="chat-right">
+      <div v-show="!compact || historyCollapsed" class="chat-right">
         <div class="chat-content">
           <div class="main-content-area">
-            <div class="chat-panel">
+            <div v-show="!compact || !showProgress" class="chat-panel">
               <panel-header title="" :border="false">
                 <template #actions>
-                  <t-button theme="default" variant="text" size="small" @click="handleHistory">
+                  <t-button class="history-toggle" theme="default" variant="text" size="small" @click="handleHistory">
                     <template #icon><time-icon /></template>
                     历史记录
                   </t-button>
@@ -98,7 +99,7 @@
                 </t-loading>
               </div>
             </div>
-            <div v-show="showProgress" class="progress-panel">
+            <div v-show="showProgress" class="progress-panel" role="region" aria-label="工具详情" @keydown.esc.stop="dismissProgress">
               <chat-progress-panel />
             </div>
           </div>
@@ -110,7 +111,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
@@ -205,7 +206,26 @@ function extractSessionSummary(data: unknown): string {
 }
 
 /** 进展面板（工具卡片 SSE_EVENT_DETAIL 触发打开） */
+const chatBody = ref<HTMLElement>();
+const compact = ref(false);
+let resize: ResizeObserver | undefined;
+let returnTo: HTMLElement | undefined;
 const showProgress = ref(false);
+const historyCollapsed = ref(true);
+
+function measurePanels() {
+  const width = chatBody.value?.clientWidth;
+  if (width) compact.value = width < 760;
+}
+
+function focusPanel(selector: string) {
+  nextTick(() => chatBody.value?.querySelector<HTMLElement>(selector)?.focus());
+}
+
+function dismissHistory() {
+  historyCollapsed.value = true;
+  focusPanel('.history-toggle');
+}
 const progressPanelTitle = ref('');
 const progressPanelBody = ref('');
 const progressPanelFormat = ref<SseEventDetailFormat>('plaintext');
@@ -215,10 +235,17 @@ const openProgress = () => {
 };
 
 function openProgressWithDetail(opts: SseEventDetailOpenOptions) {
+  // A progress event must never take over the only visible pane.
+  measurePanels();
+  if (opts.automatic && (compact.value || !historyCollapsed.value)) return;
+  if (compact.value) {
+    returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  }
   progressPanelTitle.value = opts.title;
   progressPanelBody.value = opts.content;
   progressPanelFormat.value = opts.format ?? 'plaintext';
   openProgress();
+  if (compact.value) focusPanel('.progress-header-back');
 }
 
 /**
@@ -226,10 +253,17 @@ function openProgressWithDetail(opts: SseEventDetailOpenOptions) {
  * 现在路由页里 main + progress 用 flex 比例分配宽度，关掉即可，无需算尺寸。
  */
 function closeSidePanel() {
+  returnTo = undefined;
   showProgress.value = false;
   progressPanelTitle.value = '';
   progressPanelBody.value = '';
   progressPanelFormat.value = 'plaintext';
+}
+
+function dismissProgress() {
+  const trigger = returnTo;
+  closeSidePanel();
+  if (compact.value && trigger) nextTick(() => trigger.focus());
 }
 
 const chatRef = ref<InstanceType<typeof ChatSession> | null>(null);
@@ -251,6 +285,7 @@ function cancelSelection() {
 
 /** 从历史列表回到空会话，保留其他会话的后台响应。 */
 function onNewChat() {
+  if (compact.value) historyCollapsed.value = true;
   cancelSelection();
   closeSidePanel();
   chatRef.value?.doNewChat();
@@ -270,6 +305,7 @@ function onDeleteSession(id: string) {
 
 /** 优先恢复本地会话，历史详情只在仍选中该会话时显示。 */
 async function onSelectSession(id: string, titleFromList = '', summaryFromList = '') {
+  if (compact.value) dismissHistory();
   cancelSelection();
   closeSidePanel();
   const listTitle = typeof titleFromList === 'string' ? titleFromList.trim() : '';
@@ -460,22 +496,28 @@ async function retryRepositoryTask() {
 }
 
 onMounted(() => {
+  measurePanels();
+  if (chatBody.value && typeof ResizeObserver !== 'undefined') {
+    resize = new ResizeObserver(measurePanels);
+    resize.observe(chatBody.value);
+  }
   bindScope();
   loadRepositoryAnalysis();
 });
 onBeforeUnmount(() => {
+  resize?.disconnect();
   cancelSelection();
   if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
 });
 
 /** 历史侧栏展开/收起 */
-const historyCollapsed = ref(true);
 const handleHistory = () => {
   historyCollapsed.value = !historyCollapsed.value;
+  if (compact.value && !historyCollapsed.value) focusPanel('.history-search-input input');
 };
 
 provide('openProgress', openProgress);
-provide('backToChat', closeSidePanel);
+provide('backToChat', dismissProgress);
 provide(PROGRESS_PANEL_TITLE_KEY, progressPanelTitle);
 provide(PROGRESS_PANEL_BODY_KEY, progressPanelBody);
 provide(PROGRESS_PANEL_FORMAT_KEY, progressPanelFormat);

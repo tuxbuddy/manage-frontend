@@ -69,4 +69,13 @@ function detach() {
   overflow: hidden;
   box-sizing: border-box;
 }
+
+@media (max-width: 720px) {
+  .ai-route {
+    --route-top-header-height: 108px;
+    --route-side-padding: 0px;
+
+    height: calc(100dvh - var(--route-top-header-height));
+  }
+}
 </style>

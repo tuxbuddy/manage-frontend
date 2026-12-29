@@ -1,3 +1,6 @@
+import { isDiagnosisTool } from './diagnosisReview';
+import { normalizeToolOutcome } from './toolResult';
+
 /** 历史响应既包含独立的工具消息，也可能直接在助手消息里包含工具片段。 */
 export interface SessionHistoryPart {
   type?: string;
@@ -92,6 +95,15 @@ export function mergeToolMessagesIntoAssistant(messages: Message[]): Message[] {
     const extra = role === 'tool' ? parseExtra(message.extra) : {};
     const target = role === 'tool' ? pending.take(extra) : undefined;
     if (!target) {
+      if (role === 'tool' && isDiagnosisTool(extra.name)) {
+        // A history page may begin with a result whose call is on an older page.
+        // Keep the result as a card, never render the raw tool JSON as Markdown.
+        output.push({ role: 'assistant', parts: [{
+          type: 'tool_result', name: extra.name, tool_call_id: callId(extra), result: message.content,
+          ...(extra.approved === false ? { success: false, error: '用户拒绝执行' } : {}),
+        }] });
+        return;
+      }
       output.push(message);
       return;
     }
@@ -140,7 +152,7 @@ function toolResult(part: SessionHistoryPart, call: Block | undefined, content: 
   const result = typeof value === 'string' ? value : JSON.stringify(value);
   const { success, error, name } = part;
   if (call) {
-    call.result = { success: success !== false && error == null, result, error };
+    call.result = normalizeToolOutcome({ ...part, result });
   } else {
     content.push({ type: 'tool_result', data: { tool_call_id: part.tool_call_id, name, success, result, error } });
   }

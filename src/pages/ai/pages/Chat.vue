@@ -319,6 +319,7 @@ import TChatSender from '@/pages/ai/components/AiChatSender.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
 import { normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
+import { eventReview } from '@/pages/ai/utils/diagnosisReview';
 import { createStreamWriter } from '@/pages/ai/utils/streamBlocks';
 import readTextStream from '@/utils/readTextStream';
 import {
@@ -1575,8 +1576,8 @@ function getMessageRenderChunks(item: {
   return chunks;
 }
 
-/** 根据事件数据推断状态：loading | success | error */
-function getEventStatus(content: { type: string; data?: any; status?: string }): 'loading' | 'success' | 'error' {
+/** 工具执行成功后仍可能需要复核结论。 */
+function getEventStatus(content: { type: string; data?: any; status?: string }): 'loading' | 'success' | 'error' | 'warning' | 'review' {
   const d = content.data || {};
   switch (content.type) {
   case 'thinking': {
@@ -1591,10 +1592,14 @@ function getEventStatus(content: { type: string; data?: any; status?: string }):
     return 'error';
   }
   case 'tool_call':
-    if (d.result != null) return d.result.success ? 'success' : 'error';
-    return 'loading';
-  case 'tool_result':
-    return d.success ? 'success' : 'error';
+  case 'tool_result': {
+    const outcome = content.type === 'tool_call' ? d.result : d;
+    if (outcome == null) return 'loading';
+    if (!normalizeToolOutcome(outcome).success) return 'error';
+    const review = eventReview(content.type, d);
+    if (review) return review.warning ? 'warning' : 'review';
+    return 'success';
+  }
   case 'plan': {
     const steps = d.steps || [];
     if (steps.some((s: any) => s.status === 'failed' || s.status === 'cancelled')) return 'error';
@@ -1870,9 +1875,11 @@ const handleData = async (
         if (changed && currentEventType === 'tool_result' && openProgressDetail &&
             !progressAutoOpened && isViewingThisStream()) {
           progressAutoOpened = true;
+          const toolName = typeof data.name === 'string' && data.name.trim() ? data.name : '工具结果';
           openProgressDetail({
-            title: typeof data.name === 'string' && data.name.trim() ? data.name : '工具结果',
-            content: buildToolResultDetailContent({ ...normalizeToolOutcome(data) }),
+            automatic: true,
+            title: eventReview(currentEventType, data) ? '诊断复核' : toolName,
+            content: buildToolResultDetailContent({ name: data.name, ...normalizeToolOutcome(data) }),
             format: 'plaintext',
           });
         }

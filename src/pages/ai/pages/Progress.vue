@@ -107,6 +107,8 @@ const handleBack = () => {
   padding: 12px 14px;
   line-height: 1.55;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
   word-break: break-word;
   color: var(--td-text-color-primary);
   background: var(--chat-history-bg);
@@ -126,6 +128,7 @@ const handleBack = () => {
 }
 
 .progress-header-back {
+  flex-shrink: 0;
   margin-left: 4px;
 }
 
