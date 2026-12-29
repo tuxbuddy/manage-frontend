@@ -95,7 +95,7 @@ function counterRatesBySource(samples: MetricSample[]): MetricSample[] {
     for (let i = 1; i < sorted.length; i += 1) {
       const span = sorted[i].ts - sorted[i - 1].ts;
       const delta = sorted[i].value - sorted[i - 1].value;
-      if (span > 0 && delta > 0) out.push({ ...sorted[i], value: delta / span });
+      if (span > 0 && delta >= 0) out.push({ ...sorted[i], value: delta / span });
     }
   });
   return out;
@@ -181,6 +181,44 @@ export function toCounterRates(samples: MetricSample[]): MetricSample[] {
   });
   const out = [...counterRatesBySource(tagged), ...counterRatesByPredecessor(untagged)];
   return out.sort((a, b) => a.ts - b.ts);
+}
+
+/**
+ * 相邻查询的预热区间会重叠。关系库使用行号，ClickHouse 的 id 为 0，
+ * 对同一采样内容取各片内的最大出现次数，保留单片中的重复记录。
+ */
+export function mergeMetricChunks(chunks: MetricSample[][]): MetricSample[] {
+  const merged = new Map<string | number, MetricSample>();
+  chunks.forEach((rows) => {
+    const seen = new Map<string, number>();
+    rows.forEach((row) => {
+      if (row.id > 0) {
+        merged.set(row.id, row);
+        return;
+      }
+      const key = JSON.stringify([row.agent_id, row.metric, row.ts, row.tags, row.value]);
+      const count = (seen.get(key) || 0) + 1;
+      seen.set(key, count);
+      merged.set(`${key}#${count}`, row);
+    });
+  });
+  return Array.from(merged.values()).sort((a, b) => a.ts - b.ts || a.id - b.id);
+}
+
+/**
+ * 节点快照里是累计字节数。只有末点与快照一致，才能把差分结果标为当前速率。
+ * 同一秒有多个来源而快照没有来源信息时，宁可留空。
+ */
+export function latestCounterValue(snapshot: MetricSample, samples: MetricSample[]): number | undefined {
+  if (!isCounterMetric(snapshot.metric)) return undefined;
+  const source = parseCounterSource(snapshot.tags);
+  const rows = samples.filter((item) => item.agent_id === snapshot.agent_id && item.metric === snapshot.metric
+    && (!source || parseCounterSource(item.tags) === source) && item.ts <= snapshot.ts);
+  const matches = rows.filter((item) => item.ts === snapshot.ts);
+  if (matches.length !== 1 || matches[0].value !== snapshot.value) return undefined;
+  const rates = toCounterRates(rows);
+  const last = rates[rates.length - 1];
+  return last?.ts === snapshot.ts && Number.isFinite(last.value) ? last.value : undefined;
 }
 
 /**

@@ -14,7 +14,9 @@ import {
   groupMetricsByCatalog,
   groupSeriesBySource,
   isCounterMetric,
+  latestCounterValue,
   latestRowsFromSeries,
+  mergeMetricChunks,
   metricCatalogItem,
   metricDisplayGroup,
   metricDisplayName,
@@ -35,6 +37,50 @@ function sample(metric: string, value: number, ts: number): MetricSample {
   return { id: 0, agent_id: 1, metric, value, tags: '', ts };
 }
 
+describe('跨时间分片合并原始样本', () => {
+  it('ClickHouse 无行号时按内容和片内重数去重，同秒异源和不同节点不能合并', () => {
+    const a = { ...sample('cpu_usage', 71, 121), tags: 'boot_id=A' };
+    const b = { ...a, tags: 'boot_id=B' };
+    const c = { ...a, agent_id: 9 };
+    const d = { ...a, ts: 119 };
+    const e = { ...a, value: 0 };
+    expect(mergeMetricChunks([[a, a, b, d], [a, b, e, c]])).toEqual([d, a, a, b, e, c]);
+  });
+
+  it('关系库沿用主键，按实际时间排序', () => {
+    const first = { ...sample('mem_usage', 12, 111), id: 3 };
+    const last = { ...first, id: 1, ts: 123 };
+    expect(mergeMetricChunks([[last, first], [last]])).toEqual([first, last]);
+  });
+});
+
+describe('节点快照与累计字节', () => {
+  const point = sample('net_rx_bytes', 5000, 1060);
+  const start = { ...point, value: 2000, ts: 1000, tags: 'boot_id=A' };
+  const end = { ...point, tags: 'boot_id=A' };
+
+  it('保持累计值，使用同一节点同一来源在该时刻的差分，零速率可以显示', () => {
+    expect(latestCounterValue(point, [end, start])).toBe(50);
+    expect(latestCounterValue(point, [{ ...start, value: 5000 }, end])).toBe(0);
+    expect(point.value).toBe(5000);
+  });
+
+  it('单点、较早速率、取样后修正和重启不能代替当前速率', () => {
+    expect(latestCounterValue(point, [end])).toBeUndefined();
+    expect(latestCounterValue({ ...point, ts: 1070 }, [start, end])).toBeUndefined();
+    expect(latestCounterValue({ ...point, value: 10000 }, [start, end])).toBeUndefined();
+    expect(latestCounterValue(point, [start, { ...end, tags: 'boot_id=B' }])).toBeUndefined();
+    expect(latestCounterValue(point, [start, { ...end, agent_id: 4 }])).toBeUndefined();
+    expect(latestCounterValue(point, [start, { ...end, metric: 'net_tx_bytes' }])).toBeUndefined();
+  });
+
+  it('同秒多来源必须明确选中其中之一', () => {
+    const rows = [start, end, { ...end, tags: 'boot_id=B' }];
+    expect(latestCounterValue(point, rows)).toBeUndefined();
+    expect(latestCounterValue(end, rows)).toBe(50);
+  });
+});
+
 describe('isCounterMetric', () => {
   it('识别累计型字节计数器', () => {
     COUNTER_METRICS.forEach((metric) => {
@@ -50,6 +96,12 @@ describe('isCounterMetric', () => {
 });
 
 describe('toCounterRates', () => {
+  it('同来源连续两点累计字节不变时速率为零，重启首点不跨来源求差', () => {
+    const start = { ...sample('net_rx_bytes', 9000, 120), tags: 'boot_id=a,node=one' };
+    const rates = toCounterRates([start, { ...start, ts: 135 }, { ...start, value: 40000, ts: 155, tags: 'boot_id=b,node=one' }]);
+    expect(rates.map(({ ts, value }) => [ts, value])).toEqual([[135, 0]]);
+  });
+
   it('按真实时间间隔差分成速率', () => {
     const samples = [
       sample('net_rx_bytes', 1000, 1000),

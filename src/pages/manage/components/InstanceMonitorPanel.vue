@@ -3,14 +3,14 @@
        ① 顶部当前状态概览（CPU / 内存 / 磁盘 / 网络 / 负载，带单位与阈值状态）
        ② 中部按指标分组的多指标趋势图（纵轴刻度 + 单位 + 图例 + 时间轴 + 统计脚注）
        ③ 底部按指标分组的中文明细表（中文名 / 单位 / 换算值 / 原始值，可查看原始采样） -->
-  <div class="monitor-panel">
+  <div class="monitor-panel" data-testid="instance-monitor" :aria-busy="loading">
     <div class="monitor-panel__toolbar">
       <el-radio-group v-model="range"  @change="load">
         <el-radio-button v-for="item in rangeOptions" :key="item.value" :value="item.value">
           {{ item.label }}
         </el-radio-button>
       </el-radio-group>
-      <el-popover v-model:visible="metricPopupVisible" trigger="click" placement="bottom-start" :width="420" popper-style="padding: 12px">
+      <el-popover v-model:visible="metricPopupVisible" trigger="click" placement="bottom-start" width="min(420px, 94vw)" popper-style="padding: 12px">
         <div class="metric-picker">
             <el-checkbox :checked="allChecked" :indeterminate="someChecked" @change="toggleAll">
               全选
@@ -41,6 +41,7 @@
       </el-popover>
       <el-select
         v-model="sourceKey"
+        data-testid="monitor-source"
         style="width: 220px"
         :options="sourceOptions"
         @change="load"/>
@@ -53,9 +54,12 @@
       </span>
     </div>
 
-    <div v-loading="loading">
-      <template v-if="!loading && !overviewCards.length">
-        <el-empty description="该主机在当前周期暂无监控数据（主机离线或未开启指标上报）" />
+    <p v-if="invalidLatest" role="status" class="monitor-panel__coverage" data-testid="instance-snapshot-notice">
+      有 {{ invalidLatest }} 条快照的时间、数值或节点信息无效，已隐藏。曲线使用原始采样。
+    </p>
+    <div v-loading="loading" class="readings-body">
+      <template v-if="!hasReadings">
+        <el-empty v-if="!loading" :description="failed ? '整机监控加载失败，请刷新重试' : '所选来源和指标在当前周期暂无采样'" />
       </template>
 
       <template v-else>
@@ -100,16 +104,7 @@
         <!-- ③ 分组明细表 -->
         <div v-for="group in tableGroups" :key="`table-${group.name}`" class="monitor-table-group">
           <card-info :card-title="group.name">
-            <MTable row-key="row_key" size="small" :data="group.rows" :columns="tableColumns">
-              <template #value_display="{ row }">
-                <span class="monitor-table__value">{{ row.value_display }}</span>
-              </template>
-              <template #raw_display="{ row }">
-                <span class="monitor-table__raw">{{ row.raw_display }}</span>
-                <el-link underline="never" type="primary" size="small" @click="openRaw(row)">原始采样</el-link>
-              </template>
-              <template #ts_display="{ row }">{{ row.ts_display }}</template>
-            </MTable>
+            <metric-readings :rows="group.rows" inspectable @inspect="openRaw" />
           </card-info>
         </div>
       </template>
@@ -120,8 +115,8 @@
       v-model="rawVisible"
       :title="`${rawMetricLabel} · 原始采样点${rawRows.length ? `（最近 ${rawRows.length} 条）` : ''}`"
       
-      width="720px">
-      <MTable row-key="id" size="small" :data="rawRows" :columns="rawColumns">
+      width="min(720px, 94vw)">
+      <MTable row-key="row_key" size="small" :data="rawRows" :columns="rawColumns">
         <template #ts_display="{ row }">{{ row.ts_display }}</template>
         <template #source_display="{ row }">{{ row.source_display }}</template>
       </MTable>
@@ -130,7 +125,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { notifyError } from '@/manage/notify';
 import { metricApi, metricMetaApi, type MetricMeta, type MetricSample } from '@/manage/api';
 import { formatTime } from '@/manage/format';
@@ -147,7 +142,9 @@ import {
   metricDisplayGroup,
   metricDisplayName,
   metricDisplayUnit,
-  parseSourceTags,
+  mergeMetricChunks,
+  parseCounterSource,
+  sourceLabel,
   pickCurrentSource,
   summarizePoints,
   toCounterRates,
@@ -155,6 +152,7 @@ import {
   type SourceSeries,
 } from '@/pages/manage/utils/metric-format';
 import CardInfo from '@/manage/components/CardInfo.vue';
+import MetricReadings from './MetricReadings.vue';
 import MetricChart from './MetricChart.vue';
 
 const props = defineProps<{
@@ -176,6 +174,8 @@ const seriesByMetric = ref<Record<string, SourceSeries[]>>({});
 const rawByMetric = ref<Record<string, MetricSample[]>>({});
 // 主机最新上报快照。
 const latestRows = ref<MetricSample[]>([]);
+const invalidLatest = ref(0);
+const failed = ref(false);
 const rawVisible = ref(false);
 const metricPopupVisible = ref(false);
 const metricKeyword = ref('');
@@ -195,15 +195,6 @@ const CORE_METRICS = [
   'mem_usage', 'mem_used_kb', 'mem_total_kb',
   'disk_usage', 'disk_used_kb', 'disk_total_kb',
   'net_rx_bytes', 'net_tx_bytes',
-];
-
-const tableColumns = [
-  { colKey: 'label_display', title: '指标名称', width: 180 },
-  { colKey: 'metric', title: '原始指标名', width: 150 },
-  { colKey: 'unit_display', title: '单位', width: 80 },
-  { colKey: 'value_display', title: '当前值', width: 130 },
-  { colKey: 'raw_display', title: '原始值', width: 260 },
-  { colKey: 'ts_display', title: '采集时间', width: 170 },
 ];
 
 const rawColumns = [
@@ -291,48 +282,62 @@ async function fetchSamples(metric: string, from: number, to: number): Promise<M
     );
   }
   const lists = await Promise.all(tasks);
-  const merged = new Map<number, MetricSample>();
-  lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
-  return Array.from(merged.values()).sort((a, b) => Number(a.ts) - Number(b.ts));
+  return mergeMetricChunks(lists);
+}
+
+let loadVersion = 0;
+
+function clearReadings() {
+  seriesByMetric.value = {};
+  rawByMetric.value = {};
+  latestRows.value = [];
+  rawRows.value = [];
+  rawVisible.value = false;
+  invalidLatest.value = 0;
+  failed.value = false;
 }
 
 async function load() {
+  loadVersion += 1;
+  const version = loadVersion;
+  const { agentId, projectId } = props;
+  if (!agentId || !projectId) {
+    clearReadings();
+    loading.value = false;
+    return;
+  }
   loading.value = true;
+  rawVisible.value = false;
   try {
     const to = Math.floor(Date.now() / 1000);
     const from = to - rangeSeconds();
     const step = bucketStep();
-
     if (!metricNames.value.length) {
-      const namesData = await metricApi.names(props.projectId);
+      const namesData = await metricApi.names(projectId);
+      if (version !== loadVersion) return;
       metricNames.value = namesData.list || [];
     }
-    try {
-      const metaData = await metricMetaApi.meta();
-      const map: Record<string, MetricMeta> = {};
-      (metaData.list || []).forEach((item) => { map[item.metrics_name] = item; });
-      metaByName.value = map;
-    } catch {
-      metaByName.value = {};
-    }
+    const metaData = await metricMetaApi.meta().catch(() => null);
+    if (version !== loadVersion) return;
+    const map: Record<string, MetricMeta> = {};
+    (metaData?.list || []).forEach((item) => { map[item.metrics_name] = item; });
+    metaByName.value = map;
     if (!selectedMetrics.value.length) {
       selectedMetrics.value = CORE_METRICS.filter((name) => metricNames.value.includes(name));
     }
     selectedMetrics.value = selectedMetrics.value.filter((name) => metricNames.value.includes(name));
-
-    const latestData = await metricApi.latest(props.agentId);
-    latestRows.value = latestData.list || [];
-
-    const results = await Promise.all(
-      selectedMetrics.value.map(async (metric) => {
-        const samples = await fetchSamples(metric, from, to);
-        // 累计计数器先按来源换算速率，再分桶；其余指标直接分桶取均值。
-        const values = isCounterMetric(metric) ? toCounterRates(samples) : samples;
-        const series = bucketSeriesBySource(values, step);
-        return { metric, samples, series };
-      }),
-    );
-
+    const [latestData, results] = await Promise.all([
+      metricApi.latest(agentId),
+      Promise.all(selectedMetrics.value.map(async (metric) => {
+        const raw = await fetchSamples(metric, from, to);
+        // 预热数据只参与差分，不能被当成窗口内的当前读数。
+        const inRange = (row: MetricSample) => row.ts >= from && row.ts <= to;
+        const samples = raw.filter(inRange);
+        const values = isCounterMetric(metric) ? toCounterRates(raw).filter(inRange) : samples;
+        return { metric, samples, series: bucketSeriesBySource(values, step) };
+      })),
+    ]);
+    if (version !== loadVersion) return;
     const nextSeries: Record<string, SourceSeries[]> = {};
     const nextRaw: Record<string, MetricSample[]> = {};
     results.forEach((item) => {
@@ -341,10 +346,16 @@ async function load() {
     });
     seriesByMetric.value = nextSeries;
     rawByMetric.value = nextRaw;
+    latestRows.value = latestData.list.filter((row) => row.ts >= from && row.ts <= to);
+    invalidLatest.value = latestData.rejected;
+    failed.value = false;
   } catch (error: any) {
+    if (version !== loadVersion) return;
+    clearReadings();
+    failed.value = true;
     notifyError(error, '加载整机监控数据失败');
   } finally {
-    loading.value = false;
+    if (version === loadVersion) loading.value = false;
   }
 }
 
@@ -359,9 +370,10 @@ function confirmMetrics() {
 /** 全部检测到的上报来源（合并各指标的来源去重）。 */
 const sourceOptions = computed(() => {
   const map = new Map<string, string>();
-  Object.values(seriesByMetric.value).forEach((list) => {
-    list.forEach((item) => {
-      if (item.key) map.set(item.key, item.label);
+  Object.values(rawByMetric.value).forEach((rows) => {
+    rows.forEach(({ tags }) => {
+      const key = parseCounterSource(tags);
+      if (key && !map.has(key)) map.set(key, sourceLabel(tags));
     });
   });
   const options = [{ label: '当前来源（最新上报）', value: '' }];
@@ -373,13 +385,22 @@ const sourceOptions = computed(() => {
 
 const sourceCount = computed(() => sourceOptions.value.length - 1);
 
-/** 取某个指标实际参与绘画的序列：选定来源优先，否则用最新上报来源。 */
+function scopedRaw(metric: string) {
+  const rows = rawByMetric.value[metric] || [];
+  return sourceKey.value ? rows.filter((row) => parseCounterSource(row.tags) === sourceKey.value) : rows;
+}
+
+const hasReadings = computed(() => selectedMetrics.value.some((metric) =>
+  scopedRaw(metric).length || (!sourceKey.value && latestRows.value.some((row) => row.metric === metric)),
+));
+
+/** 只有未选定来源时才使用最新上报的序列。 */
 function seriesOf(metric: string): SourceSeries[] {
   const list = seriesByMetric.value[metric] || [];
   if (!list.length) return [];
   if (sourceKey.value) {
     const picked = list.filter((item) => item.key === sourceKey.value);
-    return picked.length ? picked : [pickCurrentSource(list)!];
+    return picked;
   }
   const current = pickCurrentSource(list);
   return current ? [current] : [];
@@ -602,19 +623,14 @@ const tableGroups = computed(() => {
     const meta = metaByName.value[metric];
     const list = seriesOf(metric);
     const stats = list.length ? summarizePoints(list[0].points) : null;
-    const latest = latestByMetric.get(metric);
-    const raw = rawByMetric.value[metric] || [];
-    // 当前值：优先用曲线末点（与图上一致），无曲线时退回主机最新快照。
-    const currentValue = stats && Number.isFinite(stats.current) ? stats.current : latest?.value;
-    const view = formatMetricValue(metric, currentValue);
-    // 原始值必须与当前值同源：一条 agent 记录含多台克隆机的上报，
-    // 若取全局最后一个原始点，会出现「当前值 6.23% / 原始值 6.68%」这种自相矛盾。
-    const primaryKey = list.length ? list[0].key : '';
-    const sameSource = raw.filter((item) => {
-      const { bootId, node } = parseSourceTags(item.tags);
-      return (bootId || node || '') === primaryKey;
-    });
-    const rawLast = sameSource[sameSource.length - 1] ?? raw[raw.length - 1] ?? latest;
+    const raw = scopedRaw(metric);
+    // 手选来源时只能展示该来源的样本。无前驱的计数器保留累计量，速率留空。
+    const latest = sourceKey.value ? undefined : latestByMetric.get(metric);
+    const fallback = isCounterMetric(metric) ? undefined : latest?.value;
+    const currentValue = stats && Number.isFinite(stats.current) ? stats.current : fallback;
+    const view = formatMetricValue(metric, currentValue ?? Number.NaN);
+    const sameSource = list.length ? raw.filter((item) => parseCounterSource(item.tags) === list[0].key) : raw;
+    const rawLast = sameSource[sameSource.length - 1] ?? latest;
     // 原始值保留基础单位（KB / B / %…），与「当前值」的换算单位对照更直观；
     // 单位与展示单位一致时不再重复（百分比指标的原始值就是同一个百分比）。
     const rawText = rawLast ? formatMetricRawCell(metric, rawLast.value, view.unit) : '-';
@@ -642,8 +658,8 @@ const tableGroups = computed(() => {
 const coverage = computed(() => {
   let from = 0;
   let to = 0;
-  Object.values(seriesByMetric.value).forEach((list) => {
-    list.forEach((item) => {
+  selectedMetrics.value.forEach((metric) => {
+    seriesOf(metric).forEach((item) => {
       item.points.forEach((point) => {
         if (!from || point.ts < from) from = point.ts;
         if (point.ts > to) to = point.ts;
@@ -657,13 +673,14 @@ const rawMetricLabel = computed(() => metricDisplayName(rawMetric.value, metaByN
 
 function openRaw(row: { metric: string }) {
   rawMetric.value = row.metric;
-  const list = rawByMetric.value[row.metric] || [];
-  rawRows.value = list.slice(-200).reverse().map((item) => {
+  const list = scopedRaw(row.metric);
+  rawRows.value = list.slice(-200).reverse().map((item, index) => {
     // 原始采样点弹窗展示落库的原始量（KB / B / %…），不做换算。
     const view = formatMetricRaw(row.metric, item.value);
     const tags = item.tags ? item.tags.split(',').map((pair) => pair.split('=')[1] || pair).join(' / ') : '-';
     return {
       ...item,
+      row_key: index,
       value_display: view.unit ? `${view.text} ${view.unit}` : view.text,
       ts_display: formatTime(item.ts),
       source_display: tags,
@@ -672,17 +689,26 @@ function openRaw(row: { metric: string }) {
   rawVisible.value = true;
 }
 
-watch(() => props.agentId, () => {
-  seriesByMetric.value = {};
-  rawByMetric.value = {};
+watch([() => props.projectId, () => props.agentId], () => {
+  clearReadings();
+  metricNames.value = [];
+  selectedMetrics.value = [];
+  metaByName.value = {};
+  sourceKey.value = '';
+  metricPopupVisible.value = false;
   load();
-});
+}, { flush: 'post' });
+onBeforeUnmount(() => { loadVersion += 1; });
 
 onMounted(load);
 </script>
 
 <style lang="less" scoped>
 @import '@/manage/style/page';
+
+.readings-body {
+  min-height: 80px;
+}
 
 .monitor-panel {
   &__toolbar {
@@ -709,7 +735,7 @@ onMounted(load);
 
 .monitor-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   gap: 14px;
   margin-bottom: 18px;
 
@@ -777,7 +803,7 @@ onMounted(load);
 
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr));
     gap: 14px;
   }
 }
@@ -828,14 +854,44 @@ onMounted(load);
   }
 }
 
-.monitor-table {
-  &__value {
-    font-weight: 600;
+@media (max-width: 800px) {
+  .monitor-panel {
+    overflow-wrap: anywhere;
+
+    &__toolbar {
+      gap: 8px;
+
+      > * {
+        max-width: 100%;
+      }
+
+      :deep(.el-radio-button__inner) {
+        padding: 7px 8px;
+      }
+    }
   }
 
-  &__raw {
-    margin-right: 10px;
-    color: var(--td-text-color-secondary);
+  .monitor-overview__head,
+  .monitor-group :deep(.monitor-chart__head) {
+    flex-wrap: wrap;
+  }
+
+  .monitor-group :deep(.monitor-chart__legend) {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .monitor-table-group :deep(.manage-card-info) {
+    padding: 12px;
+  }
+
+  .metric-picker {
+    box-sizing: border-box;
+    max-width: calc(100vw - 40px);
+
+    &__foot {
+      flex-wrap: wrap;
+    }
   }
 }
 </style>

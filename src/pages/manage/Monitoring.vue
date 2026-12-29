@@ -75,10 +75,10 @@
         <span>查询范围：最近 {{ rangeLabel }} · {{ metrics.length }} 项指标</span>
         <span v-if="coverage">实际覆盖 {{ formatTime(coverage.from, 'm') }} ~ {{ formatTime(coverage.to, 'm') }}</span>
         <span v-if="coverageShort" class="portrait-filter__warn">
-          服务端采样点上限，实际只覆盖最近 {{ coverageShortText }}
+          采样覆盖 {{ coverageShortText }}，短于查询窗口
         </span>
         <span v-else-if="coverageGap" class="portrait-filter__warn">
-          服务端采样点上限，区间内部分时段数据缺失
+          查询区间内部分时段缺少采样
         </span>
         <span v-if="lastRefreshAt">最近刷新 {{ lastRefreshAt }}</span>
       </div>
@@ -115,7 +115,7 @@
         </div>
 
         <div v-loading="loading">
-          <el-empty v-if="!loading && series.length === 0" description="该指标在当前周期暂无上报数据（主机离线或未开启指标上报）"/>
+          <el-empty v-if="!loading && !latestFailed && !invalidLatest && !latestRows.length && series.length === 0" description="该指标在当前周期暂无上报数据（主机离线或未开启指标上报）"/>
           <template v-else>
             <!-- 分组图卡 -->
             <div v-for="group in groupedSeries" :key="group.name" class="chart-group" :id="`group-${group.id}`">
@@ -144,7 +144,12 @@
               <template #title-extra>
                 <span class="portrait-filter__hint">{{ agentId ? '当前节点快照' : '项目聚合（各指标序列末点）' }}</span>
               </template>
-              <MTable row-key="row_key" size="small" :data="latestRows" :columns="latestColumns"/>
+              <div v-if="latestFailed || invalidLatest || missingRates" role="status" class="snapshot-notice" data-testid="snapshot-notice">
+                <span v-if="latestFailed">最新值加载失败，请重新查询。</span>
+                <span v-if="invalidLatest">有 {{ invalidLatest }} 条快照的时间、数值或节点信息无效，已隐藏。请核对服务版本与存量迁移。</span>
+                <span v-if="missingRates">有 {{ missingRates }} 项计数器无法核实同来源速率，当前值显示为「-」，原始值保留累计字节。</span>
+              </div>
+              <metric-readings data-testid="monitor-snapshot" :aria-busy="loading" :rows="latestRows" />
             </card-info>
           </template>
         </div>
@@ -428,7 +433,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { notifyError } from '@/manage/notify';
 import { ElMessage as MessagePlugin } from 'element-plus';
@@ -458,10 +463,11 @@ import {
   formatMetricValue,
   isCounterMetric,
   latestRowsFromSeries,
+  mergeMetricChunks,
   metricDisplayGroup,
   metricDisplayName,
   summarizePoints,
-  toCounterRates,
+  latestCounterValue,
 } from '@/pages/manage/utils/metric-format';
 import { planCounterChunks } from '@/pages/manage/utils/metric-chunks';
 import { fetchAllPages } from '@/manage/fetchAll';
@@ -491,6 +497,7 @@ import {
   qualityChips,
   validHistogramLabels,
 } from '@/pages/manage/utils/kernel-observability';
+import MetricReadings from '@/pages/manage/components/MetricReadings.vue';
 import MetricChart from '@/pages/manage/components/MetricChart.vue';
 import HistogramChart from '@/pages/manage/components/HistogramChart.vue';
 import HistogramFilter from '@/pages/manage/components/HistogramFilter.vue';
@@ -521,6 +528,9 @@ const samplesByMetric = ref<Record<string, MetricSample[]>>({});
 const rawCounts = ref<Record<string, number>>({});
 // 「最新值」表格数据源：单节点模式为节点快照，聚合模式由各指标序列末点回填。
 const latestRaw = ref<MetricSample[]>([]);
+const latestRates = ref(new Map<string, number>());
+const invalidLatest = ref(0);
+const latestFailed = ref(false);
 const metaByName = ref<Record<string, MetricMeta>>({});
 const isSuperAdmin = manageSession.user()?.is_super_admin === true;
 const metaVisible = ref(false);
@@ -687,15 +697,6 @@ const rangeOptions = [
   { value: '7d', label: '7d' },
 ];
 
-const latestColumns = [
-  { colKey: 'label_display', title: '指标名称', width: 180 },
-  { colKey: 'metric', title: '原始指标名', width: 150 },
-  { colKey: 'unit_display', title: '单位', width: 80 },
-  { colKey: 'value_display', title: '当前值', width: 150 },
-  { colKey: 'raw_display', title: '原始值', width: 170 },
-  { colKey: 'ts_display', title: '采集时间', width: 180 },
-];
-
 // 指标中文名：后端元数据优先，内置目录兜底（线上元数据通常只维护少数几条）。
 function metricLabel(metric: string): string {
   return metricDisplayName(metric, metaByName.value[metric]?.metrics_ch_name);
@@ -837,7 +838,7 @@ const coverage = computed(() => {
   return { from, to: end, ratio };
 });
 
-// 实际覆盖明显小于所选窗口时给出提示（服务端聚合单次最多读 10000 条采样点）。
+// 只提示可观察到的覆盖范围。节点上线时间、断采和查询截断都可能导致覆盖不足。
 const coverageShort = computed(() => {
   if (!coverage.value) return false;
   return coverage.value.to - coverage.value.from < rangeSeconds() * 0.9;
@@ -846,6 +847,7 @@ const coverageShort = computed(() => {
 const coverageShortText = computed(() => {
   if (!coverage.value) return '';
   const hours = (coverage.value.to - coverage.value.from) / 3600;
+  if (hours < 1 / 60) return '不足 1 分钟';
   return hours >= 1 ? `${hours.toFixed(1)} 小时` : `${Math.round(hours * 60)} 分钟`;
 });
 
@@ -922,20 +924,25 @@ const kpiCards = computed(() => {
 
 const latestRows = computed(() =>
   latestRaw.value.map((row) => {
-    // 单位列与「当前值」同口径；原始值保留基础单位，便于核对。
-    const view = formatMetricValue(row.metric, row.value);
+    const counter = isCounterMetric(row.metric);
+    const current = agentId.value && counter ? latestRates.value.get(row.metric) : row.value;
+    const view = formatMetricValue(row.metric, current ?? Number.NaN);
+    // 项目视图是聚合结果，不能反推累计字节。节点视图始终保留快照中的原始量。
+    const raw = !agentId.value && counter ? '-' : formatMetricRawCell(row.metric, row.value, view.unit);
     return {
       ...row,
       row_key: row.metric,
       label_display: metricLabel(row.metric),
       unit_display: view.unit,
-      // 单位单独占一列，当前值里不再重复单位。
       value_display: view.text,
-      raw_display: formatMetricRawCell(row.metric, row.value, view.unit),
+      raw_display: raw,
       ts_display: formatTime(row.ts),
     };
   }),
 );
+const missingRates = computed(() => agentId.value
+  ? latestRaw.value.filter((row) => isCounterMetric(row.metric) && !latestRates.value.has(row.metric)).length
+  : 0);
 
 // 直方图 + 事件一次拉取；时间窗复用页面 range，节点复用 agent 筛选。
 // 请求序号防乱序：快速切节点/时间范围时，旧响应不得覆盖新选择。
@@ -998,6 +1005,9 @@ function pickDefaultMetrics() {
   return metricNames.value.slice(0, 4);
 }
 
+let scopeVersion = 0;
+let projectVersion = 0;
+let scopeReady = false;
 let metricsRequestSeq = 0;
 let latestRequestSeq = 0;
 // in-flight 守卫（issue #22）：旧版请求序号只丢弃过期响应、不阻止重叠，
@@ -1052,6 +1062,7 @@ function pruneCounterCache(minEnd: number) {
 
 async function fetchCounterSamples(metric: string, from: number, to: number): Promise<MetricSample[]> {
   const agent = agentId.value || undefined;
+  const version = scopeVersion;
   const plans = planCounterChunks(from, to, COUNTER_CHUNK_SECONDS, COUNTER_MAX_CHUNKS);
   const tasks = plans.map(({ start, end }) => {
     const key = counterChunkKey(metric, agent, start, end);
@@ -1068,73 +1079,55 @@ async function fetchCounterSamples(metric: string, from: number, to: number): Pr
       })
       .then((result) => {
         const samples = result.list || [];
-        counterChunkCache.set(key, { agentId: agent, start, end, samples });
+        if (version === scopeVersion) counterChunkCache.set(key, { agentId: agent, start, end, samples });
         return samples;
       });
   });
   const lists = await Promise.all(tasks);
   // 已滑出窗口的旧分片（栅格迁移后的残留）不再可能命中，顺手清掉
-  pruneCounterCache(plans[0]?.start ?? 0);
-  const merged = new Map<number, MetricSample>();
-  lists.forEach((list) => list.forEach((row) => merged.set(row.id, row)));
-  return Array.from(merged.values());
+  if (version === scopeVersion) pruneCounterCache(plans[0]?.start ?? 0);
+  return mergeMetricChunks(lists);
 }
 
 // 单节点模式下图表未选中的累计计数器没有序列可差分，按指标补一次窄窗口原始采样换算速率。
-async function fetchCounterRates(agentID: number, counterMetrics: string[], to: number) {
-  const rates: Record<string, { value: number; ts: number }> = {};
-  if (!projectId.value || !counterMetrics.length) return rates;
-  const from = to - 900;
-  const results = await Promise.all(
-    counterMetrics.map((metric) =>
-      metricApi.query(projectId.value, {
-        agent_id: agentID,
-        metric,
-        // 额外向前取一段预热历史，让窗口起点也能配到同源前驱
-        from: from - COUNTER_WARMUP_SECONDS,
-        to,
-        limit: 2000,
-      }),
-    ),
-  );
-  results.forEach((result, index) => {
-    const samples = toCounterRates(result.list || []);
-    const last = samples[samples.length - 1];
-    if (last) rates[counterMetrics[index]] = { value: last.value, ts: last.ts };
-  });
-  return rates;
+function clearSnapshot() {
+  latestRaw.value = [];
+  latestRates.value = new Map();
+  invalidLatest.value = 0;
+  latestFailed.value = false;
 }
 
-async function refreshLatest(agentID: number | undefined, to: number) {
+async function refreshLatest(agentID: number | undefined, to: number, counters: Map<string, MetricSample[]>) {
   latestRequestSeq += 1;
   const requestId = latestRequestSeq;
   if (!agentID) {
-    // 聚合模式没有单节点快照，用各指标序列末点回填，避免「最新值」表格恒为空。
+    clearSnapshot();
     latestRaw.value = latestRowsFromSeries(series.value);
     return;
   }
   const latestData = await metricApi.latest(agentID);
   if (requestId !== latestRequestSeq) return;
-  const rows = (latestData.list || []).map((row) => ({ ...row }));
-  // 累计计数器展示速率：优先用已查询的序列，未选中指标的计数器再补一次窄窗口采样。
-  const counters = rows.filter((row) => isCounterMetric(row.metric));
-  if (counters.length) {
-    const missing = counters
-      .filter((row) => !samplesByMetric.value[row.metric]?.length)
-      .map((row) => row.metric);
-    const extra = await fetchCounterRates(agentID, missing, to);
-    counters.forEach((row) => {
-      const samples = samplesByMetric.value[row.metric] || [];
-      const last = samples[samples.length - 1];
-      if (last) {
-        row.value = last.value;
-        row.ts = last.ts;
-      } else if (extra[row.metric]) {
-        row.value = extra[row.metric].value;
-        row.ts = extra[row.metric].ts;
-      }
-    });
-  }
+  const rows = latestData.list;
+  const totals = rows.filter((row) => isCounterMetric(row.metric));
+  // 已选计数器复用原始采样，不能把分桶均值或累计字节当成当前速率。
+  const missing = totals.filter((row) => !counters.has(row.metric));
+  const extra = await Promise.allSettled(missing.map(({ metric }) =>
+    metricApi.query(projectId.value, {
+      agent_id: agentID, metric, from: to - 900 - COUNTER_WARMUP_SECONDS, to, limit: 2000,
+    }),
+  ));
+  if (requestId !== latestRequestSeq) return;
+  extra.forEach((result, index) => {
+    if (result.status === 'fulfilled') counters.set(missing[index].metric, result.value.list);
+  });
+  const rates = new Map<string, number>();
+  totals.forEach((row) => {
+    const value = latestCounterValue(row, counters.get(row.metric) || []);
+    if (value !== undefined) rates.set(row.metric, value);
+  });
+  latestFailed.value = false;
+  invalidLatest.value = latestData.rejected;
+  latestRates.value = rates;
   latestRaw.value = rows;
 }
 
@@ -1146,7 +1139,7 @@ async function runMetricsQuery() {
     latestRequestSeq += 1;
     samplesByMetric.value = {};
     rawCounts.value = {};
-    latestRaw.value = [];
+    clearSnapshot();
     loading.value = false;
     return;
   }
@@ -1193,9 +1186,11 @@ async function runMetricsQuery() {
     samplesByMetric.value = next;
     rawCounts.value = counts;
     lastRefreshAt.value = formatTime(Math.floor(Date.now() / 1000), 'm');
-    await refreshLatest(agentId.value, to);
+    await refreshLatest(agentId.value, to, new Map(counterMetrics.map((metric, index) => [metric, rawResults[index]])));
   } catch (error: any) {
     if (requestId !== metricsRequestSeq) return;
+    clearSnapshot();
+    latestFailed.value = true;
     notifyError(error, '加载指标失败');
   } finally {
     if (requestId === metricsRequestSeq) loading.value = false;
@@ -1208,14 +1203,17 @@ async function loadMetrics() {
     metricsReloadQueued = true;
     return;
   }
+  const version = scopeVersion;
   metricsInFlight = true;
   try {
     await runMetricsQuery();
   } finally {
-    metricsInFlight = false;
-    if (metricsReloadQueued) {
-      metricsReloadQueued = false;
-      loadMetrics();
+    if (version === scopeVersion) {
+      metricsInFlight = false;
+      if (metricsReloadQueued) {
+        metricsReloadQueued = false;
+        loadMetrics();
+      }
     }
   }
 }
@@ -1304,15 +1302,18 @@ async function loadHotHosts(to: number, force = false): Promise<void> {
     hotHostsReloadQueued = true;
     return;
   }
+  const version = scopeVersion;
   hotHostsInFlight = true;
   try {
     await runHotHostsQuery(to);
-    hotHostsLastAt = Date.now();
+    if (version === scopeVersion) hotHostsLastAt = Date.now();
   } finally {
-    hotHostsInFlight = false;
-    if (hotHostsReloadQueued) {
-      hotHostsReloadQueued = false;
-      loadHotHosts(Math.floor(Date.now() / 1000), force);
+    if (version === scopeVersion) {
+      hotHostsInFlight = false;
+      if (hotHostsReloadQueued) {
+        hotHostsReloadQueued = false;
+        loadHotHosts(Math.floor(Date.now() / 1000), true);
+      }
     }
   }
 }
@@ -1368,8 +1369,10 @@ function onAutoRefreshChange(enabled: boolean) {
 
 const favoriteKey = computed(() => `monitor:${projectId.value}`);
 async function restoreFavorite(quiet = false) {
+  const version = projectVersion;
   try {
     const data = await favoriteApi.list();
+    if (version !== projectVersion) return;
     const item = (data.list || []).find((row) => row.page_key === favoriteKey.value);
     const value = item?.value;
     if (Array.isArray(value) && value.length) {
@@ -1383,6 +1386,7 @@ async function restoreFavorite(quiet = false) {
       await query();
     }
   } catch (error: any) {
+    if (version !== projectVersion) return;
     if (metrics.value.length === 0) metrics.value = pickDefaultMetrics();
     if (!quiet) notifyError(error, '恢复收藏失败');
   }
@@ -1398,27 +1402,31 @@ async function saveFavorite() {
 
 async function loadAgents() {
   if (!projectId.value) return;
+  const version = projectVersion;
   // 服务端分页上限 100（issue #24）：按 100/页循环取全量，
   // 节点下拉与「项目共 N 台节点」计数不再被截断。
   const [agentsResult, namesData] = await Promise.all([
     fetchAllPages<Agent>((page, pageSize) => manageApi.listAgents({ page, page_size: pageSize })),
     metricApi.names(projectId.value),
   ]);
+  if (version !== projectVersion) return;
   agents.value = agentsResult.items.filter((item) => item.project_id === projectId.value);
   if (agentsResult.capped) MessagePlugin.warning(`节点超过 ${agentsResult.items.length} 台，节点计数与下拉不完整`);
   metricNames.value = namesData.list || [];
   try {
     const metaData = await metricMetaApi.meta();
+    if (version !== projectVersion) return;
     const map: Record<string, MetricMeta> = {};
     (metaData.list || []).forEach((item) => { map[item.metrics_name] = item; });
     metaByName.value = map;
   } catch {
+    if (version !== projectVersion) return;
     metaByName.value = {};
   }
   if (metrics.value.length === 0) {
     await restoreFavorite(true);
   }
-  await query();
+  if (version === projectVersion) await query();
 }
 
 // counter 分片缓存（issue #22）：原始点接口的 1 万行上限仍然存在，分片保留；
@@ -1480,9 +1488,66 @@ function scrollToGroup(groupId: string) {
   document.getElementById(`group-${groupId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// 节点或项目改变时立即撤下旧结果。旧请求结束时也不能结束新节点的加载态。
+function resetMonitor() {
+  scopeVersion += 1;
+  metricsRequestSeq += 1;
+  latestRequestSeq += 1;
+  hotHostsRequestSeq += 1;
+  kernelRequestSeq += 1;
+  metricsInFlight = false;
+  metricsReloadQueued = false;
+  hotHostsInFlight = false;
+  hotHostsReloadQueued = false;
+  hotHostsLastAt = 0;
+  loading.value = false;
+  clearSnapshot();
+  samplesByMetric.value = {};
+  rawCounts.value = {};
+  lastRefreshAt.value = '';
+  hotHosts.value = {};
+  bottleneckRows.value = [];
+  bottleneckFlagged.value = 0;
+  bottleneckPartialError.value = [];
+  bottleneckNoDataLabels.value = [];
+  bottleneckError.value = false;
+  bottleneckLoading.value = false;
+  kernelDistributions.value = [];
+  kernelEvents.value = [];
+  kernelError.value = false;
+  kernelEventsError.value = false;
+  kernelLoading.value = false;
+  currentKernelEvent.value = null;
+  kernelEventDrawerVisible.value = false;
+  diagDialogVisible.value = false;
+  counterChunkCache.clear();
+}
+watch(agentId, resetMonitor, { flush: 'sync' });
+watch(projectId, () => {
+  projectVersion += 1;
+  if (agentId.value !== undefined) agentId.value = undefined;
+  else resetMonitor();
+  agents.value = [];
+  metrics.value = [];
+  metricNames.value = [];
+  metaByName.value = {};
+  if (scopeReady && projectId.value) {
+    const version = projectVersion;
+    loadAgents().catch((error) => {
+      if (version === projectVersion) notifyError(error, '切换项目失败');
+    });
+  }
+}, { flush: 'sync' });
+onBeforeUnmount(() => {
+  scopeReady = false;
+  projectVersion += 1;
+  resetMonitor();
+});
+
 onMounted(async () => {
   try {
     await bindScope();
+    scopeReady = true;
     await loadAgents();
   } catch (error: any) {
     notifyError(error, '初始化失败');
@@ -2006,6 +2071,16 @@ onMounted(async () => {
     flex: 0 0 100%;
     color: #ed7b2f;
   }
+}
+
+.snapshot-notice {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .latest-block {
