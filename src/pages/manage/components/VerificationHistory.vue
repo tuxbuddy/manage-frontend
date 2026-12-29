@@ -2,7 +2,7 @@
   <section v-loading="busy" class="history" data-testid="verification-history">
     <div class="history-head">
       <strong>复测历史 <span v-if="!error">{{ total }} 次</span></strong>
-      <el-button link type="primary" @click="load(1)">刷新历史</el-button>
+      <el-button link type="primary" @click="load(targetPage)">刷新历史</el-button>
     </div>
     <p v-if="error" role="status">历史加载失败，请刷新或核对访问权限。</p>
     <p v-else-if="!rows.length && !busy">尚无复测记录</p>
@@ -47,7 +47,7 @@
         <p v-else>这轮证据与当前告警目标不一致，无法据此判断改善。</p>
       </div>
     </details>
-    <el-pagination v-if="total > 10" small layout="prev, pager, next" :page-size="10"
+    <el-pagination v-if="total > pageSize" small layout="prev, pager, next" :page-size="pageSize"
       :current-page="page" :total="total" @current-change="load"/>
   </section>
 </template>
@@ -56,18 +56,24 @@ import { ref, watch, onUnmounted } from 'vue';
 import { verifyApi, type AlertInstance, type VerificationTask } from '@/manage/api';
 import { formatTime } from '@/manage/format';
 import { selectorKey, targetText } from '../utils/alert-signal';
-import { relatesToAlert, verifyLabels } from '../utils/incident';
+import { readAccessDenied, relatesToAlert, verifyLabels } from '../utils/incident';
 import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
 import { deltaText, evidenceWarning, metricLabel, quantileForRow, reasonText, reportedScope, sampleText, summaryVerdict, thresholdText } from '../utils/verification-evidence';
 
 const props = defineProps<{
   alert: AlertInstance;
-  revision: string;
+  revision: number;
   mismatch: (row: VerificationTask) => boolean;
 }>();
-defineEmits<{ (event: 'resume', task: number): void }>();
+const emit = defineEmits<{
+  (event: 'resume', task: number): void;
+  (event: 'access-denied'): void;
+}>();
 const rows = ref<VerificationTask[]>([]);
+const pageSize = 10;
 const page = ref(1);
+// The pager reflects the last response. A click can already be fetching another page.
+let targetPage = 1;
 const total = ref(0);
 const busy = ref(false);
 const error = ref(false);
@@ -77,7 +83,8 @@ function statusText(row: VerificationTask) {
   if (evidenceWarning(row)) return '待复核';
   return summaryVerdict(row) || verifyLabels[row.status] || row.status;
 }
-async function load(index: number) {
+async function load(index: number): Promise<void> {
+  targetPage = index;
   request += 1;
   const revision = request;
   busy.value = true;
@@ -85,15 +92,22 @@ async function load(index: number) {
     const data = await verifyApi.history(props.alert.id, index);
     if (revision !== request) return;
     if (!Array.isArray(data.list) || data.list.some(row => !relatesToAlert(props.alert, row))) throw new Error('history scope');
+    if (!Number.isSafeInteger(data.total) || data.total < 0) throw new Error('history total');
+    const last = Math.max(1, Math.ceil(data.total / pageSize));
+    if (!data.list.length && index > last) {
+      if (data.total) return load(last);
+      targetPage = 1;
+    }
     rows.value = data.list;
     total.value = data.total;
-    page.value = index;
+    page.value = targetPage;
     error.value = false;
-  } catch {
+  } catch (cause) {
     if (revision !== request) return;
     rows.value = [];
     total.value = 0;
     error.value = true;
+    if (readAccessDenied(cause)) emit('access-denied');
   } finally {
     if (revision === request) busy.value = false;
   }
@@ -108,8 +122,12 @@ watch(() => [
     page.value = 1;
     total.value = 0;
     error.value = false;
+    load(1);
+    return;
   }
-  load(1);
+  // A background signal refresh must not displace a pending page turn.
+  // A task change, however, needs a newer read even if one is in flight.
+  if (!busy.value || current[4] !== previous[4]) load(targetPage);
 }, { immediate: true });
 onUnmounted(() => { request += 1; });
 </script>

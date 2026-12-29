@@ -2,6 +2,11 @@ import type { IncidentDetail, Plot, PlotPoint } from '@/manage/api/incident';
 import type { AlertInstance } from '@/manage/api/alerts';
 import type { VerificationTask } from '@/manage/api/verify';
 
+export function readAccessDenied(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 401 || status === 403;
+}
+
 export function positiveId(v: unknown): number {
   if (typeof v !== 'string' && typeof v !== 'number') return 0;
   const n = Number(v);

@@ -168,7 +168,7 @@
         <incident-panel v-if="detailVisible && !detailLoading && (standalone || detail?.project_id === projectId)"
           :key="[projectId, standalone, detail?.id, detail?.incident_id].join('-')" :project="projectId"
           :incident-id="standalone || detail?.incident_id || 0" :alert="detail || undefined" :open="openWorkspace"
-          @changed="refreshDuty" @view="viewAlert" @follow="openIncident"/>
+          @changed="refreshDuty" @view="viewAlert" @follow="openIncident" @access-denied="loseDetailAccess"/>
         <template v-if="detail && detail.project_id === projectId">
           <alert-investigation v-if="detailVisible && !detailLoading" :key="'plot-' + detail.id"
             :alert="detail" :revision="deskRevision"/>
@@ -217,7 +217,8 @@
           <alert-diagnosis v-if="detailVisible" :key="detail.id" :alert="detail"/>
           <!-- 处理效果验证（#29 点 2/3）：显式创建验证任务并查看前后对比，
                key 随告警切换重建，退出抽屉即卸载并停止轮询。 -->
-          <alert-verification v-if="detailVisible && !detailLoading" :key="'verify-' + detail.id" :alert="detail"/>
+          <alert-verification v-if="detailVisible && !detailLoading" :key="'verify-' + detail.id" :alert="detail"
+            @access-denied="loseDetailAccess"/>
           <div v-if="isOpenState(detail.state)" class="alert-detail-actions">
             <el-space :size="10">
               <el-button v-if="!detail.acked_at" plain @click="ackAlert(detail)">确认告警</el-button>
@@ -465,7 +466,7 @@ import IncidentPanel from './components/IncidentPanel.vue';
 import AlertInvestigation from './components/AlertInvestigation.vue';
 import DutySettings from './components/DutySettings.vue';
 import TelemetryStatus from './components/TelemetryStatus.vue';
-import { caseQuery, positiveId } from './utils/incident';
+import { caseQuery, positiveId, readAccessDenied } from './utils/incident';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import AssetContextPanel from '@/pages/manage/components/AssetContext.vue';
 import AlertDiagnosis from '@/pages/manage/components/AlertDiagnosis.vue';
@@ -580,6 +581,23 @@ const detailLoading = ref(false);
 const detail = ref<AlertInstance | null>(null);
 const detailRefreshFailed = ref(false);
 
+function loseDetailAccess() {
+  if (!detailVisible.value) return;
+  navigation += 1;
+  alertRevision += 1;
+  detailVisible.value = false;
+  detailLoading.value = false;
+  detail.value = null;
+  standalone.value = 0;
+  closeVisible.value = false;
+  closing.value = null;
+  alertRows.value = [];
+  alertTotal.value = 0;
+  alertLoading.value = false;
+  coverage.value = undefined;
+  blocked.value = true;
+}
+
 // While operators wait for a diagnosis or verification, refresh the signal
 // independently. Keep the form and its own task polling mounted.
 watch(() => (detailVisible.value && !detailLoading.value && detail.value && isOpenState(detail.value.state)
@@ -600,8 +618,11 @@ watch(() => (detailVisible.value && !detailLoading.value && detail.value && isOp
         if (alertState.value && alertState.value !== alert.state) loadAlerts();
         else alertRows.value = alertRows.value.map(item => (item.id === id ? alert : item));
       } else detailRefreshFailed.value = true;
-    } catch {
-      if (active) detailRefreshFailed.value = true;
+    } catch (err) {
+      if (active && project === projectId.value && detail.value?.id === id) {
+        if (readAccessDenied(err)) loseDetailAccess();
+        else detailRefreshFailed.value = true;
+      }
     } finally {
       if (active) timer = setTimeout(refresh, delay());
     }

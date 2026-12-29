@@ -98,7 +98,10 @@ http.interceptors.response.use(
         redirectToLogin();
       }
     }
-    const rejected = new Error(message) as Error & { notified?: boolean };
+    // Let read-only views distinguish revoked access from a transient failure
+    // without passing Axios request headers or response bodies to the UI.
+    const rejected = new Error(message) as Error & { notified?: boolean; status?: number };
+    if (typeof status === 'number') rejected.status = status;
     if (!isLogin && status !== 401) {
       // 列表页原来把 5xx 吞成"暂无数据"，用户分不清"没有"和"加载失败"。
       // 这里统一提示一次，并给 Error 打标记，页面 catch 里的提示会自动让位。

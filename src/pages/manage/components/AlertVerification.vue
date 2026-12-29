@@ -142,7 +142,8 @@
       </template>
       <el-button v-if="scopeMismatch || loadError" size="small" @click="newTask">新建独立验证</el-button>
     </div>
-    <verification-history :alert="alert" :mismatch="mismatch" :revision="historyRevision" @resume="resume"/>
+    <verification-history :alert="alert" :mismatch="mismatch" :revision="historyRevision"
+      @resume="resume" @access-denied="loseAccess"/>
   </div>
 </template>
 
@@ -181,6 +182,7 @@ const pendingChange = ref(false);
 
 
 const props = defineProps<{ alert: AlertInstance }>();
+const emit = defineEmits<{ (event: 'access-denied'): void }>();
 
 // ---- 显式创建表单（预填一组通用默认；创建即开始采基线） ----
 const form = reactive({
@@ -235,7 +237,9 @@ function onSourceChange() {
 }
 
 const task = ref<VerificationTask | null>(null);
-const historyRevision = computed(() => task.value ? [task.value.id, task.value.attempt_id, task.value.status].join('-') : '');
+// Browsing an existing task leaves the shared history unchanged. Refresh it
+// on writes and when polling discovers a new attempt, status or evidence.
+const historyRevision = ref(0);
 function mismatch(current: VerificationTask) {
   if (Number(current.project_id) !== Number(props.alert.project_id) || Number(current.agent_id) !== Number(props.alert.agent_id)) return true;
   if (current.resource_id && props.alert.resource_id && current.resource_id !== props.alert.resource_id) return true;
@@ -316,6 +320,14 @@ function stopPolling() {
     pollTimer = null;
   }
 }
+function loseAccess() {
+  generation += 1;
+  stopPolling();
+  forgetVerificationTask(props.alert);
+  task.value = null;
+  description.value = '';
+  emit('access-denied');
+}
 onUnmounted(() => {
   alive = false;
   stopPolling();
@@ -329,7 +341,12 @@ async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
     const data = await verifyApi.get(taskId);
     if (!alive || request !== generation) return;
     loadError.value = '';
+    const previous = task.value;
     task.value = data.task?.id === taskId ? data.task : null;
+    if (previous?.id === taskId && (previous.attempt_id !== task.value?.attempt_id
+      || previous.status !== task.value?.status || previous.evidence_id !== task.value?.evidence_id)) {
+      historyRevision.value += 1;
+    }
     if (!task.value) loadError.value = `验证任务 #${taskId} 详情为空`;
   } catch (e: any) {
     if (!alive || request !== generation) return;
@@ -338,6 +355,7 @@ async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
       ? `验证任务 #${taskId} 不存在或已被清理`
       : `验证任务加载失败：${raw || '未知错误'}`;
     task.value = null;
+    historyRevision.value += 1;
     // 任务已被清理：同时清掉会话复访缓存，避免下次打开重复注定失败的查询。
     if (/not found/i.test(raw)) forgetVerificationTask(props.alert);
   } finally {
@@ -408,6 +426,7 @@ async function createVerification() {
     });
     if (!alive) return;
     task.value = data.task || null;
+    historyRevision.value += 1;
     description.value = '';
     if (task.value) rememberVerificationTask(props.alert, task.value.id);
     MessagePlugin.success(`验证任务 #${task.value?.id} 已创建，正在采集基线`);
@@ -431,6 +450,7 @@ async function cancelTask() {
     const data = await verifyApi.cancel(current.id, current.attempt_id, description.value.trim());
     if (!alive) return;
     task.value = data.task || current;
+    historyRevision.value += 1;
     description.value = '';
     stopPolling();
   } catch (e) {
@@ -451,6 +471,7 @@ async function retryTask() {
     const data = await verifyApi.retry(current.id, current.attempt_id, description.value.trim());
     if (!alive) return;
     task.value = data.task || current;
+    historyRevision.value += 1;
     description.value = '';
     loadError.value = '';
     schedulePoll();

@@ -11,6 +11,7 @@ import AlertVerification from './AlertVerification.vue';
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   getTask: vi.fn(),
+  history: vi.fn(),
   cancelTask: vi.fn(),
   retryTask: vi.fn(),
   metricNames: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@/manage/api', () => ({
   verifyApi: {
     create: mocks.create,
     get: mocks.getTask,
+    history: mocks.history,
     cancel: mocks.cancelTask,
     retry: mocks.retryTask,
   },
@@ -80,6 +82,7 @@ function succeededTask() {
 describe('alert verification panel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.history.mockResolvedValue({ list: [], total: 0 });
     mocks.getTask.mockResolvedValue(succeededTask());
     mocks.create.mockResolvedValue(succeededTask());
     mocks.cancelTask.mockResolvedValue(succeededTask());
@@ -136,6 +139,53 @@ describe('alert verification panel', () => {
     expect(mocks.getTask).not.toHaveBeenCalled();
     expect(mocks.metricNames).toHaveBeenCalledWith(1); // 候选目录只读拉取
     expect(wrapper.text()).toContain('创建验证');
+  });
+
+  it('回访已有任务只请求一次历史，切换到新建表单不会重载', async () => {
+    const wrapper = mountWith(baseAlert({ id: 521, verification_task_id: 77 }));
+    await flushPromises();
+    expect(mocks.getTask).toHaveBeenCalledTimes(1);
+    expect(mocks.history.mock.calls).toEqual([[521, 1]]);
+    await wrapper.findAll('button').find(b => b.text().includes('新建独立验证'))!.trigger('click');
+    await flushPromises();
+    expect(mocks.history.mock.calls).toEqual([[521, 1]]);
+    wrapper.unmount();
+  });
+
+  it('会话失去项目访问权即清空当前任务并通知抽屉', async () => {
+    const wrapper = mountWith(baseAlert({ id: 522, verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('ev_1');
+    mocks.history.mockRejectedValueOnce(Object.assign(new Error('denied'), { status: 403 }));
+    await wrapper.get('[data-testid="verification-history"] button').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('access-denied')).toHaveLength(1);
+    expect(wrapper.text()).not.toContain('ev_1');
+    wrapper.unmount();
+  });
+
+  it('轮询同一状态不产生多余历史读取，转入终态后拉取新证据', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let wrapper: VueWrapper | undefined;
+    try {
+      const running = succeededTask();
+      delete (running.task as Record<string, unknown>).evidence;
+      running.task.status = 'running';
+      running.task.evidence_id = '';
+      mocks.getTask.mockResolvedValueOnce(running).mockResolvedValueOnce(running).mockResolvedValueOnce(succeededTask());
+      wrapper = mountWith(baseAlert({ id: 523, verification_task_id: 77 }));
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(mocks.history.mock.calls).toEqual([[523, 1]]);
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(mocks.history.mock.calls).toEqual([[523, 1], [523, 1]]);
+      expect(wrapper.text()).toContain('ev_1');
+    } finally {
+      wrapper?.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it('表单无效（指标名为空）时创建按钮禁用', async () => {

@@ -24,18 +24,125 @@ function result(generatedAt: string | undefined = at) {
     }],
   };
 }
+function paginated(page: number, total = 21) {
+  const data = result();
+  data.total = total;
+  Object.assign(data.list[0], { id: 100 - page, action: `交班页 ${page}` });
+  return data;
+}
+
 function panel(mismatch = false) {
   return mount(VerificationHistory, {
-    props: { alert, revision: 'one', mismatch: () => mismatch },
+    props: { alert, revision: 1, mismatch: () => mismatch },
     global: {
       directives: { loading: () => undefined },
-      stubs: { ElButton: { template: '<button><slot /></button>' }, ElPagination: true },
+      stubs: {
+        ElButton: { template: '<button><slot /></button>' },
+        ElPagination: {
+          props: ['currentPage'],
+          emits: ['current-change'],
+          template: `<div>
+            <span data-testid="pager">{{ currentPage }}</span>
+            <button v-for="n in 3" :key="n" :data-page="n" @click="$emit('current-change', n)">{{ n }}</button>
+          </div>`,
+        },
+      },
     },
   });
 }
 
 describe('交班记录保留取证时的样本', () => {
   beforeEach(() => history.mockReset());
+
+  it('同一告警的信号更新、任务进度和手动刷新都留在接班人选中的页', async () => {
+    history.mockImplementation(async (_id: number, page: number) => paginated(page));
+    const wrapper = panel();
+    await flushPromises();
+    await wrapper.get('[data-page="2"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('交班页 2');
+    const attempt = wrapper.get<HTMLDetailsElement>('[data-testid="attempt"]');
+    attempt.element.open = true;
+    await wrapper.setProps({ alert: { ...alert, state: 'firing' } });
+    await flushPromises();
+    await wrapper.setProps({ revision: 2 });
+    await flushPromises();
+    await wrapper.get('.history-head button').trigger('click');
+    await flushPromises();
+    expect(history.mock.calls).toEqual([[2, 1], [2, 2], [2, 2], [2, 2], [2, 2]]);
+    expect(wrapper.get('[data-testid="pager"]').text()).toBe('2');
+    expect(wrapper.text()).toContain('交班页 2');
+    expect(wrapper.get<HTMLDetailsElement>('[data-testid="attempt"]').element.open).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('切页未完成时收到信号更新，不会抢回第一页或重复请求', async () => {
+    let finish!: (data: ReturnType<typeof paginated>) => void;
+    history.mockResolvedValueOnce(paginated(1))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const wrapper = panel();
+    await flushPromises();
+    await wrapper.get('[data-page="2"]').trigger('click');
+    await wrapper.setProps({ alert: { ...alert } });
+    finish(paginated(2));
+    await flushPromises();
+    expect(history.mock.calls).toEqual([[2, 1], [2, 2]]);
+    expect(wrapper.text()).toContain('交班页 2');
+    wrapper.unmount();
+  });
+
+  it('较早的后台刷新晚到时不能覆盖新一页', async () => {
+    let finish!: (data: ReturnType<typeof paginated>) => void;
+    history.mockResolvedValueOnce(paginated(1))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(paginated(2));
+    const wrapper = panel();
+    await flushPromises();
+    await wrapper.setProps({ alert: { ...alert } });
+    await wrapper.get('[data-page="2"]').trigger('click');
+    await flushPromises();
+    finish(paginated(1));
+    await flushPromises();
+    expect(wrapper.text()).toContain('交班页 2');
+    wrapper.unmount();
+  });
+
+  it('重查时末页已经消失，回到现存最后一页', async () => {
+    history.mockResolvedValueOnce(paginated(1)).mockResolvedValueOnce(paginated(3))
+      .mockResolvedValueOnce({ total: 14, list: [] })
+      .mockResolvedValueOnce(paginated(2, 14));
+    const wrapper = panel();
+    await flushPromises();
+    await wrapper.get('[data-page="3"]').trigger('click');
+    await flushPromises();
+    await wrapper.setProps({ alert: { ...alert } });
+    await flushPromises();
+    expect(history.mock.calls).toEqual([[2, 1], [2, 3], [2, 3], [2, 2]]);
+    expect(wrapper.text()).toContain('交班页 2');
+    wrapper.unmount();
+  });
+
+  it('当前页读取失败时清空证据，恢复后重查原页，切换告警才从第一页开始', async () => {
+    history.mockResolvedValueOnce(paginated(1)).mockResolvedValueOnce(paginated(2))
+      .mockRejectedValueOnce(new Error('denied'))
+      .mockResolvedValueOnce(paginated(2)).mockResolvedValueOnce({ total: 0, list: [] });
+    const wrapper = panel();
+    await flushPromises();
+    await wrapper.get('[data-page="2"]').trigger('click');
+    await flushPromises();
+    await wrapper.setProps({ alert: { ...alert } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="attempt"]').exists()).toBe(false);
+    expect(wrapper.get('[role="status"]').text()).toContain('历史加载失败');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(history).toHaveBeenLastCalledWith(2, 2);
+    await wrapper.setProps({ alert: { ...alert, id: 56 } });
+    await flushPromises();
+    expect(history).toHaveBeenLastCalledWith(56, 1);
+    expect(wrapper.text()).not.toContain('交班页');
+    wrapper.unmount();
+  });
 
   it('交班时对旧服务归档的分段 P95 明示统计范围', async () => {
     const data = result();
@@ -119,6 +226,33 @@ describe('交班记录保留取证时的样本', () => {
     expect(wrapper.text()).toContain('目标待核对');
     expect(wrapper.text()).not.toContain('sample-4');
     expect(wrapper.find('time').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([401, 403, 503])('读取失败清除列表，仅凭明确权限状态关闭抽屉，HTTP %i', async status => {
+    history.mockResolvedValueOnce(result()).mockRejectedValueOnce(Object.assign(new Error('read'), { status }));
+    const wrapper = panel();
+    await flushPromises();
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="attempt"]').exists()).toBe(false);
+    expect(wrapper.emitted('access-denied')?.length ?? 0).toBe(status === 503 ? 0 : 1);
+    wrapper.unmount();
+  });
+
+  it('旧项目迟到的拒绝不能关闭新项目的记录', async () => {
+    let deny!: (reason: unknown) => void;
+    const next = result();
+    next.list[0].project_id = 7;
+    history.mockImplementationOnce(() => new Promise((_resolve, reject) => { deny = reject; }))
+      .mockResolvedValueOnce(next);
+    const wrapper = panel();
+    await wrapper.setProps({ alert: { ...alert, project_id: 7 } });
+    await flushPromises();
+    deny(Object.assign(new Error('earlier request'), { status: 403 }));
+    await flushPromises();
+    expect(wrapper.emitted('access-denied')).toBeUndefined();
+    expect(wrapper.find('[data-testid="attempt"]').exists()).toBe(true);
     wrapper.unmount();
   });
 
