@@ -48,7 +48,7 @@
           size="small" @click="begin('reopen')">重开故障</el-button>
         <el-form v-if="form" class="editor" label-position="top" :disabled="saving || busy"
           @submit.prevent="submit(form)">
-          <strong>{{ dutyVerbs[form.action] }}</strong>
+          <strong data-testid="incident-edit-target">{{ dutyVerbs[form.action] }} · 故障 #{{ record.id }}</strong>
           <div v-if="conflict" role="status" class="draft-notice" data-testid="handoff-conflict">
             <strong>故障记录已变更，草稿尚未提交。</strong>
             <template v-if="canContinue">

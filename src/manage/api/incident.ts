@@ -48,6 +48,8 @@ export interface IncidentListItem extends Incident {
 }
 export interface IncidentEvent {
   id: number;
+  project_id?: number;
+  incident_id?: number;
   action: string;
   actor_id: number;
   actor_name: string;

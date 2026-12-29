@@ -102,6 +102,7 @@ describe('交班草稿与信号后台刷新', () => {
 
   it('处置说明按服务端 Unicode 字符数校验，超过 1024 字保留输入并阻止提交', async () => {
     await button('添加处置记录').trigger('click');
+    expect(wrapper.get('[data-testid="incident-edit-target"]').text()).toBe('处置记录 · 故障 #9');
     const note = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="处置说明"]');
     expect(note.attributes('maxlength')).toBeUndefined();
     const value = '𠮷'.repeat(1024);

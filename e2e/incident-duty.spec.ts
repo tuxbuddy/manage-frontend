@@ -272,6 +272,25 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await neighbors.getByRole('button', { name: /ctr-B/ }).click();
   await expect(page.getByTestId('incident-panel')).toContainText(`故障 #${related.incident_id}`);
   await expect(page).toHaveURL(new RegExp(`alert_id=${sibling.id}(&|$)`));
+  // Read the original signal's disposition across both the split and the
+  // earlier merge. Following the inverse edge must not open an endless loop.
+  const toggle = panel.getByRole('button', { name: /处置.*条告警/ });
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  const timeline = panel.getByTestId('incident-timeline');
+  const linkTo = (id?: number) => timeline.getByRole('button', { name: `故障 #${id} 的记录`, exact: true });
+  const reference = timeline.getByTestId('related-history');
+  await linkTo(selected.incident_id).click();
+  await expect(reference).toContainText('只读');
+  await expect(linkTo(related.incident_id)).toHaveCount(0);
+  await linkTo(sibling.incident_id).click();
+  await expect(timeline).toContainText('其他值班同事先结束了候选故障');
+  await expect(linkTo(selected.incident_id)).toHaveCount(0);
+  await reference.getByRole('button', { name: `返回故障 #${selected.incident_id}` }).click();
+  await expect(linkTo(sibling.incident_id)).toHaveCount(1);
+  await reference.getByRole('button', { name: '收起记录' }).click();
+  await expect(timeline).toContainText('不同发布批次，拆分跟进');
+  await expect(linkTo(selected.incident_id)).toHaveCount(1);
+  await expect(page).toHaveURL(new RegExp(`alert_id=${sibling.id}(&|$)`));
   await page.locator('.el-drawer__close-btn').click();
   await page.getByRole('tab', { name: '值班策略' }).click();
   await page.getByLabel('项目值班组').fill('应用值班');

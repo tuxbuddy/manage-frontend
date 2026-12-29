@@ -111,3 +111,182 @@ describe('交接时间线增量阅读', () => {
     wrapper.unmount();
   });
 });
+
+// Simulate a split after repeated merges. The link to the earliest incident
+// lives on page two. Returning to it must not lose the already loaded page.
+function relatedPage(id: number, targets: number[], more = false, first = 60): IncidentDetail {
+  const detail = batch(targets.map((_, index) => first - index), more, id);
+  detail.events.forEach((item, index) => {
+    item.action = 'merge';
+    item.related_id = targets[index] || undefined;
+  });
+  return detail;
+}
+
+type Mounted = ReturnType<typeof show>;
+async function press(wrapper: Mounted, label: string) {
+  const action = wrapper.findAll('button').find(node => node.text() === label);
+  expect(action, label).toBeDefined();
+  await action!.trigger('click');
+  await flushPromises();
+}
+
+const trail = (wrapper: Mounted) => wrapper.get('[data-testid="related-history"]');
+const rootLink = '故障 #3 的记录';
+const older = '加载更早记录';
+const denied = () => Object.assign(new Error('denied'), { status: 403 });
+
+async function goToFirst() {
+  api.detail.mockResolvedValueOnce(relatedPage(3, [5, 0], true))
+    .mockResolvedValueOnce(relatedPage(3, [1], false, 22))
+    .mockResolvedValueOnce(relatedPage(1, [3], false, 7));
+  const wrapper = show();
+  await press(wrapper, rootLink);
+  await press(wrapper, older);
+  await press(wrapper, '故障 #1 的记录');
+  return wrapper;
+}
+
+describe('从拆分后的时间线追溯多次合并', () => {
+  beforeEach(() => { api.detail.mockReset(); api.warning.mockReset(); });
+
+  it('只读逐层回看、拒绝循环引用，刷新和返回均保留旧页', async () => {
+    const wrapper = await goToFirst();
+    expect(trail(wrapper).text()).toContain('故障 #1');
+    expect(trail(wrapper).text()).toContain('只读');
+    expect(wrapper.text()).not.toContain(rootLink);
+    await wrapper.setProps({ detail: batch([12, 11, 9], true) });
+    expect(trail(wrapper).text()).toContain('故障 #1');
+    api.detail.mockResolvedValueOnce(relatedPage(3, [5, 0, 0], true, 61));
+    await press(wrapper, '返回故障 #3');
+    expect(api.detail).toHaveBeenLastCalledWith(1, 3);
+    expect(wrapper.text()).toContain('处置 22');
+    expect(wrapper.text()).toContain('故障 #1 的记录');
+    expect(wrapper.text()).not.toContain('故障 #5 的记录');
+    expect(wrapper.text()).not.toContain(older);
+    await press(wrapper, '收起记录');
+    expect(wrapper.text()).toContain('处置 12');
+    expect(wrapper.text()).toContain(older);
+    wrapper.unmount();
+  });
+
+  it('切换到关联故障再收起后仍可看根时间线的第二页', async () => {
+    const wrapper = show();
+    api.detail.mockResolvedValueOnce(relatedPage(5, [4], false, 3)).mockResolvedValueOnce(relatedPage(4, [5]));
+    await press(wrapper, older);
+    await press(wrapper, '故障 #4 的记录');
+    await wrapper.setProps({ detail: batch([12, 11, 9], true) });
+    await press(wrapper, '收起记录');
+    expect(wrapper.text()).toContain('故障 #4 的记录');
+    expect(wrapper.text()).not.toContain(older);
+    wrapper.unmount();
+  });
+
+  it('深层返回前重新核权，撤权不从缓存显示任何一层', async () => {
+    const wrapper = await goToFirst();
+    api.detail.mockRejectedValueOnce(denied());
+    await press(wrapper, '返回故障 #3');
+    expect(wrapper.findAll('article')).toHaveLength(0);
+    expect(wrapper.find('[data-testid="related-history"]').exists()).toBe(false);
+    expect(wrapper.emitted('access-denied')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('深层翻页时撤权也清空根时间线', async () => {
+    const wrapper = show();
+    api.detail.mockResolvedValueOnce(relatedPage(3, [5], true)).mockRejectedValueOnce(denied());
+    await press(wrapper, rootLink);
+    await press(wrapper, older);
+    expect(api.detail).toHaveBeenLastCalledWith(1, 3, undefined, 60);
+    expect(wrapper.findAll('article')).toHaveLength(0);
+    expect(wrapper.emitted('access-denied')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('返回请求完成前收起面板，迟到的响应不会再次打开关联记录', async () => {
+    const wrapper = await goToFirst();
+    let receive!: (value: IncidentDetail) => void;
+    api.detail.mockImplementationOnce(() => new Promise(resolve => { receive = resolve; }));
+    await press(wrapper, '返回故障 #3');
+    await press(wrapper, '收起记录');
+    receive(relatedPage(3, [5, 0], false, 99));
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('处置 99');
+    expect(wrapper.text()).toContain('处置 11');
+    wrapper.unmount();
+  });
+
+  it('关联层收起后收到同一项目的撤权通知也清空原时间线', async () => {
+    const wrapper = await goToFirst();
+    let reject!: (err: Error) => void;
+    api.detail.mockImplementationOnce(() => new Promise((_, failure) => { reject = failure; }));
+    await press(wrapper, '返回故障 #3');
+    await press(wrapper, '收起记录');
+    reject(denied());
+    await flushPromises();
+    expect(wrapper.findAll('article')).toHaveLength(0);
+    expect(wrapper.emitted('access-denied')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('旧故障撤权结果不覆盖新项目', async () => {
+    const wrapper = show();
+    let reject!: (err: Error) => void;
+    api.detail.mockImplementationOnce(() => new Promise((_, failure) => { reject = failure; }));
+    await press(wrapper, rootLink);
+    await wrapper.setProps({ detail: batch([28], false, 5, 9) });
+    reject(denied());
+    await flushPromises();
+    expect(wrapper.emitted('access-denied')).toBeUndefined();
+    expect(wrapper.text()).toContain('处置 28');
+    wrapper.unmount();
+  });
+
+  it('项目切换不接收旧项目的关联详情', async () => {
+    const wrapper = show();
+    let receive!: (value: IncidentDetail) => void;
+    api.detail.mockImplementationOnce(() => new Promise(resolve => { receive = resolve; }));
+    await press(wrapper, rootLink);
+    await wrapper.setProps({ detail: batch([50], false, 5, 4) });
+    receive(relatedPage(3, [5]));
+    await flushPromises();
+    expect(wrapper.findAll('article')).toHaveLength(1);
+    expect(wrapper.text()).toContain('处置 50');
+    expect(wrapper.text()).not.toContain('处置 60');
+    wrapper.unmount();
+  });
+
+  it.each(['project_id', 'incident_id', 'id'])('关联事件自身的 %s 与范围不符时保留原面板', async field => {
+    const wrapper = show();
+    const doc = relatedPage(3, [5, 0]);
+    Object.assign(doc.events[1], { [field]: field === 'id' ? 60 : 7 });
+    api.detail.mockResolvedValueOnce(doc);
+    await press(wrapper, rootLink);
+    expect(api.warning).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).not.toContain('处置 60');
+    expect(wrapper.text()).toContain('处置 11');
+    wrapper.unmount();
+  });
+
+  it('根时间线完全换页后，不把没有可见关联的旧内容当作当前结果', async () => {
+    const wrapper = await goToFirst();
+    await wrapper.setProps({ detail: batch([99, 96, 75], true) });
+    expect(wrapper.find('[data-testid="related-history"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('处置 99');
+    wrapper.unmount();
+  });
+});
+
+describe('系统恢复原因', () => {
+  it.each([['observed', '已观测到连续正常样本'], ['upstream', '上游已报告恢复']])(
+    '只有系统的 resolved 事件翻译 %s，用户原话不改', async (raw, text) => {
+      const detail = batch([6, 5, 4, 3], false);
+      const actions = ['resolved', 'note', 'closed', 'resolved'];
+      detail.events.forEach((e, i) => Object.assign(e, { note: raw, action: actions[i], actor_id: i === 0 ? 0 : 8 }));
+      const wrapper = show();
+      await wrapper.setProps({ detail });
+      expect(wrapper.findAll('article p').map(p => p.text())).toEqual([text, raw, raw, raw]);
+      wrapper.unmount();
+    },
+  );
+});
