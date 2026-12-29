@@ -59,7 +59,7 @@ export function evidenceWarning(task: VerificationTask) {
 }
 
 function formatValue(n: number, compact: boolean, reported = '') {
-  if (compact || (n !== 0 && Math.abs(n) < 0.01)) return String(Number(n.toPrecision(6)));
+  if ((compact && !reported) || (n !== 0 && Math.abs(n) < 0.01)) return String(Number(n.toPrecision(6)));
   return !reported && Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2);
 }
 

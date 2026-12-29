@@ -84,7 +84,7 @@
           <p v-if="reportedScope(s, task)" data-testid="reported-quantile">{{ s.name }} · {{ reportedScope(s, task) }}</p>
         </div>
         <p v-if="review" role="status" class="alert-verify__warning" data-testid="verification-warning">{{ review }}</p>
-        <el-descriptions :column="2" border size="small">
+        <el-descriptions class="alert-verify__details" :column="2" border size="small">
           <el-descriptions-item label="本轮处置" :span="2">{{ task.action || '未填写' }}</el-descriptions-item>
           <el-descriptions-item label="操作者">{{ task.operator_name || '未记录' }}</el-descriptions-item>
           <el-descriptions-item label="轮次">{{ task.attempt_id }}</el-descriptions-item>
@@ -467,9 +467,41 @@ async function retryTask() {
 
 <style lang="less" scoped>
 .alert-verify {
+  container-type: inline-size;
   margin-top: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+// Display one label/value pair per line on narrow drawers, including when
+// the desktop viewport is wide but the verification panel itself is not.
+@container (max-width: 540px) {
+  .alert-verify__details :deep(.el-descriptions__table) {
+    display: block;
+  }
+
+  .alert-verify__details :deep(tbody) {
+    display: block;
+    border-top: 1px solid var(--el-border-color-lighter);
+    border-left: 1px solid var(--el-border-color-lighter);
+  }
+
+  .alert-verify__details :deep(tr) {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr);
+  }
+
+  .alert-verify__details :deep(.el-descriptions__cell) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    border-top: none;
+    border-left: none;
+  }
+
+  .alert-verify__details :deep(.el-descriptions__label) {
+    white-space: nowrap;
+  }
 }
 
 .alert-verify__title {

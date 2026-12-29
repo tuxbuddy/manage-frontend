@@ -122,6 +122,7 @@ details { border-top: 1px solid var(--el-border-color-lighter); padding: 10px 0;
 summary { cursor: pointer; line-height: 1.7; }
 summary > span { margin-right: 12px; }
 .name { font-weight: 600; }
+summary b { display: inline-block; white-space: nowrap; }
 summary div { padding-left: 14px; }
 .body { background: var(--el-fill-color-lighter); padding: 6px 14px; margin-top: 8px; border-radius: 6px; }
 .comparison { margin: 8px 0; line-height: 1.65; font-variant-numeric: tabular-nums; }

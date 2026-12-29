@@ -54,7 +54,7 @@ describe('交班记录保留取证时的样本', () => {
     await flushPromises();
     expect(wrapper.get('[data-testid="attempt"] summary').text()).toContain('采样统计达标');
     expect(wrapper.text()).not.toContain('已改善');
-    expect(wrapper.text()).toContain('4 个分段 P95 · 均值 18 · 最高 71');
+    expect(wrapper.text()).toContain('4 个分段 P95 · 均值 18.00 · 最高 71.00');
     expect(wrapper.text()).toContain('整窗 P95');
     wrapper.unmount();
     const unrelated = panel(true);
