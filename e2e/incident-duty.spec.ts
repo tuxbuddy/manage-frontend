@@ -201,6 +201,40 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
     await expect(panel.getByTestId('incident-timeline')).toContainText(note);
   };
   const sibling = (await list()).find(a => a.target_value === 'ctr-B')!;
+  // The other operator ends the source while the drawer is checking it.
+  // Delay only the outgoing GET. Both writes and the response are real.
+  const peers = panel.getByTestId('candidate-incident');
+  const sourcePath = `${project}/incidents/${sibling.incident_id}`;
+  const source = (await api(sourcePath)).incident;
+  const login = await api('auth/login', { username: operator, password: memberPass }, {});
+  const peerAuth = { Authorization: `Bearer ${login.token}` };
+  const claim = await api(`${sourcePath}/actions`, { action: 'claim', version: source.version }, peerAuth);
+  expect(claim.owner_id).toBe(member.id);
+  await expect(peers).toHaveCount(1);
+  await expect(peers).toContainText(`告警 #${sibling.id}`);
+  const sourceURL = new URL(url(sourcePath));
+  let closedVersion = 0;
+  await page.route(u => u.pathname === sourceURL.pathname, async route => {
+    try {
+      const closed = await api(`${sourcePath}/actions`, {
+        action: 'close', version: claim.version, note: '其他值班同事先结束了候选故障',
+      }, peerAuth);
+      closedVersion = closed.version;
+    } finally {
+      await route.continue();
+    }
+  }, { times: 1 });
+  const sourceCheck = page.waitForResponse(r => new URL(r.url()).pathname === sourceURL.pathname && r.ok());
+  await peers.getByRole('button', { name: `合并故障 #${sibling.incident_id}` }).click();
+  const snapshot = (await (await sourceCheck).json()).data.incident;
+  expect(snapshot.status).toBe('closed');
+  expect(snapshot.version).toBe(closedVersion);
+  await expect(peers).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: '确认合并' })).toHaveCount(0);
+  expect((await api(path)).alerts).toHaveLength(1);
+  await api(`${sourcePath}/actions`, { action: 'reopen', version: closedVersion, note: '复查关联证据' }, peerAuth);
+  await panel.getByRole('button', { name: '刷新记录' }).click();
+  await expect(peers).toHaveCount(1);
   await panel.getByRole('button', { name: `合并故障 #${sibling.incident_id}` }).click();
   await submit('合并', '同一节点，先合并调查');
   await expect(panel.getByTestId('member-alert')).toHaveCount(2);

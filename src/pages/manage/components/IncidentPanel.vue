@@ -31,7 +31,7 @@
       <el-alert v-if="failed" type="warning" :closable="false" title="以下为上次读取的记录，请刷新。"/>
       <button type="button" class="expand" :aria-expanded="expanded" @click="expanded = !expanded">
         {{ expanded ? '收起处置面板' : '展开处置与交接' }} · {{ detail.alerts.length }} 条告警
-        · {{ detail.candidates.length }} 条候选关联 · {{ dutySource[record.assignment_source] }}
+        · {{ candidates.length }} 个候选关联故障 · {{ dutySource[record.assignment_source] }}
       </button>
       <div v-if="expanded" class="workspace">
         <div v-if="record.status === 'open'" class="actions">
@@ -85,15 +85,20 @@
           <el-button v-if="detail.can_manage && detail.alerts.length > 1 && record.status === 'open'" link type="primary"
             @click="begin('split', a)">拆分</el-button>
         </div>
-        <template v-if="detail.candidates?.length">
+        <template v-if="candidates.length">
           <h4>候选关联</h4>
-          <p>同项目、同一节点与资源，触发时间相差不超过 10 分钟。最多展示 30 条，需要核实共同原因。</p>
-          <div v-for="a in detail.candidates" :key="a.id" class="row sub">
-            <span class="owner">#{{ a.id }} · {{ a.rule_name || a.kind }} · {{ a.target_value || a.resource_id }}
-              <small>{{ formatTime(a.fired_at) }}</small></span>
-            <el-button link type="primary" @click="$emit('view', a.id)">核对告警</el-button>
-            <el-button v-if="a.incident_id && detail.can_manage" link type="primary"
-              :disabled="busy || saving" @click="begin('merge', a)">合并故障 #{{ a.incident_id }}</el-button>
+          <p>同项目、同节点、同资源，触发时间前后 10 分钟。每个未结束故障展示最近触发的匹配告警，最多 30 个故障。合并前请核实共同原因。</p>
+          <div v-for="a in candidates" :key="a.incident_id" class="row sub" data-testid="candidate-incident">
+            <span class="owner">
+              <b class="peer-title">故障 #{{ a.incident_id }} · 告警 #{{ a.id }}</b>
+              {{ a.rule_name || a.kind }} · {{ a.target_value || a.resource_id }}
+              <small>触发于 {{ formatTime(a.fired_at) }}</small>
+            </span>
+            <div class="actions peer-actions">
+              <el-button link type="primary" @click="$emit('view', a.id)">核对告警</el-button>
+              <el-button v-if="a.incident_id && detail.can_manage" link type="primary"
+                :disabled="busy || saving || failed" @click="begin('merge', a)">合并故障 #{{ a.incident_id }}</el-button>
+            </div>
           </div>
         </template>
         <h4>处置时间线</h4>
@@ -112,7 +117,7 @@ import { formatTime } from '@/manage/format';
 import { manageApi, type AlertInstance, type ProjectMember } from '@/manage/api';
 import { dutyApi, type DutyAction, type IncidentDetail } from '@/manage/api/incident';
 import { notifyError } from '@/manage/notify';
-import { dutySource, dutyVerbs } from '../utils/incident';
+import { dutySource, dutyVerbs, incidentCandidates, matchesMergeSource } from '../utils/incident';
 import { stateLabel } from '../utils/alert-signal';
 import DeliveryLog from './DeliveryLog.vue';
 import IncidentTimeline from './IncidentTimeline.vue';
@@ -126,6 +131,7 @@ const emit = defineEmits<{
 const router = useRouter();
 const detail = ref<IncidentDetail>();
 const record = computed(() => detail.value?.incident);
+const candidates = computed(() => incidentCandidates(detail.value, props.alert?.id));
 const expanded = ref(!!props.open);
 const manualLink = ref('');
 const busy = ref(false);
@@ -204,8 +210,13 @@ async function begin(action: DutyAction['action'], alert?: AlertInstance) {
     if (action === 'merge' && alert?.incident_id) {
       const source = await dutyApi.detail(props.project, alert.incident_id, alert.id);
       if (token !== editing) return;
-      if (source.incident.status !== 'open' || !source.alerts.some(a => a.id === alert.id)) {
-        ElMessage.warning('候选故障已结束或告警归属已变化，请核对原记录');
+      if (!matchesMergeSource(alert, source)) {
+        ElMessage.warning('候选故障已结束或告警归属已变化，正在刷新候选关联');
+        await load();
+        return;
+      }
+      if (source.incident.owner_id && !source.can_manage) {
+        ElMessage.warning('候选故障已有其他负责人，请联系对方核实');
         return;
       }
       input.related_id = source.incident.id;
@@ -284,4 +295,11 @@ p, small { color: var(--el-text-color-secondary); margin: 6px 0; }
 small { display: block; }
 .editor { background: var(--el-fill-color-lighter); padding: 14px; border-radius: 8px; display: grid; gap: 10px; margin-top: 12px; }
 .editor .el-form-item { margin-bottom: 0; }
+.peer-title { display: block; color: var(--el-text-color-primary); margin-bottom: 2px; }
+@media (max-width: 540px) {
+  .sub { gap: 0 12px; padding-block: 10px; }
+  .sub .owner { flex-basis: 100%; min-width: 0; }
+  .peer-actions { gap: 6px 18px; }
+  .peer-actions .el-button { min-height: 32px; white-space: normal; }
+}
 </style>

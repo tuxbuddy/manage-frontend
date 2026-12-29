@@ -1,4 +1,4 @@
-import type { Plot, PlotPoint } from '@/manage/api/incident';
+import type { IncidentDetail, Plot, PlotPoint } from '@/manage/api/incident';
 import type { AlertInstance } from '@/manage/api/alerts';
 import type { VerificationTask } from '@/manage/api/verify';
 
@@ -6,6 +6,32 @@ export function positiveId(v: unknown): number {
   if (typeof v !== 'string' && typeof v !== 'number') return 0;
   const n = Number(v);
   return /^[1-9]\d*$/.test(String(v)) && Number.isSafeInteger(n) ? n : 0;
+}
+
+// Preserve the server's fired_at / id ordering, including sub-millisecond ties.
+// During a rolling upgrade an older replica can still return several alerts
+// for the same incident. Never offer the same merge twice.
+export function incidentCandidates(detail?: IncidentDetail, alertId?: number): AlertInstance[] {
+  if (detail?.incident.status !== 'open') return [];
+  const { id, project_id: project } = detail.incident;
+  const anchor = alertId ? detail.alerts.find(a => a.id === alertId) : detail.alerts[0];
+  if (!anchor?.resource_id || !positiveId(anchor.agent_id) || anchor.incident_id !== id || anchor.project_id !== project) return [];
+  const seen = new Set<number>([id]);
+  return (detail.candidates ?? []).filter(row => {
+    const peer = positiveId(row.incident_id);
+    if (!peer || !positiveId(row.id) || seen.has(peer) || row.project_id !== project
+      || row.agent_id !== anchor.agent_id || row.resource_id !== anchor.resource_id) return false;
+    seen.add(peer);
+    return true;
+  });
+}
+
+export function matchesMergeSource(row: AlertInstance, source: IncidentDetail): boolean {
+  const { incident, alerts } = source;
+  return incident.status === 'open' && !!positiveId(row.incident_id) && incident.id === row.incident_id
+    && incident.project_id === row.project_id && !!positiveId(incident.version)
+    && alerts.some(a => a.id === row.id && a.incident_id === incident.id && a.project_id === incident.project_id
+      && a.agent_id === row.agent_id && a.resource_id === row.resource_id);
 }
 
 export function relatesToAlert(a: AlertInstance, task: VerificationTask) {
