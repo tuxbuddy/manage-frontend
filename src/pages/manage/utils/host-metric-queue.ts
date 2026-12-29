@@ -44,7 +44,8 @@ function queueFields(value: unknown): value is QueueFields {
 export interface HostQueueSnapshot {
   heartbeat: number;
   offline: boolean;
-  queue: QueueFields;
+  age: number;
+  queue?: QueueFields;
 }
 
 // Omitted blocks are normal for older or disabled collectors. An ambiguous,
@@ -55,14 +56,16 @@ export function readHostQueue(
   if (!status || status.agent_id !== agentId || (status.project_id !== undefined && status.project_id !== projectId)) {
     throw new Error('Mismatched agent or project');
   }
+  const stamp = status.project_id === projectId && timestamp(status.last_heartbeat_at)
+    && count(status.heartbeat_age_sec) && ['online', 'offline'].includes(status.online)
+    ? { heartbeat: status.last_heartbeat_at, age: status.heartbeat_age_sec, offline: status.online === 'offline' }
+    : undefined;
   const stats = status.persistence_stats;
-  if (stats === undefined) return undefined;
+  if (stats === undefined) return stamp;
   if (!Array.isArray(stats)) throw new Error('Invalid persistence block');
   const found = stats.filter((entry) => record(entry) && entry.mechanism === 'host_metrics');
-  if (!found.length) return undefined;
+  if (!found.length) return stamp;
   const [queue] = found;
-  if (status.project_id !== projectId || found.length !== 1 || !queueFields(queue)
-    || !timestamp(status.last_heartbeat_at) || !count(status.heartbeat_age_sec)
-    || !['online', 'offline'].includes(status.online)) throw new Error('Unverified host queue');
-  return { queue, heartbeat: status.last_heartbeat_at, offline: status.online !== 'online' };
+  if (!stamp || found.length !== 1 || !queueFields(queue)) throw new Error('Unverified host queue');
+  return { ...stamp, queue };
 }

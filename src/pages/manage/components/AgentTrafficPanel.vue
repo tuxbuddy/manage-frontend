@@ -14,6 +14,11 @@
     <p v-if="waiting" role="status" class="notice">
       有 {{ waiting }} 个请求正在等待处理。刷新后若仍有排队，先检查数据库长事务和写入耗时。
     </p>
+    <p v-if="heartbeatRefusals" class="notice" data-testid="heartbeat-refusals">
+      本副本启动以来拒绝心跳 {{ heartbeatRefusals }} 次。<template v-if="traffic.heartbeat.last_refusal">最近一次
+        <time :datetime="traffic.heartbeat.last_refusal">{{ formatTime(traffic.heartbeat.last_refusal) }}</time>。</template>
+      计数覆盖本副本，无法定位具体节点。请核对节点心跳与采样时间，以及各副本的排队情况。
+    </p>
     <details>
       <summary>启动以来拒绝 {{ rejected }} 个请求 · 查看等待与拒绝记录</summary>
       <p>数据库已打开 {{ traffic.open }} 个连接，累计等待 {{ traffic.pool_waits_total }} 次，共 {{ traffic.pool_wait_ms_total }} 毫秒。连接等待包含本副本的其他业务。</p>
@@ -46,6 +51,7 @@ const lanes = computed(() => [
   { name: '节点心跳', data: props.traffic.heartbeat },
   { name: '运维任务拉取', data: props.traffic.task_pull },
 ]);
+const heartbeatRefusals = computed(() => props.traffic.heartbeat.timeouts_total + props.traffic.heartbeat.full_total);
 const waiting = computed(() => lanes.value.reduce((n, { data }) => n + data.waiting, 0));
 const rejected = computed(() => lanes.value.reduce((n, { data }) => n + data.timeouts_total + data.full_total, 0));
 </script>

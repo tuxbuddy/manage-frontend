@@ -58,6 +58,55 @@ describe('主机指标心跳快照', () => {
     expect(w.text()).not.toContain(formatTime(pending.oldest_at));
   });
 
+  it('在线状态由服务端判断，显示查询时的心跳年龄，下一次刷新撤下旧警示', async () => {
+    runtimeStatus.mockResolvedValueOnce(state({ online: 'offline', heartbeat_age_sec: 38 }))
+      .mockResolvedValueOnce(state({ online: 'online', heartbeat_age_sec: 122 }));
+    const wrapper = render();
+    await flushPromises();
+    const offline = wrapper.get('[data-testid="host-offline"]').text();
+    expect(offline).toContain('控制面判为离线');
+    expect(offline).toContain('当前积压未知');
+    expect(offline).toContain('核对');
+    expect(wrapper.text()).toContain('查询时距上次心跳 38 秒');
+    expect(wrapper.text()).toContain('上次快照已达容量告警水位');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="host-offline"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('查询时距上次心跳 122 秒');
+    expect(wrapper.text()).not.toContain('38 秒');
+    wrapper.unmount();
+  });
+
+  it('旧版未上报队列时仍可核对同项目心跳，缺少归属时隐藏时间与状态', async () => {
+    runtimeStatus.mockResolvedValueOnce(state({ online: 'offline', persistence_stats: undefined }))
+      .mockResolvedValueOnce(state({ project_id: undefined, persistence_stats: undefined }));
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.text()).toContain('查询时距上次心跳 12 秒');
+    expect(wrapper.text()).toContain('控制面判为离线');
+    expect(wrapper.text()).toContain('心跳未提供');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('查询时距上次心跳');
+    expect(wrapper.text()).not.toContain('控制面判为离线');
+    wrapper.unmount();
+  });
+
+  it('刷新失败后清除上次心跳和旧离线状态', async () => {
+    runtimeStatus.mockResolvedValueOnce(state({ online: 'offline', heartbeat_age_sec: 743 }))
+      .mockRejectedValueOnce(new Error('denied'));
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.text()).toContain('查询时距上次心跳 743 秒');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('无法核实');
+    expect(wrapper.text()).not.toContain('743 秒');
+    expect(wrapper.text()).not.toContain('控制面判为离线');
+    expect(wrapper.text()).not.toContain(formatTime(1798432550));
+    wrapper.unmount();
+  });
+
   it('离线仅展示历史快照，磁盘降级、丢弃和淘汰单列', async () => {
     runtimeStatus.mockResolvedValue(state({
       online: 'offline', heartbeat_age_sec: 7230,

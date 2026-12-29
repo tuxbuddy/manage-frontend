@@ -2,18 +2,20 @@
   <section class="host-queue" data-testid="host-queue" aria-label="主机指标上报">
     <header>
       <strong>主机指标上报</strong>
-      <span v-if="snapshot" class="stamp">心跳快照 · {{ formatTime(snapshot.heartbeat) }}</span>
+      <span v-if="snapshot" class="stamp">心跳快照 · {{ formatTime(snapshot.heartbeat) }} · 查询时距上次心跳 {{ snapshot.age }} 秒（按留存时间）</span>
       <el-button :loading="loading" type="primary" link size="small" @click="refresh++">刷新队列</el-button>
     </header>
     <div role="status" aria-live="polite">
       <p v-if="loading">正在读取节点心跳…</p>
       <p v-else-if="failed" class="notice">无法核实该节点的队列状态，请检查项目权限或重新选择节点。</p>
-      <p v-else-if="!snapshot || !queue">心跳未提供主机指标队列，请确认 Agent 版本和指标采集开关。</p>
-      <template v-else>
-        <p v-if="snapshot.offline" class="notice" data-testid="host-offline">节点离线，仅显示上次心跳，当前积压未知。</p>
+      <p v-else-if="snapshot?.offline" class="notice" data-testid="host-offline">
+        控制面判为离线，当前积压未知。请核对最近采样、节点状态和心跳拒绝记录，再判断主机是否停机。
+      </p>
+      <p v-if="!loading && !failed && !queue">心跳未提供主机指标队列，请确认 Agent 版本和指标采集开关。</p>
+      <template v-if="snapshot && queue">
         <div class="facts">
           <div>
-            <span>{{ disk ? '磁盘队列' : '内存队列' }} · 待确认</span>
+            <span>{{ snapshot.offline ? '上次快照 · ' : '' }}{{ disk ? '磁盘队列' : '内存队列' }} · 待确认</span>
             <strong data-testid="host-pending">{{ queue.used_entries }} / {{ queue.limit_entries }} 条</strong>
             <span v-if="disk">{{ formatBytes(queue.used_bytes) }} / {{ formatBytes(queue.limit_bytes) }} · 保留 {{ formatDuration(queue.retain_sec) }}</span>
           </div>
@@ -31,10 +33,10 @@
           </div>
         </div>
         <p v-if="queue.degraded" class="notice" data-testid="host-degraded">
-          队列已降级，部分样本可能只在内存中。检查数据目录权限和磁盘空间，确认补传后再重启。
+          {{ snapshot.offline ? '上次快照中' : '' }}队列已降级，部分样本可能只在内存中。检查数据目录权限和磁盘空间，确认补传后再重启。
         </p>
         <p v-else-if="!disk" class="notice">仅内存暂存，重启会丢失未确认样本。</p>
-        <p v-if="queue.watermark" class="notice" data-testid="host-watermark">已达容量告警水位，请检查上报链路和控制面写入。</p>
+        <p v-if="queue.watermark" class="notice" data-testid="host-watermark">{{ snapshot.offline ? '上次快照' : '' }}已达容量告警水位，请检查上报链路和控制面写入。</p>
         <p v-if="queue.dropped_total || queue.evicted_total" class="notice">有样本已移出队列，请按采样时间核对服务端实收记录。</p>
       </template>
     </div>

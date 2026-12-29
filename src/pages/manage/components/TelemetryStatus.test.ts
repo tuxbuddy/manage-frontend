@@ -213,6 +213,37 @@ describe('历史清理的汇总保护', () => {
     wrapper.unmount();
   });
 
+  it.each([
+    [4, 0, 4], [0, 3, 3], [2, 1, 3], [0, 0, 0],
+  ])('本副本心跳超时 %i、队满 %i 时累计拒绝 %i 次，取消与指标上报不并入', async (timeout, full, refused) => {
+    const lane = {
+      limit: 4, active: 0, queue_limit: 32, waiting: 0, queued_total: 9, resumed_total: 8,
+      timeouts_total: 0, full_total: 0, canceled_total: 1,
+    };
+    const traffic = {
+      open_limit: 20, open: 12, in_use: 7, pool_waits_total: 19, pool_wait_ms_total: 1300, queue_timeout_ms: 2000,
+      upload: { ...lane, full_total: 9 }, heartbeat: { ...lane, timeouts_total: timeout, full_total: full, last_refusal: at },
+      task_pull: { ...lane, full_total: 1 },
+    };
+    const data = sample([], false);
+    telemetry.mockResolvedValueOnce({ ...data, agent_traffic: traffic }).mockResolvedValueOnce(data);
+    const wrapper = render();
+    await flushPromises();
+    const note = wrapper.find('[data-testid="heartbeat-refusals"]');
+    expect(note.exists()).toBe(Boolean(refused));
+    if (refused) {
+      expect(note.text()).toContain(`本副本启动以来拒绝心跳 ${refused} 次`);
+      expect(note.text()).toContain('无法定位具体节点');
+      expect(note.text()).toContain('核对');
+      expect(note.get('time').attributes('datetime')).toBe(at);
+      expect(note.element.closest('details')).toBeNull();
+    }
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="heartbeat-refusals"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('按请求类型分开显示当前等待、启动以来的拒绝和取消，刷新后按新权限清除', async () => {
     const lane = {
       limit: 4, active: 0, queue_limit: 32, waiting: 0, queued_total: 3, resumed_total: 2,
