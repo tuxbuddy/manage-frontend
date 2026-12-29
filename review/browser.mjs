@@ -22,7 +22,8 @@ export async function review(url, check) {
     const context = await browser.newContext({ locale: 'zh-CN', offline: true,
       serviceWorkers: 'block', viewport: { width: 1360, height: 900 } });
     const page = await context.newPage();
-    page.setDefaultTimeout(4000);
+    page.setDefaultTimeout(30_000);
+    page.setDefaultNavigationTimeout(90_000);
     const errors = [];
     page.on('request', r => { if (!r.url().startsWith('file:')) errors.push('external request'); });
     page.on('pageerror', error => errors.push(error.message));

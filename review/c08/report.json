@@ -1,0 +1,45 @@
+{
+  "browser": "159.0.8154.113",
+  "example": "C05 / D2 / S2 / V1",
+  "cited": 3,
+  "verified": [
+    "E71",
+    "E75",
+    "E89"
+  ],
+  "ready_ms": 211,
+  "first_evidence_ms": 330,
+  "simulated_submits_for_double_click": 1,
+  "model_calls": 0,
+  "omitted": "blocked",
+  "expired": "blocked",
+  "at_end": "blocked",
+  "altered_claim": "blocked",
+  "feedback": [
+    "F1",
+    "F2",
+    "F3",
+    "F4"
+  ],
+  "comparisons": [
+    "improved",
+    "not-improved",
+    "inconclusive",
+    "inconclusive"
+  ],
+  "inconclusive": [
+    "missing observations",
+    "action not complete before window"
+  ],
+  "context_changes": [
+    "department",
+    "revoked",
+    "moved"
+  ],
+  "delayed_ignored": [
+    "department",
+    "revoked",
+    "moved",
+    "off"
+  ]
+}
