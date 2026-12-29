@@ -50,6 +50,7 @@ export type { Project, ProjectMember } from './account';
 export { instanceApi, instanceStatsApi } from './instances';
 export type {
   Agent,
+  AgentRuntimeStatus,
   Cluster,
   ProjectOverview,
   InventoryPackage,

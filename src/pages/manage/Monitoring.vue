@@ -9,7 +9,7 @@
     <!-- 吸顶筛选区 -->
     <div class="portrait-filter">
       <div class="portrait-filter__row">
-        <el-select v-model="agentId" style="width: 240px" clearable placeholder="全部节点（项目聚合）" @change="onAgentChange">
+        <el-select v-model="agentId" data-testid="monitor-node" style="width: 240px" clearable placeholder="全部节点（项目聚合）" @change="onAgentChange">
           <el-option v-for="agent in agents" :key="agent.id" :value="agent.id"
             :label="`${agent.hostname || agent.ip}（${agent.ip}）`"/>
         </el-select>
@@ -86,6 +86,12 @@
 
     <div class="portrait-body">
       <div class="portrait-main">
+        <host-metric-queue
+          v-if="queueAgentId"
+          :project-id="projectId"
+          :agent-id="queueAgentId"
+          :revision="queueRevision"
+        />
         <!-- KPI 概览条 -->
         <div v-if="kpiCards.length" class="kpi-grid">
           <div v-for="item in kpiCards" :key="item.metric" class="kpi-card" @click="scrollToMetric(item.metric)">
@@ -488,6 +494,7 @@ import {
 import MetricChart from '@/pages/manage/components/MetricChart.vue';
 import HistogramChart from '@/pages/manage/components/HistogramChart.vue';
 import HistogramFilter from '@/pages/manage/components/HistogramFilter.vue';
+import HostMetricQueue from '@/pages/manage/components/HostMetricQueue.vue';
 import KernelEventDrawer from '@/pages/manage/components/KernelEventDrawer.vue';
 import DiagnosisDialog from '@/pages/manage/components/DiagnosisDialog.vue';
 import { useProjectScope } from '@/manage/projectScope';
@@ -501,6 +508,10 @@ const { projectId, bindScope } = useProjectScope();
 
 const agents = ref<Agent[]>([]);
 const agentId = ref<number>();
+const queueRevision = ref(0);
+const queueAgentId = computed(() => agents.value.find(
+  (agent) => agent.id === agentId.value && agent.project_id === projectId.value,
+)?.id);
 const metrics = ref<string[]>([]);
 const metricNames = ref<string[]>([]);
 const range = ref('1h');
@@ -1311,6 +1322,7 @@ async function loadHotHosts(to: number, force = false): Promise<void> {
 // 瓶颈分布/最热主机与所选指标无关（固定 HOT_METRICS），随查询一并刷新，
 // 避免清空指标选择后分布区停在旧数据。
 async function query(forceHotHosts = false) {
+  queueRevision.value += 1;
   // 指标选择弹层里的「查询 / 整机指标」也走这里：发起查询即收起弹层，避免遮挡刚刷新的图表。
   metricPopupVisible.value = false;
   if (!projectId.value) {

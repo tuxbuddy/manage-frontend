@@ -196,7 +196,18 @@ export interface PluginGroup {
   last_ts: string;
 }
 
+/** Agent-supplied extension blocks are untrusted, even on a successful response. */
+export interface AgentRuntimeStatus {
+  agent_id: number;
+  project_id?: number;
+  online: string;
+  last_heartbeat_at: number;
+  heartbeat_age_sec: number;
+  persistence_stats?: unknown;
+}
+
 export const instanceApi = {
+  runtimeStatus: (agentId: number) => get<AgentRuntimeStatus>(`/api/v1/agents/${agentId}/runtime-status`),
   get: (agentId: number) => get<{ agent: Agent }>(`/api/v1/agents/${agentId}`),
   listClusters: (projectId: number) => get<{ list: Cluster[] }>(`/api/v1/projects/${projectId}/clusters`),
   createCluster: (projectId: number, data: { name: string; description?: string }) =>
