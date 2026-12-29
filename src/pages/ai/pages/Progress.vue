@@ -80,6 +80,7 @@ const handleBack = () => {
 
 <style lang="less" scoped>
 .progress-page {
+  container-type: inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -139,5 +140,17 @@ const handleBack = () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container (max-width: 300px) {
+  .progress-body {
+    padding: 8px;
+  }
+
+  .progress-pre {
+    padding: 10px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
 }
 </style>

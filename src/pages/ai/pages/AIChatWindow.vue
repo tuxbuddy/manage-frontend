@@ -92,6 +92,7 @@
                 <t-loading inheritColor :loading="sessionLoading" size="small">
                   <chat-session
                     ref="chatRef"
+                    :project-id="projectId"
                     @session-placeholder="onSessionPlaceholder"
                     @session-bound="onSessionBound"
                     @session-finished="onSessionFinished"
@@ -117,7 +118,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import {
@@ -308,6 +309,22 @@ function handleNewChat() {
   onNewChat();
 }
 
+// 切换部门后旧的会话详情必须重新核权，不能从尚在生成的流恢复。
+// 首次拉取可见部门时会从 0 初始化，保留本次页面的任务入口。
+watch(projectId, (current, previous) => {
+  if (!previous || current === previous) return;
+  cancelSelection();
+  closeSidePanel();
+  dismissPageContext();
+  if (repositoryActionPoller) window.clearInterval(repositoryActionPoller);
+  repositoryActionPoller = undefined;
+  repositoryAnalysis.value = null;
+  currentSummary.value = '';
+  historyRef.value?.clearSelection();
+  historyRef.value?.discardPending();
+  chatRef.value?.resetForProject();
+}, { flush: 'sync' });
+
 /** 释放删除会话对应的本地响应流。 */
 function onDeleteSession(id: string) {
   chatRef.value?.forgetSession(id);
@@ -329,7 +346,7 @@ async function onSelectSession(id: string, titleFromList = '', summaryFromList =
   sessionLoading.value = true;
   try {
     if (id.startsWith('pending-')) throw new Error('临时会话已结束');
-    const raw = await aiApi.getSession(id, request.signal);
+    const raw = await aiApi.getSession(id, request.signal, projectId.value);
     if (request.signal.aborted) return;
     const data = normalizeApiBody<Record<string, unknown>>(raw);
     chatRef.value?.loadSession(id, data);
@@ -408,7 +425,7 @@ async function onSessionFinished(payload: { sessionId: string }) {
 async function restorePreparedAnalysis(id: string, instruction: string, signal: AbortSignal) {
   let raw: unknown;
   try {
-    raw = await aiApi.getSession(id, signal);
+    raw = await aiApi.getSession(id, signal, projectId.value);
   } catch (error) {
     // 仅在明确返回尚无会话时启动。临时断网或权限错误不能触发重复提交。
     if (signal.aborted) return;

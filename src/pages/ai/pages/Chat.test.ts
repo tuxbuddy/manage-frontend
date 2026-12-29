@@ -105,7 +105,7 @@ describe('AI chat stream cleanup', () => {
     }
   });
 
-  it('aborts all active SSE requests and releases their readers when unmounted', async () => {
+  it.each(['unmount', 'project'])('aborts all active SSE requests and releases readers on %s', async (action) => {
     const createPendingReader = () => {
       let resolveRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;
       const pendingRead = new Promise<ReadableStreamReadResult<Uint8Array>>((resolve) => {
@@ -151,13 +151,26 @@ describe('AI chat stream cleanup', () => {
     expect(readers[1].read).toHaveBeenCalledOnce();
     expect(signals.every((signal) => !signal.aborted)).toBe(true);
 
-    wrapper.unmount();
+    if (action === 'unmount') {
+      wrapper.unmount();
+    } else {
+      const scoped = wrapper.vm as unknown as {
+        getVisibleSessionId(): string;
+        resetForProject(): void;
+        resumeSession(id: string): boolean;
+      };
+      scoped.resetForProject();
+      expect(scoped.getVisibleSessionId()).toBe('');
+      expect(scoped.resumeSession('session-1')).toBe(false);
+      expect(scoped.resumeSession('session-2')).toBe(false);
+    }
     await flushPromises();
 
     expect(signals.every((signal) => signal.aborted)).toBe(true);
     expect(readers[0].cancel).toHaveBeenCalledOnce();
     expect(readers[1].cancel).toHaveBeenCalledOnce();
     expect(wrapper.emitted('session-finished')).toBeUndefined();
+    if (action === 'project') wrapper.unmount();
   });
 
   it('processes a final SSE event without a trailing newline at EOF', async () => {

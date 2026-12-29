@@ -126,6 +126,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue';
+import { provideChatDrafts } from '@/pages/ai/utils/chatDraft';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage as MessagePlugin } from 'element-plus';
@@ -157,6 +158,7 @@ watch(projectId, () => { ownershipEnabled.value = true; });
 const collapsed = ref(false);
 // cookie 模式会话恢复异步完成：恢复前不挂载子页面，避免页面 setup 把用户判成未登录。
 const sessionReady = ref(false);
+provideChatDrafts(() => route.path, () => user.value?.id, sessionReady, () => projects.value.map(({ id }) => id));
 const oidcEnabled = ref(false);
 const logoutPending = ref(false);
 const unified = ref(false);

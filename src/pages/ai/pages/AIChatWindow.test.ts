@@ -1,7 +1,10 @@
+import { ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiHttpError } from '@/pages/ai/utils/aiErrors';
 import AIChatWindow from './AIChatWindow.vue';
+
+const currentProject = ref(1);
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -11,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   loadSession: vi.fn(),
   resumeSession: vi.fn(),
   doNewChat: vi.fn(),
+  resetForProject: vi.fn(),
+  discardPending: vi.fn(),
   clearSelection: vi.fn(),
   getVisibleSessionId: vi.fn(),
   restoreSelection: vi.fn(),
@@ -25,7 +30,7 @@ vi.mock('vue-router', () => ({
 }));
 vi.mock('@/manage/projectScope', async () => {
   const { ref } = await import('vue');
-  return { useProjectScope: () => ({ projects: ref([{ id: 1 }, { id: 3 }]), projectId: ref(1), bindScope: vi.fn() }) };
+  return { useProjectScope: () => ({ projects: ref([{ id: 1 }, { id: 3 }]), projectId: currentProject, bindScope: vi.fn() }) };
 });
 vi.mock('@/service/ai', () => ({
   default: { getSession: mocks.getSession },
@@ -47,6 +52,7 @@ vi.mock('./Chat.vue', () => ({
       startPreparedAnalysis: mocks.start,
       loadPreparedAnalysis: mocks.prepared,
       doNewChat: mocks.doNewChat,
+      resetForProject: mocks.resetForProject,
       resumeSession: mocks.resumeSession,
       getVisibleSessionId: mocks.getVisibleSessionId,
     },
@@ -56,7 +62,7 @@ vi.mock('./History.vue', () => ({
   default: {
     name: 'History',
     template: '<div />',
-    methods: { clearSelection: mocks.clearSelection, restoreSelection: mocks.restoreSelection },
+    methods: { clearSelection: mocks.clearSelection, restoreSelection: mocks.restoreSelection, discardPending: mocks.discardPending },
   },
 }));
 vi.mock('./Progress.vue', () => ({ default: { template: '<div />' } }));
@@ -84,12 +90,34 @@ function mountWindow() {
 
 describe('history selection ownership', () => {
   beforeEach(() => {
+    currentProject.value = 1;
     mocks.resumeSession.mockReturnValue(false);
     mocks.replace.mockResolvedValue(undefined);
   });
   afterEach(() => {
     mocks.query.repository_analysis_id = '';
     vi.resetAllMocks();
+  });
+
+  it('discards old streams and late readings when the selected project changes', async () => {
+    const previous = Promise.withResolvers<unknown>();
+    mocks.getSession.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ title: 'checked' });
+    const { wrapper, select } = mountWindow();
+    select('saved');
+    expect(mocks.getSession.mock.calls[0][2]).toBe(1);
+    currentProject.value = 3;
+    expect(mocks.getSession.mock.calls[0][1].aborted).toBe(true);
+    expect(mocks.discardPending).toHaveBeenCalledOnce();
+    expect(mocks.resetForProject).toHaveBeenCalledOnce();
+    expect(mocks.clearSelection).toHaveBeenCalledOnce();
+    previous.resolve({ title: 'stale readings' });
+    await flushPromises();
+    expect(mocks.loadSession).not.toHaveBeenCalled();
+    select('saved');
+    await flushPromises();
+    expect(mocks.getSession.mock.calls[1][2]).toBe(3);
+    expect(mocks.loadSession.mock.calls).toEqual([['saved', { title: 'checked' }]]);
+    wrapper.unmount();
   });
 
   it('never displays a late detail response over the newer selection', async () => {

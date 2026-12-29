@@ -99,3 +99,39 @@ describe('诊断结论与工具执行分开呈现', () => {
     expect(detail).not.toContain(raw);
   });
 });
+
+describe('可展开的诊断引用', () => {
+  const source = { id: 'ev_004', resource: 1, kind: 'http.request.duration.p95',
+    observed_at: '2026-12-29T19:43:35Z', unit: 'ms', value: 77.789, quality: 'valid', labels: raw };
+  const second = { ...source, id: 'ev_009', value: undefined, observed_at: '2026-12-29T19:44:35Z', quality: 'stale', reason: raw };
+  const sample = { ...conflict, diagnosis_review: 'conflict', evidence_ids: ['ev_004', 'ev_009'],
+    citation_review: { version: 'readings/v1', total: 2, rows: [source, second] } };
+  const data = { ...payload, result: JSON.stringify(sample) };
+  it.each(['tool_result', 'tool_call'])('同一张 %s 卡片按时间核对明细并保持警告', async (type) => {
+    const open = vi.fn();
+    const block = type === 'tool_result' ? { type, data } : { type, data: { name, id: '1', result: data } };
+    const card = render(block, open);
+    const readings = card.get('details.diagnosis-readings');
+    expect(readings.get('summary').text()).toBe('核对 2 条引用');
+    expect(readings.findAll('li')).toHaveLength(2);
+    expect(readings.findAll('time').map(node => node.attributes('datetime'))).toEqual([source.observed_at, second.observed_at]);
+    expect(readings.findAll('strong').map(node => node.text())).toEqual(['77.789 ms']);
+    expect(readings.text()).toContain('读数有效');
+    expect(readings.text()).toContain('过期');
+    expect(readings.text()).not.toContain(raw);
+    expect(card.text()).toContain('观测冲突');
+    await readings.get('summary').trigger('click');
+    expect(open).not.toHaveBeenCalled();
+    await card.get('[aria-label="查看详情"]').trigger('keydown.enter');
+    expect(open.mock.calls[0][0].content).toContain('77.789 ms');
+    expect(open.mock.calls[0][0].content).not.toContain(raw);
+  });
+
+  it('缺少读数或校验失败时没有空入口', () => {
+    [conflict, { ...sample, evidence_ids: ['ev_005'] }].forEach((r) => {
+      const card = render({ type: 'tool_result', data: { ...data, result: JSON.stringify(r) } });
+      expect(card.find('details').exists()).toBe(false);
+      expect(card.text()).toContain('观测冲突');
+    });
+  });
+});

@@ -325,6 +325,7 @@ import {
   mergeToolMessagesIntoAssistant,
   type SessionHistoryPart,
 } from '@/pages/ai/utils/historyParts';
+import { useChatDraft } from '@/pages/ai/utils/chatDraft';
 import { diagnosticAsset } from '@/manage/api/assetContext';
 import { chatPageContext } from '@/manage/pageContext';
 import '@/pages/ai/style/highlight.css';
@@ -337,9 +338,10 @@ defineOptions({ name: 'AiChatPage' });
 // setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
 // 单测/非路由上下文下 useRoute() 可能返回 undefined，取值统一走这个 helper。
 const route = useRoute();
-/** 事件处理阶段直接读取已捕获的路由，避免在组件初始化之后调用路由钩子。 */
-function currentProjectIdFromQuery(): number {
-  return Number(route?.query?.project_id || 0);
+const props = defineProps<{ projectId?: number }>();
+/** 会话请求与历史详情使用同一个可见部门。独立挂载时沿用路由参数。 */
+function currentProjectId(): number {
+  return props.projectId ?? Number(route?.query?.project_id || 0);
 }
 const emit = defineEmits<{
   'session-placeholder': [{ clientKey: string }];
@@ -422,7 +424,7 @@ function clearStreamingKeysForCurrentView() {
   if (pk) next.delete(pk);
   streamingSessionKeys.value = next;
 }
-const query = ref('');
+const query = useChatDraft(currentProjectId);
 /** 点击 suggestion 后为 true，用于阻止紧接着的回车触发发送 */
 const suggestionJustFilled = ref(false);
 const chatRef = ref<any>(null);
@@ -1345,15 +1347,27 @@ function notifyPreparedAnalysisFailure(streamSessionId: string, message: string)
 /** 进展侧栏详情：流式 tool_result 等自动推送「应出现在进展里」的最新内容；纯 text 不写入进展面板 */
 const openProgressDetail = inject<SseEventDetailOpener | null>(SSE_EVENT_DETAIL_OPENER_KEY, null);
 
-// 组件卸载时清理事件监听器
-onBeforeUnmount(() => {
-  isUnmounted = true;
+function releaseStreams() {
   activeStreamHandles.forEach((handle) => {
     handle.controller.abort();
     handle.reader?.cancel().catch(() => undefined);
   });
   activeStreamHandles.clear();
   sessionLiveChatMap.clear();
+  streamingSessionKeys.value = new Set();
+  loading.value = false;
+}
+
+/** 部门切换时撤销全部读数和流，草稿由当前部门单独管理。 */
+function resetForProject() {
+  releaseStreams();
+  clearConfirm();
+}
+
+// 组件卸载时清理事件监听器
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  releaseStreams();
   if (scrollVisibilityRaf) {
     cancelAnimationFrame(scrollVisibilityRaf);
     scrollVisibilityRaf = 0;
@@ -1709,7 +1723,7 @@ const handleData = async (
       requestParams.session_id = sessionId.value;
     }
     // 带上控制台当前项目：ai-service 的工具（如主机统计）默认按项目作用域查询。
-    const projectId = currentProjectIdFromQuery();
+    const projectId = currentProjectId();
     if (projectId > 0) {
       requestParams.project_id = String(projectId);
     }
@@ -1719,7 +1733,7 @@ const handleData = async (
     const assetResource = String(route?.query?.asset_resource || '');
     if (assetAgent && assetResource && projectId > 0) {
       const asset = await diagnosticAsset(projectId, assetAgent, assetResource);
-      if (asset && currentProjectIdFromQuery() === projectId && Number(route.query.asset_agent) === assetAgent
+      if (asset && currentProjectId() === projectId && Number(route.query.asset_agent) === assetAgent
         && route.query.asset_resource === assetResource) {
         requestParams.page_name = '主机业务归属';
         requestParams.page_data = JSON.stringify({ asset, alert_id: Number(route.query.alert_id) || undefined });
@@ -1738,6 +1752,7 @@ const handleData = async (
       requestParams.enabled_mcp_tools = enabledMcpTools.value;
     }
 
+    if (controller.signal.aborted || isUnmounted) return;
     const response = await fetch(AI_CHAT_STREAM_URL, {
       method: 'POST',
       headers: {
@@ -2087,7 +2102,7 @@ async function handleUserConfirmSelect(payload: {
   };
   chatList.value = [...chatList.value];
 
-  if (!hasModel.value) return;
+  if (!hasModel.value || sessionId.value !== sid || chatList.value[messageIndex]?.content?.[contentIndex] !== block) return;
   // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
   const userMsg = denied
     ? `我拒绝了这次操作，请停止执行，也不要重试。${note ? `补充说明：${note}` : ''}`
@@ -2116,6 +2131,7 @@ async function startPreparedAnalysis(preparedSessionId: string, prompt: string, 
 
 defineExpose({
   doNewChat: clearConfirm,
+  resetForProject,
   getVisibleSessionId,
   forgetSession,
   resumeSession,

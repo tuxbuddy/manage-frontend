@@ -321,6 +321,11 @@ const clearSelection = () => {
   restoreSelection('');
 };
 
+/** 清除已随部门切换取消的本地占位，保留用户的持久会话。 */
+function discardPending() {
+  sessions.value = sessions.value.filter((item) => !item.session_id.startsWith('pending-'));
+}
+
 /** 判断当前历史列表是否有选中项。 */
 const hasSelectedSession = () => currentSession.value !== '';
 
@@ -377,6 +382,7 @@ function getCurrentSessionId() {
 defineExpose({
   restoreSelection,
   clearSelection,
+  discardPending,
   hasSelectedSession,
   getSessionList,
   addPlaceholderSession,

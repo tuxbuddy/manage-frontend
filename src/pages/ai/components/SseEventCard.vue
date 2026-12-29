@@ -96,6 +96,7 @@
         v-if="review"
         :class="['sse-event__review-note', { 'is-warning': review.warning }]"
       >{{ review.message }}</p>
+      <diagnosis-readings v-if="review?.citations" :view="review.citations" />
 
       <!-- 下方具体内容：按类型渲染 -->
       <div
@@ -437,6 +438,7 @@
 
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
+import DiagnosisReadings from './DiagnosisReadings.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY } from '@/pages/ai/utils/sseEventDetail';
 import { eventReview } from '@/pages/ai/utils/diagnosisReview';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';

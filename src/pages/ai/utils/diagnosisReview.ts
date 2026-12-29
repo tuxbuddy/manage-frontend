@@ -1,3 +1,5 @@
+import type { Citations } from './citations';
+import { readCitations, readingsText } from './citations';
 import { normalizeToolOutcome } from './toolResult';
 
 /**
@@ -6,7 +8,7 @@ import { normalizeToolOutcome } from './toolResult';
  * of printing traces, invalid conclusions or model-provided rejection text.
  */
 type Row = Record<string, unknown>;
-type Review = { label: string; message: string; detail: string; warning: boolean };
+type Review = { label: string; message: string; detail: string; warning: boolean; citations?: Citations };
 
 const tools = new Set([
   'get_diagnosis_session', 'diagnose_machine', 'list_recent_diagnosis_sessions',
@@ -50,13 +52,20 @@ function single(row: Row): Review {
     ? row.evidence_ids.filter((id) => typeof id === 'string' && /^ev_[0-9]{3,12}$/.test(id)).slice(0, 20)
     : [];
   const id = sessionLabel(row.id);
+  const completed = id && row.status === 'success' && !row.timed_out
+    && ['conflict', 'invalid', 'unverified', 'blocked'].includes(String(state));
+  const citations = completed ? readCitations(object(row.citation_review), row.evidence_ids) : undefined;
+  const unavailable = completed && refs.length > 0 && !citations
+    ? '未显示引用读数。请核对部门和权限，必要时重新取证。' : '';
   function show(label: string, message: string, warning = true, includeReport = false): Review {
     const report = includeReport && typeof row.report === 'string' ? row.report.trim() : '';
+    const note = message + unavailable;
     const detail = [
-      label, message, id && `诊断会话  ${id}`,
+      label, note, id && `诊断会话  ${id}`,
+      readingsText(citations),
       refs.length && `会话观测编号  ${refs.join('  ')}`, report,
     ].filter(Boolean).join('\n\n');
-    return { label, message, detail, warning };
+    return { label, message: note, detail, warning, citations };
   }
   if (state === 'conflict' || code) return show('观测冲突', conflictMessage(code));
   if (row.timed_out === true) return show('等待超时', '诊断可能仍在运行，请稍后查询会话。');
