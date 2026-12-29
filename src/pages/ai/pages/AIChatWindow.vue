@@ -99,7 +99,13 @@
                 </t-loading>
               </div>
             </div>
-            <div v-show="showProgress" class="progress-panel" role="region" aria-label="工具详情" @keydown.esc.stop="dismissProgress">
+            <div
+              v-show="showProgress"
+              class="progress-panel"
+              role="region"
+              aria-label="工具详情"
+              @keydown.esc.stop="dismissProgress"
+            >
               <chat-progress-panel />
             </div>
           </div>
@@ -213,15 +219,18 @@ let returnTo: HTMLElement | undefined;
 const showProgress = ref(false);
 const historyCollapsed = ref(true);
 
+/** 按实际聊天区宽度决定能否同时容纳侧栏。 */
 function measurePanels() {
   const width = chatBody.value?.clientWidth;
   if (width) compact.value = width < 760;
 }
 
+/** 面板切换完成后再将焦点移至可见控件。 */
 function focusPanel(selector: string) {
   nextTick(() => chatBody.value?.querySelector<HTMLElement>(selector)?.focus());
 }
 
+/** 从历史列表返回对话并恢复入口焦点。 */
 function dismissHistory() {
   historyCollapsed.value = true;
   focusPanel('.history-toggle');
@@ -234,8 +243,8 @@ const openProgress = () => {
   showProgress.value = true;
 };
 
+/** 手动打开时记录触发控件，自动出现的结果不占用小屏的主对话。 */
 function openProgressWithDetail(opts: SseEventDetailOpenOptions) {
-  // A progress event must never take over the only visible pane.
   measurePanels();
   if (opts.automatic && (compact.value || !historyCollapsed.value)) return;
   if (compact.value) {
@@ -260,6 +269,7 @@ function closeSidePanel() {
   progressPanelFormat.value = 'plaintext';
 }
 
+/** 关闭详情并回到原来的工具卡片。 */
 function dismissProgress() {
   const trigger = returnTo;
   closeSidePanel();

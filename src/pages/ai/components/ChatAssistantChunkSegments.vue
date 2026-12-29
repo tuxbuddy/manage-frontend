@@ -172,6 +172,7 @@ import {
   LoadingIcon,
 } from 'tdesign-icons-vue-next';
 import { computed } from 'vue';
+import timelineStatus from '@/pages/ai/utils/timelineStatus';
 import MarkdownRenderer from '@/pages/ai/components/MarkdownRenderer.vue';
 import TChatThinking from '@/pages/ai/components/AiThinking.vue';
 import SseEventCard from '@/pages/ai/components/SseEventCard.vue';
@@ -187,11 +188,6 @@ const props = defineProps<{
   chunks: TimelineOrSingleChunk[];
   messageIndex: number;
   messageRole: string;
-  getEventStatus: (content: {
-    type: string;
-    data?: any;
-    status?: string;
-  }) => 'loading' | 'success' | 'error' | 'warning' | 'review';
   formatFileSize: (bytes: number) => string;
 }>();
 
@@ -200,7 +196,7 @@ const displayChunks = computed(() => props.chunks.map((chunk) => {
   if (chunk.kind !== 'timeline') return chunk;
   return {
     ...chunk,
-    rows: chunk.rows.map(row => ({ ...row, eventStatus: props.getEventStatus(row.content) })),
+    rows: chunk.rows.map(row => ({ ...row, eventStatus: timelineStatus(row.content) })),
   };
 }));
 

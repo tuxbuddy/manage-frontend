@@ -61,7 +61,6 @@
                   :chunks="chunk.innerChunks"
                   :message-index="realMessageIndex(item)"
                   :message-role="item.role"
-                  :get-event-status="getEventStatus"
                   :format-file-size="formatFileSize"
                   @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, realMessageIndex(item), ci)"
                   @toggle-sse-expand="toggleSseExpanded"
@@ -78,7 +77,6 @@
               :chunks="[chunk]"
               :message-index="realMessageIndex(item)"
               :message-role="item.role"
-              :get-event-status="getEventStatus"
               :format-file-size="formatFileSize"
               @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, realMessageIndex(item), ci)"
               @toggle-sse-expand="toggleSseExpanded"
@@ -1574,58 +1572,6 @@ function getMessageRenderChunks(item: {
     }
   }
   return chunks;
-}
-
-/** 工具执行成功后仍可能需要复核结论。 */
-function getEventStatus(content: { type: string; data?: any; status?: string }): 'loading' | 'success' | 'error' | 'warning' | 'review' {
-  const d = content.data || {};
-  switch (content.type) {
-  case 'thinking': {
-    const st = content.status;
-    if (st === 'pending') return 'loading';
-    if (st === 'error' || st === 'stop') return 'error';
-    return 'success';
-  }
-  case 'retrieval': {
-    if (d.status === 'searching') return 'loading';
-    if (d.status === 'found') return 'success';
-    return 'error';
-  }
-  case 'tool_call':
-  case 'tool_result': {
-    const outcome = content.type === 'tool_call' ? d.result : d;
-    if (outcome == null) return 'loading';
-    if (!normalizeToolOutcome(outcome).success) return 'error';
-    const review = eventReview(content.type, d);
-    if (review) return review.warning ? 'warning' : 'review';
-    return 'success';
-  }
-  case 'plan': {
-    const steps = d.steps || [];
-    if (steps.some((s: any) => s.status === 'failed' || s.status === 'cancelled')) return 'error';
-    const hasRunning = steps.some((s: any) => s.status === 'running');
-    const hasCompleted = steps.some((s: any) => s.status === 'completed');
-    if (steps.length && steps.every((s: any) => s.status === 'completed')) return 'success';
-    if (hasRunning) return 'loading';
-    if (hasCompleted) return 'success';
-    return 'loading';
-  }
-  case 'todo_update': {
-    const todos = d.todos || [];
-    if (todos.some((t: any) => t.status === 'in_progress')) return 'loading';
-    if (todos.every((t: any) => t.status === 'completed')) return 'success';
-    return 'loading';
-  }
-  case 'sse_error':
-    return 'error';
-    // markdown / citation / user_confirm / tool_confirm 以及未知类型一律视为 success
-  case 'markdown':
-  case 'citation':
-  case 'user_confirm':
-  case 'tool_confirm':
-  default:
-    return 'success';
-  }
 }
 
 /** 格式化文件大小显示 */
