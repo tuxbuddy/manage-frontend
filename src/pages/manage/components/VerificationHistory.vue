@@ -17,6 +17,7 @@
         <p>原目标 节点 #{{ item.agent_id }} · {{ item.resource_id }}</p>
         <p v-for="sel in item.selectors" :key="selectorKey(sel)">
           <code>{{ sel.name }} · {{ sel.agg }}</code> {{ targetText(sel.target_label, sel.target_value) }}
+          <span v-if="!mismatch(item) && reportedScope(sel, item)" class="reported" data-testid="reported-quantile">{{ reportedScope(sel, item) }}</span>
         </p>
         <p v-if="item.canceled_by_name">取消人 {{ item.canceled_by_name }}</p>
         <p v-if="item.message && !item.message.startsWith('verdict=')">{{ reasonText(item.message) }}</p>
@@ -27,7 +28,7 @@
             <verification-evidence-time :at="item.evidence.generated_at"/>
             <div v-for="(m, index) in item.evidence.metrics" :key="m.selector + ':' + index" class="comparison">
               <code>{{ m.selector }}</code>
-              <div>{{ sampleText(m, 'before', true) }} → {{ sampleText(m, 'after', true) }}</div>
+              <div>{{ sampleText(m, 'before', true, quantileForRow(item, m)) }} → {{ sampleText(m, 'after', true, quantileForRow(item, m)) }}</div>
               <div>阈值 {{ thresholdText(m) }}</div>
               <template v-if="!evidenceWarning(item)">
                 <div>改善幅度 {{ deltaText(m) }} · <b>{{ metricLabel(m.verdict) }}</b></div>
@@ -57,7 +58,7 @@ import { formatTime } from '@/manage/format';
 import { selectorKey, targetText } from '../utils/alert-signal';
 import { relatesToAlert, verifyLabels } from '../utils/incident';
 import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
-import { deltaText, evidenceWarning, metricLabel, reasonText, sampleText, thresholdText } from '../utils/verification-evidence';
+import { deltaText, evidenceWarning, metricLabel, quantileForRow, reasonText, reportedScope, sampleText, summaryVerdict, thresholdText } from '../utils/verification-evidence';
 
 const props = defineProps<{
   alert: AlertInstance;
@@ -74,7 +75,7 @@ let request = 0;
 function statusText(row: VerificationTask) {
   if (props.mismatch(row)) return '目标待核对';
   if (evidenceWarning(row)) return '待复核';
-  return verifyLabels[row.status] || row.status;
+  return summaryVerdict(row) || verifyLabels[row.status] || row.status;
 }
 async function load(index: number) {
   request += 1;
@@ -124,6 +125,7 @@ summary > span { margin-right: 12px; }
 summary div { padding-left: 14px; }
 .body { background: var(--el-fill-color-lighter); padding: 6px 14px; margin-top: 8px; border-radius: 6px; }
 .comparison { margin: 8px 0; line-height: 1.65; font-variant-numeric: tabular-nums; }
+.reported { display: block; margin-top: 4px; line-height: 1.65; }
 .comparison code { white-space: normal; }
 .review { border-left: 3px solid var(--el-color-warning); padding-left: 8px; }
 pre { white-space: pre-wrap; max-height: 18rem; overflow: auto; }

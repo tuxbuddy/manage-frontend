@@ -14,8 +14,8 @@
       <tbody>
         <tr v-for="(row, index) in metrics" :key="row.selector + ':' + index">
           <th scope="row"><code>{{ selectorText(row.selector) }}</code></th>
-          <td><span aria-hidden="true">处理前</span>{{ sampleText(row, 'before') }}</td>
-          <td><span aria-hidden="true">处理后</span>{{ sampleText(row, 'after') }}</td>
+          <td><span aria-hidden="true">处理前</span>{{ sampleText(row, 'before', false, task && quantileForRow(task, row)) }}</td>
+          <td><span aria-hidden="true">处理后</span>{{ sampleText(row, 'after', false, task && quantileForRow(task, row)) }}</td>
           <td><span aria-hidden="true">改善幅度</span>{{ review ? '待复核' : deltaText(row) }}</td>
           <td><span aria-hidden="true">阈值</span>{{ thresholdText(row) }}</td>
           <td>
@@ -33,10 +33,11 @@
 </template>
 
 <script setup lang="ts">
-import type { VerifyMetricEvidence } from '@/manage/api';
-import { deltaText, metricLabel, reasonText, sampleText, thresholdText } from '../utils/verification-evidence';
+import type { VerificationTask, VerifyMetricEvidence } from '@/manage/api';
+import { deltaText, metricLabel, quantileForRow, reasonText, sampleText, thresholdText } from '../utils/verification-evidence';
 
 const props = defineProps<{
+  task?: VerificationTask;
   metrics: VerifyMetricEvidence[];
   selectorText: (key: string) => string;
   review: boolean;

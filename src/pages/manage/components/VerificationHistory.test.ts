@@ -37,6 +37,34 @@ function panel(mismatch = false) {
 describe('交班记录保留取证时的样本', () => {
   beforeEach(() => history.mockReset());
 
+  it('交班时对旧服务归档的分段 P95 明示统计范围', async () => {
+    const data = result();
+    const old = data.list[0];
+    const key = 'metric:container_checkout_p95_ms:container_id=ctr-A:avg';
+    Object.assign(old, { selectors: [{
+      source: 'metric', name: 'container_checkout_p95_ms', agg: 'avg',
+      target_label: 'container_id', target_value: 'ctr-A',
+    }] });
+    const row = old.evidence.metrics[0];
+    row.selector = key;
+    Object.assign(row.before, { max: 90 });
+    Object.assign(row.after, { max: 71 });
+    history.mockResolvedValue(data);
+    const wrapper = panel();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="attempt"] summary').text()).toContain('采样统计达标');
+    expect(wrapper.text()).not.toContain('已改善');
+    expect(wrapper.text()).toContain('4 个分段 P95 · 均值 18 · 最高 71');
+    expect(wrapper.text()).toContain('整窗 P95');
+    wrapper.unmount();
+    const unrelated = panel(true);
+    await flushPromises();
+    expect(unrelated.text()).toContain('目标待核对');
+    expect(unrelated.text()).not.toContain('采样统计达标');
+    expect(unrelated.find('[data-testid="reported-quantile"]').exists()).toBe(false);
+    unrelated.unmount();
+  });
+
   it('显示取证时间和各自的样本数，刷新历史沿用已经归档的四条复测样本', async () => {
     history.mockResolvedValue(result());
     const wrapper = panel();

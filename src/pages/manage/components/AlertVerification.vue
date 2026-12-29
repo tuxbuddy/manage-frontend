@@ -17,6 +17,7 @@
           <strong>验证范围</strong> · 节点 #{{ alert.agent_id }} · {{ targetText(scopeLabel, scopeValue) }}
           <p v-if="scopeLabel">仅比较同一对象。基线窗与验证窗的前后两半都需有样本，替换实例或数据不足时无法判定。</p>
           <p v-else>按节点汇总所选指标，结论仅适用于节点范围。</p>
+          <p v-if="reportedScope(form)" data-testid="reported-quantile">{{ reportedScope(form) }}</p>
         </div>
         <el-input v-if="manualTarget && !unidentified" v-model="form.target_value" size="small"
           aria-label="容器 ID" placeholder="准确的容器 ID" :maxlength="192"/>
@@ -80,6 +81,7 @@
       <template v-else-if="task">
         <div v-for="s in task.selectors" :key="selectorKey(s)" class="alert-verify__scope" data-testid="verification-scope">
           <strong>验证范围</strong> · 节点 #{{ task.agent_id }} · {{ targetText(s.target_label, s.target_value) }}
+          <p v-if="reportedScope(s, task)" data-testid="reported-quantile">{{ s.name }} · {{ reportedScope(s, task) }}</p>
         </div>
         <p v-if="review" role="status" class="alert-verify__warning" data-testid="verification-warning">{{ review }}</p>
         <el-descriptions :column="2" border size="small">
@@ -118,7 +120,7 @@
             <el-tag :type="overallTheme" light size="small">{{ overallLabel }}</el-tag>
           </div>
           <verification-evidence-time :at="task.evidence.generated_at"/>
-          <verification-results :metrics="task.evidence.metrics || []" :selector-text="selectorText" :review="!!review"/>
+          <verification-results :task="task" :metrics="task.evidence.metrics || []" :selector-text="selectorText" :review="!!review"/>
           <p class="alert-verify__note">
             验证仅说明所选范围内的指标变化，不能证明故障已恢复或改善由某次操作造成。验证不会自动关闭告警或触发修复命令。
             窗口：基线 [{{ shortTime(task.evidence.baseline_window.from) }}, {{ shortTime(task.evidence.baseline_window.to) }})<template v-if="task.verify_at">、
@@ -168,7 +170,7 @@ import { containerMetric, selectorKey, targetText } from '@/pages/manage/utils/a
 
 import VerificationHistory from './VerificationHistory.vue';
 import VerificationResults from './VerificationResults.vue';
-import { evidenceWarning, reasonText } from '../utils/verification-evidence';
+import { evidenceWarning, reasonText, reportedScope, summaryVerdict } from '../utils/verification-evidence';
 import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
 import { verifyLabels } from '../utils/incident';
 
@@ -261,7 +263,7 @@ const isTerminal = computed(() => !!task.value && VERIFY_TERMINAL_STATUSES.has(t
 const review = computed(() => task.value ? evidenceWarning(task.value) : '');
 const statusLabel = computed(() => {
   if (review.value) return '待复核';
-  return task.value && (verifyLabels[task.value.status] || task.value.status);
+  return task.value && (summaryVerdict(task.value) || verifyLabels[task.value.status] || task.value.status);
 });
 const statusTheme = computed(() => {
   if (review.value) return 'warning';
@@ -275,6 +277,8 @@ const statusTheme = computed(() => {
 });
 const overallLabel = computed(() => {
   if (review.value) return '判定：待复核';
+  const label = task.value?.evidence && summaryVerdict(task.value, task.value.evidence.verdict);
+  if (label) return label;
   switch (task.value?.evidence?.verdict) {
   case 'succeeded': return '判定：已改善';
   case 'failed': return '判定：未改善';

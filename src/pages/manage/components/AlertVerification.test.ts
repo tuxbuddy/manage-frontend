@@ -352,6 +352,41 @@ describe('alert verification panel', () => {
     wrapper.unmount();
   });
 
+  it('分段 P99 的均值下降时，创建和复访都限定结论，并保留最高值', async () => {
+    const target = { target_label: 'name', target_value: 'ledger' };
+    const key = 'metric:db_write_p99_ms:name=ledger:avg';
+    const selector = { source: 'metric', name: 'db_write_p99_ms', agg: 'avg', ...target };
+    const data = succeededTask();
+    data.task.selectors = [selector];
+    data.task.thresholds[0].selector = key;
+    const row = data.task.evidence.metrics[0];
+    Object.assign(row, target, { selector: key, delta_pct: 56.92559 });
+    Object.assign(row.before, { count: 15, avg: 107.10531, max: 209.6345 });
+    Object.assign(row.after, { count: 15, avg: 46.13498, max: 278.4455 });
+    Object.assign(data.task, { reported_quantiles: { [key]: 'p99' } });
+    mocks.create.mockResolvedValue(data);
+    mocks.getTask.mockResolvedValue(data);
+    const alert = baseAlert({ id: 8001, source: 'metric', kind: selector.name, ...target });
+    const wrapper = mountWith(alert);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="reported-quantile"]').text()).toContain('分段 P99');
+    expect(mocks.create).not.toHaveBeenCalled();
+    await wrapper.findAll('button').find(b => b.text().includes('创建验证'))!.trigger('click');
+    await flushPromises();
+    expect(mocks.create).toHaveBeenCalledWith(1, expect.objectContaining({ selectors: [selector] }));
+    const resumed = mountWith({ ...alert, verification_task_id: 77 });
+    await flushPromises();
+    [wrapper, resumed].forEach((panel) => {
+      const table = panel.get('[data-testid="verification-results"]');
+      expect(table.text()).toContain('15 个分段 P99 · 均值 107.11 · 最高 209.63');
+      expect(table.text()).toContain('15 个分段 P99 · 均值 46.13 · 最高 278.45');
+      expect(panel.text()).toContain('采样统计达标');
+      expect(panel.text()).not.toContain('已改善');
+      expect(panel.text()).toContain('整窗 P99 需用同一对象的原始观测');
+      panel.unmount();
+    });
+  });
+
   it('按实际阈值聚合展示分位数，不能把均值当作 P99', async () => {
     const data = succeededTask();
     data.task.selectors[0].agg = 'p99';

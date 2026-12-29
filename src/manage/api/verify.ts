@@ -77,6 +77,8 @@ export interface VerifyEvidence {
 
 /** 验证任务视图（GET /verification-tasks/:id 的 task 字段，对齐 verify.View）。 */
 export interface VerificationTask {
+  /** 完整选择器键对应的采集端分位数。旧服务不返回。 */
+  reported_quantiles?: Record<string, string>;
   archived?: boolean;
   action?: string;
   operator_id?: number;
