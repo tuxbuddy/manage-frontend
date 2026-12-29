@@ -1347,6 +1347,7 @@ function notifyPreparedAnalysisFailure(streamSessionId: string, message: string)
 /** 进展侧栏详情：流式 tool_result 等自动推送「应出现在进展里」的最新内容；纯 text 不写入进展面板 */
 const openProgressDetail = inject<SseEventDetailOpener | null>(SSE_EVENT_DETAIL_OPENER_KEY, null);
 
+/** 关闭当前页面持有的全部流，避免离开部门后收到过期的工具结果。 */
 function releaseStreams() {
   activeStreamHandles.forEach((handle) => {
     handle.controller.abort();
@@ -2102,7 +2103,8 @@ async function handleUserConfirmSelect(payload: {
   };
   chatList.value = [...chatList.value];
 
-  if (!hasModel.value || sessionId.value !== sid || chatList.value[messageIndex]?.content?.[contentIndex] !== block) return;
+  if (!hasModel.value || sessionId.value !== sid) return;
+  if (chatList.value[messageIndex]?.content?.[contentIndex] !== block) return;
   // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
   const userMsg = denied
     ? `我拒绝了这次操作，请停止执行，也不要重试。${note ? `补充说明：${note}` : ''}`
