@@ -11,7 +11,10 @@
       <p v-else-if="snapshot?.offline" class="notice" data-testid="host-offline">
         控制面判为离线，当前积压未知。请核对最近采样、节点状态和心跳拒绝记录，再判断主机是否停机。
       </p>
-      <p v-if="!loading && !failed && !queue">心跳未提供主机指标队列，请确认 Agent 版本和指标采集开关。</p>
+      <p v-if="!loading && !failed && !queue">
+        心跳未提供主机指标队列。<template v-if="!snapshot?.offline">当前积压未知。</template>
+        Agent 刚启动时，请在下次心跳后刷新。若仍缺少队列信息，请检查 Agent 版本和指标采集开关。
+      </p>
       <template v-if="snapshot && queue">
         <div class="facts">
           <div>

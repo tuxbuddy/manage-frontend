@@ -92,6 +92,35 @@ describe('主机指标心跳快照', () => {
     wrapper.unmount();
   });
 
+  it('重启后先恢复心跳，下一次心跳带回队列前不沿用离线时的积压', async () => {
+    runtimeStatus.mockResolvedValueOnce(state({ online: 'offline', heartbeat_age_sec: 36 }))
+      .mockResolvedValueOnce(state({
+        last_heartbeat_at: 1798432586, heartbeat_age_sec: 0,
+        persistence_stats: [{ mechanism: 'telemetry_spool', used_entries: 73 }],
+      }))
+      .mockResolvedValueOnce(state({ last_heartbeat_at: 1798432606, persistence_stats: [base] }));
+    const w = render();
+    await flushPromises();
+    expect(w.text()).toContain('上次快照');
+    expect(w.text()).toContain('21 / 25 条');
+    await w.get('button').trigger('click');
+    await flushPromises();
+    expect(w.text()).toContain('查询时距上次心跳 0 秒');
+    expect(w.text()).toContain('当前积压未知');
+    expect(w.text()).toContain('下次心跳后刷新');
+    expect(w.text()).not.toContain('离线');
+    expect(w.text()).not.toContain('上次快照');
+    expect(w.text()).not.toContain('73');
+    expect(w.text()).not.toContain('21 / 25 条');
+    expect(w.find('[data-testid="host-pending"]').exists()).toBe(false);
+    await w.get('button').trigger('click');
+    await flushPromises();
+    expect(w.text()).toContain('0 / 25 条');
+    expect(w.text()).not.toContain('当前积压未知');
+    expect(w.text()).not.toContain('下次心跳后刷新');
+    w.unmount();
+  });
+
   it('刷新失败后清除上次心跳和旧离线状态', async () => {
     runtimeStatus.mockResolvedValueOnce(state({ online: 'offline', heartbeat_age_sec: 743 }))
       .mockRejectedValueOnce(new Error('denied'));

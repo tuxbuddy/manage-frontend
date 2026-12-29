@@ -141,7 +141,19 @@ watch(() => [props.project, revision.value], async (_, __, cleanup) => {
 }, { immediate: true });
 </script>
 <style scoped lang="less">
-.telemetry { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-lighter); padding: 12px 16px; margin: 14px 0; border-radius: 8px; }
+.telemetry {
+  min-width: 0;
+  padding: 12px 16px;
+  margin: 14px 0;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  overflow-wrap: anywhere;
+  background: var(--el-fill-color-lighter);
+  border-radius: 8px;
+}
+@media (max-width: 480px) {
+  .telemetry { padding-inline: 8px; }
+}
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .ingest { margin-top: 8px; padding: 4px 0 8px; border-block: 1px solid var(--el-border-color-light); }
 .ingest + .ingest { border-top: 0; margin-top: 0; }
