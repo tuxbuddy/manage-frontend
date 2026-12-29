@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>告警证据与人工复核 · TuxBuddy Manage 离线演练</title>
+  <link rel="stylesheet" href="../common.css">
+  <link rel="stylesheet" href="advice.css">
+  <script defer src="fixture.js"></script>
+  <script defer src="advice.js"></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg viewBox="0 0 32 36" aria-hidden="true"><path d="M16 2 30 8v9c0 7-5 13-14 17C7 30 2 24 2 17V8Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 14h16M16 14v11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      TuxBuddy <span>Manage · 告警中心</span>
+    </div>
+    <label class="context">演练场景
+      <select id="scenario">
+        <option value="off">AI 已关闭</option>
+        <option value="ready">已授权 · 固定示例</option>
+        <option value="stale">回执到达前引用过期</option>
+        <option value="slow">延迟返回</option>
+        <option value="timeout">请求超时</option>
+        <option value="department">切换部门</option>
+        <option value="revoked">权限撤回</option>
+        <option value="moved">主机迁移</option>
+      </select>
+    </label>
+  </div>
+</header>
+<main>
+  <div id="app"></div>
+  <footer>离线演练 · C08　使用脱敏样本。仅在本页模拟确认、反馈与复测，不调用模型，不执行变更。刷新可重置。</footer>
+</main>
+<template id="layout">
+  <div class="row spread title">
+    <div>
+      <p class="kicker">告警详情　/　项目 P　/　alert:1</p>
+      <h1>容器调度等待升高</h1>
+    </div>
+    <span class="tag warn">待人工核对</span>
+  </div>
+  <div class="facts row">
+    <span>对象 <code>container-A</code></span>
+    <span>诊断 <code>D / 2</code></span>
+    <span>前窗 <time>2026-12-20 09:50–10:00 UTC</time></span>
+  </div>
+  <div class="columns">
+    <div class="stack">
+      <section>
+        <div class="row spread"><h2>诊断证据</h2><span class="tag neutral">快照 S2</span></div>
+        <div id="evidence"></div>
+        <div id="record" hidden></div>
+      </section>
+      <section>
+        <div class="row spread"><h2>独立复测</h2><label class="muted">对照分支
+          <select id="retest">
+            <option value="1">T / 1　改善</option>
+            <option value="2">T / 2　无变化</option>
+            <option value="3">T / 3　缺测</option>
+            <option value="4">T / 4　处置晚于后窗起点</option>
+          </select>
+        </label></div>
+        <div id="comparison"></div>
+        <p class="muted">四个分支独立比较同一前窗。采纳意见不改变复测结果或告警状态。</p>
+      </section>
+    </div>
+    <div class="stack">
+      <section id="suggestions" aria-label="建议核对">
+        <div class="row spread">
+          <h2>AI 建议</h2><span class="tag neutral" id="state"></span>
+        </div>
+        <div id="advice"></div>
+        <p class="muted" id="status" role="status"></p>
+      </section>
+      <section>
+        <div class="row spread"><h2>人工判断</h2><span class="muted">仅此页保存</span></div>
+        <ol id="history"></ol>
+        <div id="feedback"></div>
+      </section>
+    </div>
+  </div>
+</template>
+</body>
+</html>
