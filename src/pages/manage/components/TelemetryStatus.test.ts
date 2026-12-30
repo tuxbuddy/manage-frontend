@@ -324,3 +324,108 @@ describe('历史清理的汇总保护', () => {
     wrapper.unmount();
   });
 });
+
+describe('指标汇总的本副本巡检', () => {
+  beforeEach(() => telemetry.mockReset());
+
+  const role = {
+    mode: 'lease', active: true, running: false,
+    completed_total: 3, failed_total: 1, interrupted_total: 0,
+    last: { outcome: 'failed', ended_at: at, duration_ms: 17, failed_stages: ['aggregate_300', 'purge_3600'] },
+  } as const;
+
+  it('汇总和清理故障分开说明，恢复后保留失败次数', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: role })
+      .mockResolvedValueOnce({ ...sample(), rollup_worker: {
+        ...role, completed_total: 4, last: { ...role.last, outcome: 'completed', failed_stages: undefined },
+      } });
+    const w = render();
+    await flushPromises();
+    const box = () => w.get('[data-testid="rollup-worker"]');
+    expect(box().text()).toContain('租约协调');
+    expect(box().get('time').attributes('datetime')).toBe(at);
+    expect(box().text()).toContain('最近一次巡检失败');
+    expect(box().text()).toContain('5 分钟汇总、小时汇总清理');
+    expect(box().text()).toContain('17 ms');
+    await w.get('button').trigger('click');
+    await flushPromises();
+    expect(box().text()).toContain('失败 1 次');
+    expect(box().text()).toContain('最近一次巡检完成');
+    expect(box().text()).toContain('历史数据覆盖范围仍需');
+    expect(box().text()).not.toContain('数据库日志');
+  });
+
+  it('切换副本不把未执行误读为集群无数据', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: { ...role, running: true } })
+      .mockResolvedValueOnce({ ...sample(), rollup_worker: {
+        ...role, active: false, last: undefined, failed_total: 0, completed_total: 0,
+      } });
+    const w = render();
+    await flushPromises();
+    expect(w.text()).toContain('正在巡检');
+    await w.get('button').trigger('click');
+    await flushPromises();
+    const box = w.get('[data-testid="rollup-worker"]');
+    expect(box.text()).toContain('当前未执行');
+    expect(box.text()).toContain('其他副本可能正在执行');
+    expect(box.text()).toContain('尚无巡检结果');
+    expect(box.text()).not.toContain('17 ms');
+  });
+
+  it('停机或失去租约时单列中断，不宣称完成', async () => {
+    telemetry.mockResolvedValue({ ...sample(), rollup_worker: {
+      ...role, active: false, interrupted_total: 1, last: { ...role.last, outcome: 'interrupted', failed_stages: undefined },
+    } });
+    const w = render();
+    await flushPromises();
+    const box = w.get('[data-testid="rollup-worker"]');
+    expect(box.text()).toContain('最近一次巡检中断');
+    expect(box.text()).toContain('请检查任务接管');
+    expect(box.text()).not.toContain('巡检已完成');
+  });
+
+  it.each([
+    ['per_replica', '协调已关闭'], ['clickhouse', 'ClickHouse 处理长时间窗'],
+    ['stopped', '巡检已停止'], ['starting', '等待启动'],
+  ])('分开标注运行模式 %s', async (mode, text) => {
+    telemetry.mockResolvedValue({ ...sample(), rollup_worker: {
+      mode, active: mode === 'per_replica', running: false, failed_total: 0, completed_total: 0, interrupted_total: 0,
+    } });
+    const w = render();
+    await flushPromises();
+    expect(w.get('[data-testid="rollup-worker"]').text()).toContain(text);
+  });
+
+  it('拒绝矛盾读数和未知文本，仅保留独立的存储状态', async () => {
+    for (const change of [
+      { mode: 'private' }, { completed_total: -1 }, { interrupted_total: 0.5 }, { active: false, running: true },
+      { last: null }, { last: { ...role.last, outcome: 'completed' } }, { failed_total: 0 },
+      { last: { ...role.last, ended_at: 'bad' } }, { last: { ...role.last, failed_stages: ['private'] } },
+      { last: { ...role.last, failed_stages: ['aggregate_300', 'aggregate_300'] } },
+    ]) {
+      telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: { ...role, ...change } });
+      const w = render();
+      await flushPromises();
+      const box = w.get('[data-testid="rollup-worker"]');
+      expect(box.text()).toContain('无法核实');
+      expect(box.text()).not.toContain('private');
+      expect(box.text()).not.toContain('最近一次巡检');
+      expect(w.text()).toContain('原始样本保留目标');
+      w.unmount();
+    }
+  });
+
+  it('没有超管块、旧服务或撤权后清除上一条巡检结果', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: role }).mockResolvedValueOnce(sample())
+      .mockResolvedValueOnce({ ...sample(), rollup_worker: role }).mockRejectedValueOnce(new Error('403'));
+    const w = render();
+    for (const shown of [true, false, true, false]) {
+      await flushPromises();
+      expect(w.find('[data-testid="rollup-worker"]').exists()).toBe(shown);
+      if (!shown && w.text().includes('状态获取失败')) break;
+      await w.get('button').trigger('click');
+    }
+    expect(w.text()).toContain('状态获取失败');
+    expect(w.text()).not.toContain('17 ms');
+  });
+});

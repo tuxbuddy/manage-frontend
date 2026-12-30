@@ -95,6 +95,7 @@
       <p v-else-if="result.store.mode === 'rollup_guarded'">原始样本保留目标 {{ result.store.raw_hours }} 小时，汇总进度落后时延长。
         5 分钟汇总保留 {{ result.store.rollup_5m_hours }} 小时，小时汇总保留 {{ result.store.rollup_1h_hours }} 小时。</p>
       <p v-else-if="result.store.mode === 'scheduled'">原始样本保留 {{ result.store.raw_hours }} 小时，按小时清理。</p>
+      <rollup-worker-panel v-if="result.rollup_worker" :status="result.rollup_worker" />
       <p v-if="last" data-testid="retention-last">本副本最近清理 {{ formatTime(last.ended_at) }} · {{ last.purged }} 行 · {{ last.duration_ms }} ms
         · 截至 {{ formatTime(last.cutoff) }} {{ waitReason }} {{ last.failed ? ' · 清理未完成' : '' }}</p>
     </template>
@@ -105,6 +106,7 @@ import { computed, ref, watch } from 'vue';
 import { dutyApi, type TelemetryStatus } from '@/manage/api/incident';
 import { formatTime } from '@/manage/format';
 import AgentTrafficPanel from './AgentTrafficPanel.vue';
+import RollupWorkerPanel from './RollupWorkerPanel.vue';
 
 const props = defineProps<{ project: number }>();
 const result = ref<TelemetryStatus>();

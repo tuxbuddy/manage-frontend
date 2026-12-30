@@ -149,7 +149,23 @@ export interface AgentTraffic {
   heartbeat: AgentTrafficLane;
   task_pull: AgentTrafficLane;
 }
+export interface RollupWorkerStatus {
+  mode: 'starting' | 'lease' | 'per_replica' | 'clickhouse' | 'stopped';
+  active: boolean;
+  running: boolean;
+  completed_total: number;
+  failed_total: number;
+  interrupted_total: number;
+  last?: {
+    ended_at: string;
+    duration_ms: number;
+    outcome: 'completed' | 'failed' | 'interrupted';
+    failed_stages?: string[];
+  };
+}
+
 export interface TelemetryStatus {
+  rollup_worker?: RollupWorkerStatus;
   histogram_writes?: {
     rollups_enabled: boolean;
     accepted_total: number;
