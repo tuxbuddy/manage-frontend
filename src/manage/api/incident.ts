@@ -126,6 +126,19 @@ export interface Duty {
   default_channels: number;
   escalation_channels: number;
 }
+export interface HeartbeatStorage {
+  completed_total: number;
+  written_total: number;
+  /** 计入 written_total，直接返回写入行的次数。 */
+  direct_total: number;
+  reused_total: number;
+  superseded_total: number;
+  equivalent_total: number;
+  rejected_total: number;
+  unconfirmed_total: number;
+  last_unconfirmed_at?: string;
+}
+
 export interface AgentTrafficTiming {
   wait_finished_total: number;
   wait_ge_500ms_total: number;
@@ -252,6 +265,7 @@ export interface TelemetryStatus {
     last_failure?: string;
   };
   agent_traffic?: AgentTraffic;
+  heartbeat_storage?: HeartbeatStorage;
   host_replay?: {
     checked_batches_total: number;
     replayed_batches_total: number;

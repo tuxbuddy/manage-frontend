@@ -18,6 +18,7 @@
       </div>
       <audit-write-panel v-if="result.audit_writes" :counts="result.audit_writes" />
       <agent-traffic-panel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
+      <heartbeat-storage-panel v-if="result.heartbeat_storage" :counts="result.heartbeat_storage" />
       <event-watch-panel v-if="result.event_watch" :key="project" :project="project" :status="result.event_watch" />
       <ops-pull-panel v-if="result.ops_pull" :counts="result.ops_pull" />
       <div v-if="replay" class="ingest" data-testid="host-replay">
@@ -111,6 +112,7 @@ import { formatTime } from '@/manage/format';
 import AgentTrafficPanel from './AgentTrafficPanel.vue';
 import AuditWritePanel from './AuditWritePanel.vue';
 import EventWatchPanel from './EventWatchPanel.vue';
+import HeartbeatStoragePanel from './HeartbeatStoragePanel.vue';
 import OpsPullPanel from './OpsPullPanel.vue';
 import RollupWorkerPanel from './RollupWorkerPanel.vue';
 
