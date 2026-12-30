@@ -135,6 +135,8 @@ export interface PluginUploads {
   unmarked_batches_total: number;
   evictions_total: number;
   external_unconfirmed_total: number;
+  external_reconciled_total: number;
+  external_unavailable_total: number;
   projection_failures_total: number;
   receipt_limit: number;
   receipt_seconds: number;

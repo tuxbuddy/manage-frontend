@@ -8,6 +8,7 @@
     </p>
     <p>
       带编号首次写入 {{ counts.stored_batches_total }} 批 · 重试命中 {{ counts.replayed_batches_total }} 批
+      · 其中核对后确认 {{ counts.external_reconciled_total }} 批
       · 避免重复写入 {{ counts.deduplicated_rows_total }} 行 · 未带编号 {{ counts.unmarked_batches_total }} 批
     </p>
     <div v-if="warning" class="upload-warning" role="status">
@@ -18,7 +19,10 @@
         派生指标写入失败 {{ counts.projection_failures_total }} 次。请先核对已保存的插件原始行，避免整批重新发送。
       </p>
       <p v-if="counts.external_unconfirmed_total">
-        跨库结果待核对 {{ counts.external_unconfirmed_total }} 次。请对照 ClickHouse 记录和控制库回执。
+        跨库结果待核对 {{ counts.external_unconfirmed_total }} 次。此处累计请求次数，已核对的请求也会保留。请对照 ClickHouse 记录和控制库回执。
+      </p>
+      <p v-if="counts.external_unavailable_total">
+        跨库上报不可用 {{ counts.external_unavailable_total }} 次。请检查 ClickHouse 连接和原始表的 manage_upload_ref 列。
       </p>
     </div>
     <details>
@@ -30,6 +34,10 @@
       <p>
         同一编号重试时需保持项目和内容不变。旧 Agent、转发时丢失编号或回执过期后，都可能重复写入。
         核对原始行后，再按采集时间、标签和值检查派生指标。ClickHouse 和控制库分开提交。
+      </p>
+      <p>
+        跨库结果不明时，请保留原编号和请求体。在有效期内，重试只核对原始行数，不会再次写入原始数据。
+        核对通过后才会派生指标。无法确认时，先查明原因，避免换号重发。
       </p>
     </details>
   </section>
@@ -45,14 +53,16 @@ const valid = computed(() => {
   return [
     c.stored_batches_total, c.unmarked_batches_total, c.replayed_batches_total, c.deduplicated_rows_total,
     c.conflicts_total, c.evictions_total, c.external_unconfirmed_total, c.projection_failures_total,
-    c.receipt_limit, c.receipt_seconds,
+    c.external_reconciled_total, c.external_unavailable_total, c.receipt_limit, c.receipt_seconds,
   ].every((n) => Number.isSafeInteger(n) && n >= 0)
     && c.receipt_limit > 0 && c.receipt_seconds > 0
-    && c.evictions_total <= c.stored_batches_total
+    && c.evictions_total <= c.stored_batches_total + c.replayed_batches_total + c.external_unconfirmed_total
+    && c.external_reconciled_total <= c.replayed_batches_total
     && c.replayed_batches_total <= c.deduplicated_rows_total
     && (c.replayed_batches_total === 0) === (c.deduplicated_rows_total === 0);
 });
 const warning = computed(() => props.counts.conflicts_total > 0
+  || props.counts.external_unavailable_total > 0
   || props.counts.external_unconfirmed_total > 0 || props.counts.projection_failures_total > 0);
 </script>
 
