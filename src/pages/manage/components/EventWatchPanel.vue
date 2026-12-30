@@ -267,8 +267,12 @@ onBeforeUnmount(reset);
     font-weight: 600;
   }
 
-  @media (max-width: 480px) {
-    padding-inline: 6px;
+  @media (max-width: 660px) {
+    padding-inline: 8px;
+    font-size: 13px;
+    button { min-height: 44px; }
+    li { padding: 10px 0; }
+    time { display: inline-block; }
   }
 }
 </style>

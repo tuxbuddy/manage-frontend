@@ -7,6 +7,14 @@ vi.mock('./client', () => ({ get: vi.fn(), post: vi.fn(), del: vi.fn(), put: vi.
 beforeEach(() => vi.clearAllMocks());
 
 describe('项目值班接口', () => {
+  it.each([true, false])('静默明确发送全项目确认标记 %s', (all) => {
+    const input = {
+      reason: '维护验证', severity: '', kind: all ? '' : 'cpu_usage', group_name: '', confirm_all: all,
+      starts_at: '2026-01-01T10:00:00Z', ends_at: '2026-01-01T11:00:00Z',
+    };
+    dutyApi.mute(12, input);
+    expect(post).toHaveBeenCalledWith('/api/v1/projects/12/alert-silences', input);
+  });
   it('队列读取本项目指定分页，候选摘要随列表返回', () => {
     dutyApi.list(24, 'mine', 3);
     expect(get).toHaveBeenCalledOnce();

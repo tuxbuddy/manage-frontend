@@ -1511,6 +1511,48 @@ onMounted(async () => {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+@media (max-width: 660px) {
+  .alert-page {
+    padding: 0 0 16px;
+  }
+
+  .alert-intro {
+    display: none;
+  }
+
+  // Keep the five destinations visible when resizing from desktop. Do not
+  // displace the active tab behind a stale horizontal navigation offset.
+  .alert-page > .el-tabs > :deep(.el-tabs__header) {
+    .el-tabs__nav-wrap {
+      padding: 0;
+    }
+
+    .el-tabs__nav-prev, .el-tabs__nav-next, .el-tabs__active-bar {
+      display: none;
+    }
+
+    .el-tabs__nav-scroll {
+      overflow-x: auto;
+    }
+
+    .el-tabs__nav {
+      width: 100%;
+      transform: none !important;
+    }
+
+    .el-tabs__item {
+      flex: 1 0 auto;
+      height: 44px;
+      padding: 0 2px;
+      font-size: 13px;
+    }
+
+    .el-tabs__item.is-active {
+      box-shadow: inset 0 -3px var(--el-color-primary);
+    }
+  }
+}
+
 @media (max-width: 550px) {
   .detail-grid {
     grid-template-columns: minmax(0, 1fr);

@@ -321,7 +321,7 @@ export const dutyApi = {
     get<{ items: Delivery[] }>(`${project(id)}/alert-deliveries`, options),
   policy: (id: number) => get<Duty>(`${project(id)}/alert-duty`),
   update: (id: number, body: DutyPolicy) => put<DutyPolicy>(`${project(id)}/alert-duty`, body),
-  mute: (id: number, body: MuteInput) => post<Silence>(`${project(id)}/alert-silences`, body),
+  mute: (id: number, body: MuteInput & { confirm_all: boolean }) => post<Silence>(`${project(id)}/alert-silences`, body),
   unmute: (id: number, silence: number) => del(`${project(id)}/alert-silences/${silence}`),
   eventReceipts: (id: number, options: { before?: number; status?: EventReceiptState }) =>
     get<EventReceiptPage>(`${project(id)}/event-delivery-receipts`, options),
