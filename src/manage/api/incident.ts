@@ -126,6 +126,16 @@ export interface Duty {
   default_channels: number;
   escalation_channels: number;
 }
+export interface IncompleteWrites {
+  total: number;
+  metric_batches_total: number;
+  plugin_batches_total: number;
+  receipts_total: number;
+  histograms_total: number;
+  kernel_events_total: number;
+  last_detected_at?: string;
+}
+
 export interface HeartbeatStorage {
   completed_total: number;
   written_total: number;
@@ -266,6 +276,7 @@ export interface TelemetryStatus {
   };
   agent_traffic?: AgentTraffic;
   heartbeat_storage?: HeartbeatStorage;
+  incomplete_writes?: IncompleteWrites;
   host_replay?: {
     checked_batches_total: number;
     replayed_batches_total: number;

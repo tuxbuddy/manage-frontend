@@ -36,6 +36,7 @@
 import { computed } from 'vue';
 import type { HeartbeatStorage } from '@/manage/api/incident';
 import { formatTime } from '@/manage/format';
+import validReplicaCounts from '../utils/replica-counts';
 
 const props = defineProps<{ counts: HeartbeatStorage }>();
 const verified = computed(() => {
@@ -44,14 +45,8 @@ const verified = computed(() => {
     v.written_total, v.reused_total, v.superseded_total, v.equivalent_total,
     v.rejected_total, v.unconfirmed_total,
   ];
-  if (![...results, v.completed_total, v.direct_total].every((n) => Number.isSafeInteger(n) && n >= 0)
-    || v.direct_total > v.written_total || results.reduce((sum, n) => sum + n, 0) !== v.completed_total) {
-    return false;
-  }
-  if (!v.unconfirmed_total) return v.last_unconfirmed_at === undefined;
-  const at = v.last_unconfirmed_at;
-  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(at)
-    && Number.isFinite(Date.parse(at)) && new Date(at).toISOString().slice(0, 19) === at.slice(0, 19);
+  return Number.isSafeInteger(v.direct_total) && v.direct_total >= 0 && v.direct_total <= v.written_total
+    && validReplicaCounts(v.completed_total, results, v.unconfirmed_total, v.last_unconfirmed_at);
 });
 </script>
 

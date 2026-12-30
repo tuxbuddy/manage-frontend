@@ -33,9 +33,9 @@ describe('数据库写入数量核对', () => {
     expect(region.attributes('role')).toBe('status');
     expect(region.get('time').attributes('datetime')).toBe(at);
     expect(region.get('summary').text()).toContain('核对');
-    for (const fragment of ['15 次', '本副本', '全部项目', '指标 5', '插件 4', '回执 3', '直方图 2', '内核事件 1']) {
+    ['15 次', '本副本', '全部项目', '指标 5', '插件 4', '回执 3', '直方图 2', '内核事件 1'].forEach((fragment) => {
       expect(region.text()).toContain(fragment);
-    }
+    });
     expect(region.text()).toContain('明确拒收');
     expect(region.text()).toContain('提交结果未知');
     expect(region.find('button').exists()).toBe(false);
