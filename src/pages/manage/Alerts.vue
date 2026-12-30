@@ -65,6 +65,10 @@
       <el-tab-pane name="duty" label="值班策略">
         <duty-settings v-if="activeTab === 'duty' && projectId" :key="projectId" :project="projectId" @view="viewAlert"/>
       </el-tab-pane>
+      <el-tab-pane name="weekly" label="值班周报">
+        <duty-week v-if="activeTab === 'weekly' && projectId" :key="projectId" :project="projectId"
+          @open="openIncident" @view="viewAlert"/>
+      </el-tab-pane>
 
 
       <!-- ============ 告警规则 ============ -->
@@ -479,6 +483,7 @@ import IncidentQueue from './components/IncidentQueue.vue';
 import IncidentPanel from './components/IncidentPanel.vue';
 import AlertInvestigation from './components/AlertInvestigation.vue';
 import DutySettings from './components/DutySettings.vue';
+import DutyWeek from './components/DutyWeek.vue';
 import TelemetryStatus from './components/TelemetryStatus.vue';
 import { caseQuery, positiveId, readAccessDenied } from './utils/incident';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
