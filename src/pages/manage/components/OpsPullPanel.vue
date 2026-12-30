@@ -33,8 +33,9 @@ const valid = computed(() => {
 });
 </script>
 
-<style lang="scss" scoped>
+<style lang="less" scoped>
 .ops-pulls {
+  margin: 8px 0;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 12px;
