@@ -35,6 +35,21 @@
             </span>
           </div>
         </div>
+        <p v-if="snapshot.upload" class="last-upload" data-testid="host-last-upload">
+          {{ snapshot.offline ? '上次快照 · ' : '' }}最近一次上报 · {{ formatTime(snapshot.upload.at) }} · {{ snapshot.upload.samples }} 条
+          <template v-if="snapshot.upload.outcome === 'acknowledged'">
+            <strong>已确认</strong><span v-if="queue.used_entries">，仍有 {{ queue.used_entries }} 条待确认。</span>
+          </template>
+          <template v-else-if="snapshot.upload.outcome === 'refused'">
+            <strong class="notice">明确拒收</strong>。本次请求未写入。此前请求是否写入，需按采样时间核对。
+          </template>
+          <template v-else>
+            <strong class="notice">结果未知</strong>。未收到有效确认，请按采样时间核对服务端实收记录。
+          </template>
+        </p>
+        <p v-else-if="snapshot.invalidUpload" class="notice" data-testid="host-upload-invalid">
+          无法核实最近一次上报的结果，请按采样时间核对。队列数量来自心跳快照。
+        </p>
         <p v-if="queue.degraded" class="notice" data-testid="host-degraded">
           {{ snapshot.offline ? '上次快照中' : '' }}队列已降级，部分样本可能只在内存中。检查数据目录权限和磁盘空间，确认补传后再重启。
         </p>
@@ -130,8 +145,21 @@ watch(() => [props.projectId, props.agentId, props.revision, refresh.value], asy
     font-variant-numeric: tabular-nums;
   }
 
+  .last-upload {
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--el-border-color-lighter);
+  }
+
+  .last-upload strong {
+    display: inline-block;
+    margin-left: 6px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
   .notice {
-    color: var(--el-color-warning-dark-2);
+    color: color-mix(in srgb, var(--el-color-warning) 48%, var(--el-text-color-primary));
     font-weight: 500;
   }
 }

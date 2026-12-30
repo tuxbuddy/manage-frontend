@@ -41,11 +41,26 @@ function queueFields(value: unknown): value is QueueFields {
     && count(value.retain_sec) && value.retain_sec > 0;
 }
 
+interface LastUpload {
+  at: number;
+  samples: number;
+  outcome: 'acknowledged' | 'refused' | 'unknown';
+}
+
+function validUpload(value: unknown, lastAck?: number): value is LastUpload {
+  if (!record(value) || !count(value.samples) || !value.samples || value.samples > 1000 || !timestamp(value.at)) return false;
+  if (value.outcome === 'acknowledged') return lastAck === value.at;
+  return (value.outcome === 'refused' || value.outcome === 'unknown')
+    && (lastAck === undefined || value.at >= lastAck);
+}
+
 export interface HostQueueSnapshot {
   heartbeat: number;
   offline: boolean;
   age: number;
   queue?: QueueFields;
+  upload?: LastUpload;
+  invalidUpload?: boolean;
 }
 
 // Omitted blocks are normal for older or disabled collectors. An ambiguous,
@@ -67,5 +82,10 @@ export function readHostQueue(
   if (!found.length) return stamp;
   const [queue] = found;
   if (!stamp || found.length !== 1 || !queueFields(queue)) throw new Error('Unverified host queue');
-  return { ...stamp, queue };
+  // Older agents omit the per-request outcome. A malformed extension must
+  // not hide independently validated queue depth or imply success.
+  if (!('last_upload' in queue)) return { ...stamp, queue };
+  const upload = queue.last_upload;
+  if (!validUpload(upload, queue.last_ack_at)) return { ...stamp, queue, invalidUpload: true };
+  return { ...stamp, queue, upload };
 }

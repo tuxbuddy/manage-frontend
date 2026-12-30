@@ -210,6 +210,93 @@ describe('主机指标心跳快照', () => {
     expect(runtimeStatus).toHaveBeenCalledTimes(2);
   });
 
+  it('确认只覆盖当前批次，队列仍有积压时单列说明', async () => {
+    const last = { at: pending.last_ack_at, samples: 500, outcome: 'acknowledged' };
+    runtimeStatus.mockResolvedValueOnce(state({ persistence_stats: [{ ...pending, last_upload: last }] }))
+      .mockResolvedValueOnce(state({ persistence_stats: [{ ...base, last_ack_at: last.at, last_upload: last }] }));
+    const w = render();
+    await flushPromises();
+    const recent = () => w.get('[data-testid="host-last-upload"]').text();
+    expect(recent()).toContain('已确认');
+    expect(recent()).toContain('500 条');
+    expect(recent()).toContain('仍有 21 条待确认');
+    expect(recent()).toContain(formatTime(last.at));
+    await w.get('button').trigger('click');
+    await flushPromises();
+    expect(recent()).not.toContain('仍有');
+    expect(recent()).toContain('已确认');
+  });
+
+  it('明确拒收的对象是这次请求，不能反推此前请求的写入结果', async () => {
+    const last = { at: 1798432545, samples: 21, outcome: 'refused' };
+    runtimeStatus.mockResolvedValueOnce(state({ persistence_stats: [{ ...pending, last_upload: last }] }));
+    const w = render();
+    await flushPromises();
+    const recent = w.get('[data-testid="host-last-upload"]').text();
+    expect(recent).toContain('明确拒收');
+    expect(recent).toContain('此前请求是否写入');
+    expect(recent).toContain('21 条');
+    expect(recent).not.toContain('已丢失');
+  });
+
+  it('离线的未确认请求保留时间和核对入口提示，旧版快照没有结果时清除', async () => {
+    runtimeStatus.mockResolvedValueOnce(state({ online: 'offline', persistence_stats: [{
+      ...pending, last_upload: { at: 1798432545, samples: 4, outcome: 'unknown' },
+    }] })).mockResolvedValueOnce(state());
+    const w = render();
+    await flushPromises();
+    const recent = w.get('[data-testid="host-last-upload"]').text();
+    expect(recent).toContain('上次快照');
+    expect(recent).toContain('结果未知');
+    expect(recent).toContain('按采样时间');
+    expect(recent).not.toContain('明确拒收');
+    await w.get('button').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-testid="host-last-upload"]').exists()).toBe(false);
+    expect(w.find('[data-testid="host-upload-invalid"]').exists()).toBe(false);
+    expect(w.text()).toContain('21 / 25');
+  });
+
+  it('可选回执异常时保留可核对的队列数量且不展示未受信的文本', async () => {
+    const bad = { at: 1798432545, outcome: 'server private data', samples: 1 };
+    runtimeStatus.mockResolvedValueOnce(state({ persistence_stats: [{ ...pending, last_upload: bad }] }));
+    const w = render();
+    await flushPromises();
+    expect(w.find('[data-testid="host-last-upload"]').exists()).toBe(false);
+    expect(w.get('[data-testid="host-upload-invalid"]').text()).toContain('无法核实');
+    expect(w.text()).not.toContain(bad.outcome);
+    expect(w.text()).toContain('21 / 25');
+  });
+
+  it('不采信缺字段、无匹配确认时间和超范围的请求结果', () => {
+    const last = { at: pending.last_ack_at, samples: 1, outcome: 'acknowledged' };
+    for (const invalid of [
+      null, {}, [], 'refused', { ...last, samples: 0 }, { ...last, samples: 3.7 }, { ...last, samples: 1001 },
+      { ...last, samples: Number.MAX_SAFE_INTEGER + 1 }, { ...last, outcome: 'sent' },
+      { ...last, at: last.at + 1 }, { ...last, at: last.at - 1, outcome: 'unknown' }, { ...last, at: 0 },
+    ]) {
+      const actual = readHostQueue(state({ persistence_stats: [{ ...pending, last_upload: invalid }] }), 3, 7);
+      expect(actual?.upload).toBeUndefined();
+      expect(actual?.invalidUpload).toBe(true);
+      expect(actual?.queue?.used_entries).toBe(21);
+    }
+    const missing = readHostQueue(state({ persistence_stats: [{ ...base, last_upload: last }] }), 3, 7);
+    expect(missing?.invalidUpload).toBe(true);
+  });
+
+  it('撤销权限后不展示上一条请求的结果', async () => {
+    runtimeStatus.mockResolvedValueOnce(state({ persistence_stats: [{
+      ...pending, last_upload: { at: 1798432545, samples: 4, outcome: 'refused' },
+    }] })).mockRejectedValueOnce(new Error('403'));
+    const w = render();
+    await flushPromises();
+    expect(w.text()).toContain('明确拒收');
+    await w.setProps({ projectId: 9, agentId: 11 });
+    await flushPromises();
+    expect(w.text()).not.toContain('明确拒收');
+    expect(w.text()).toContain('无法核实该节点');
+  });
+
   it('不采信错属、重名、不完整或越界的块', () => {
     [
       state({ project_id: 4 }), state({ agent_id: 6 }), state({ project_id: undefined }),
