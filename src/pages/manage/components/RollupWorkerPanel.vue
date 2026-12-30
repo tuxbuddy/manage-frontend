@@ -14,9 +14,10 @@
         <span>中断 <b>{{ status.interrupted_total }}</b> 次</span>
       </div>
       <template v-if="status.last">
-        <p data-testid="rollup-last">
-          最近一次巡检<span :class="{ caution: status.last.outcome !== 'completed' }">{{ outcomes[status.last.outcome] }}</span>
-          · <time :datetime="status.last.ended_at">{{ formatTime(status.last.ended_at) }}</time> · {{ status.last.duration_ms }} ms
+        <p class="result" data-testid="rollup-last">
+          <span>最近一次巡检<span :class="{ caution: status.last.outcome !== 'completed' }">{{ outcomes[status.last.outcome] }}</span></span>
+          <time :datetime="status.last.ended_at">{{ formatTime(status.last.ended_at) }}</time>
+          <span>耗时 {{ status.last.duration_ms }} ms</span>
         </p>
         <p v-if="status.last.failed_stages?.length" class="caution" data-testid="rollup-failure">
           未完成的步骤有{{ status.last.failed_stages.map((id) => stages.get(id)).join('、') }}。请核对汇总游标与数据库日志。
@@ -107,8 +108,26 @@ const warning = computed(() => ['stopped', 'per_replica'].includes(props.status.
     color: var(--el-text-color-primary);
   }
 
-  time {
-    white-space: nowrap;
+  .result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    font-variant-numeric: tabular-nums;
+
+    time {
+      min-width: 0;
+      white-space: normal;
+      word-break: keep-all;
+    }
+  }
+
+  @media (max-width: 480px) {
+    padding-inline: 6px;
+
+    strong {
+      font-size: 13px;
+    }
   }
 
   p {

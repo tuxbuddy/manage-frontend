@@ -199,4 +199,7 @@ p, article { color: var(--el-text-color-regular); font-size: 13px; line-height: 
 article { border-top: 1px solid var(--el-border-color-lighter); padding: 12px 0; }
 article p { margin: 3px 0; }
 .actions { margin-top: 10px; }
+@media (max-width: 480px) {
+  .duty-settings { padding-inline: 0; }
+}
 </style>
