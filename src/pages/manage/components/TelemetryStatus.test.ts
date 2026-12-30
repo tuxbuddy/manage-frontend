@@ -490,3 +490,94 @@ describe('运维任务拉取统计', () => {
     wrapper.unmount();
   });
 });
+
+const auditCounts = {
+  submitted_total: 20, confirmed_total: 16, pending: 4,
+  queue_depth: 1, queue_capacity: 8192, http_dropped_total: 0,
+  write_errors_total: 1, deferred_total: 3, retry_pending: 3, recovered_total: 0,
+  unconfirmed_total: 0, retry_overflow_total: 0, last_error_at: at,
+};
+
+describe('本副本审计写入', () => {
+  beforeEach(() => telemetry.mockReset());
+
+  it('重试中、已补回和普通在途分开呈现，刷新不把尝试次数折算成丢失条数', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), audit_writes: auditCounts })
+      .mockResolvedValueOnce({ ...sample(), audit_writes: {
+        ...auditCounts, retry_pending: 0, recovered_total: 3, confirmed_total: 19,
+        pending: 1, write_errors_total: 2,
+      } });
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="audit-writes"]');
+    expect(panel.text()).toContain('本副本启动以来');
+    expect(panel.text()).toContain('全部项目');
+    expect(panel.text()).toContain('待确认 4 条');
+    expect(panel.get('[role="status"]').text()).toContain('重试中 3 条');
+    expect(panel.text()).toContain('队列 1 / 8192');
+    expect(panel.text()).not.toContain('需要核对');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    const fresh = wrapper.get('[data-testid="audit-writes"]');
+    expect(fresh.text()).toContain('已补回 3 条');
+    expect(fresh.text()).toContain('写入失败 2 次');
+    expect(fresh.text()).toContain('待确认 1 条');
+    expect(fresh.text()).not.toContain('重试中');
+    expect(fresh.find('[role="status"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('初次入队失败与重试结束仍未确认分别提示，重试队列溢出只计一次', async () => {
+    telemetry.mockResolvedValue({ ...sample(), audit_writes: {
+      ...auditCounts, submitted_total: 26, http_dropped_total: 2,
+      deferred_total: 7, unconfirmed_total: 4, retry_overflow_total: 1, write_errors_total: 6,
+      last_unconfirmed_at: at, last_drop_at: at,
+    } });
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="audit-writes"]');
+    expect(panel.text()).toContain('队列满丢弃 2 条');
+    expect(panel.text()).toContain('未确认 4 条');
+    expect(panel.text()).toContain('其中 1 条未取得重试名额');
+    expect(panel.text()).toContain('重试中 3 条');
+    expect(panel.text()).toContain('请求编号');
+    expect(panel.text()).toContain('无需重做业务操作');
+    expect(panel.text()).not.toContain('丢失 4');
+    expect(panel.findAll('time')).toHaveLength(3);
+    wrapper.unmount();
+  });
+
+  it('无写入时不推断投递成功，旧版本、非管理员和项目切换不残留统计', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), audit_writes: {
+      ...auditCounts, submitted_total: 0, confirmed_total: 0, pending: 0, queue_depth: 0,
+      deferred_total: 0, retry_pending: 0, write_errors_total: 0, last_error_at: undefined,
+    } }).mockResolvedValueOnce(sample()).mockRejectedValueOnce(new Error('denied'));
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="audit-writes"]').text()).toContain('暂无审计写入');
+    await wrapper.setProps({ project: 7 });
+    expect(wrapper.find('[data-testid="audit-writes"]').exists()).toBe(false);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="audit-writes"]').exists()).toBe(false);
+    await wrapper.setProps({ project: 8 });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="audit-writes"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([
+    { submitted_total: 19 }, { confirmed_total: Number.NaN }, { retry_pending: 5 },
+    { deferred_total: 2 }, { queue_depth: 8 }, { queue_capacity: 0 }, { retry_overflow_total: 1 },
+    { pending: -1 }, { http_dropped_total: 1.5 }, { write_errors_total: Number.MAX_SAFE_INTEGER + 1 },
+    { last_error_at: 'invalid-time' }, { write_errors_total: 0 }, { write_errors_total: undefined },
+  ])('对不完整或不自洽的计数只提示重新查询 %j', async (delta) => {
+    telemetry.mockResolvedValue({ ...sample(), audit_writes: { ...auditCounts, ...delta } });
+    const wrapper = render();
+    await flushPromises();
+    const panel = wrapper.get('[data-testid="audit-writes"]');
+    expect(panel.get('[role="status"]').text()).toContain('无法核实');
+    expect(panel.text()).not.toContain('已确认');
+    expect(panel.text()).not.toContain('NaN');
+    wrapper.unmount();
+  });
+});
