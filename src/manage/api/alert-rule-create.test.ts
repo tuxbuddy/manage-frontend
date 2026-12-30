@@ -31,9 +31,9 @@ describe('创建规则的写入确认', () => {
     { status: 429, code: 1008, expected: null },
   ])('HTTP $status 和业务码 $code 只提交一次', async ({ status, code, expected }) => {
     const adapter = vi.fn(async (config) => {
-      throw { config, response: { status, headers: { 'retry-after': '1' }, data: {
+      throw Object.assign(new Error('HTTP'), { config, response: { status, headers: { 'retry-after': '1' }, data: {
         code, message: 'alert rule not created, database busy', secret: 'private-details',
-      } } };
+      } } });
     });
     http.defaults.adapter = adapter;
     const err = await alertApi.createRule(17, input).catch(e => e);
@@ -47,7 +47,7 @@ describe('创建规则的写入确认', () => {
   });
 
   it.each(['ECONNABORTED', 'ERR_NETWORK'])('连接错误 %s 保留未确认状态', async (code) => {
-    const adapter = vi.fn(async (config) => { throw { config, code, message: 'unexpected disconnect' }; });
+    const adapter = vi.fn(async (config) => { throw Object.assign(new Error('unexpected disconnect'), { config, code }); });
     http.defaults.adapter = adapter;
     const err = await alertApi.createRule(17, input).catch(e => e);
     expect(adapter).toHaveBeenCalledOnce();
@@ -55,8 +55,28 @@ describe('创建规则的写入确认', () => {
     expect(ruleCreationProblem(err)).toBe('unknown');
   });
 
+  it.each([
+    {},
+    { rule: { id: 0, project_id: 17 } },
+    { rule: { id: 12, project_id: 16 } },
+    { rule: { id: '12', project_id: 17 } },
+  ])('不完整或跨项目的成功回执仍待核对 %j', async (data) => {
+    http.defaults.adapter = async config => ({
+      status: 200, statusText: 'OK', headers: {}, config, data: { code: 0, data },
+    });
+    await expect(alertApi.createRule(17, input)).rejects.toThrow('未能确认');
+  });
+
+  it('认可当前项目的有效回执', async () => {
+    const data = { rule: { id: 12, project_id: 17 } };
+    http.defaults.adapter = async config => ({
+      status: 200, statusText: 'OK', headers: {}, config, data: { code: 0, data },
+    });
+    await expect(alertApi.createRule(17, input)).resolves.toEqual(data);
+  });
+
   it('其它操作仍有全局错误提示', async () => {
-    http.defaults.adapter = async (config) => { throw { config, response: { status: 502, data: {} } }; };
+    http.defaults.adapter = async (config) => { throw Object.assign(new Error('gateway'), { config, response: { status: 502, data: {} } }); };
     await expect(alertApi.listRules(17)).rejects.toMatchObject({ status: 502, notified: true });
     expect(ElMessage.error).toHaveBeenCalledOnce();
   });

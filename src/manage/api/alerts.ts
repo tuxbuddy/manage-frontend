@@ -175,8 +175,14 @@ export const alertApi = {
 
   listRules: (projectId: number, params?: { page?: number; page_size?: number }) =>
     get<PageData<AlertRule> & { coverage?: RuleCoverage }>(`/api/v1/projects/${projectId}/alert-rules`, params as Record<string, unknown>),
-  createRule: (projectId: number, body: AlertRuleInput) =>
-    post<{ rule: AlertRule }>(`/api/v1/projects/${projectId}/alert-rules`, body),
+  createRule: async (projectId: number, body: AlertRuleInput) => {
+    // Generic retry advice is unsafe if a gateway lost the commit response.
+    const data = await post<{ rule: AlertRule }>(`/api/v1/projects/${projectId}/alert-rules`, body, { manageInlineFailure: true });
+    if (data?.rule?.project_id !== projectId || !Number.isSafeInteger(data.rule.id) || data.rule.id <= 0) {
+      throw new Error('未能确认告警规则的创建结果');
+    }
+    return data;
+  },
   updateRule: (ruleId: number, body: AlertRuleInput) =>
     put<{ rule: AlertRule }>(`/api/v1/alert-rules/${ruleId}`, body),
   deleteRule: (ruleId: number) => del<{ ok: boolean }>(`/api/v1/alert-rules/${ruleId}`),

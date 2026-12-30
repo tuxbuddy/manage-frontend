@@ -101,9 +101,11 @@ http.interceptors.response.use(
     }
     // Let read-only views distinguish revoked access from a transient failure
     // without passing Axios request headers or response bodies to the UI.
-    const rejected = new Error(message) as Error & { notified?: boolean; status?: number };
+    const rejected = new Error(message) as Error & { notified?: boolean; status?: number; bizCode?: number };
     if (typeof status === 'number') rejected.status = status;
-    if (!isLogin && status !== 401) {
+    const code = error?.response?.data?.code;
+    if (Number.isSafeInteger(code)) rejected.bizCode = code;
+    if (!isLogin && status !== 401 && error?.config?.manageInlineFailure !== true) {
       // 列表页原来把 5xx 吞成"暂无数据"，用户分不清"没有"和"加载失败"。
       // 这里统一提示一次，并给 Error 打标记，页面 catch 里的提示会自动让位。
       if (status >= 500) {
@@ -124,7 +126,7 @@ http.interceptors.response.use(
 export function get<T>(url: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   return http.get(url, { params, signal }) as unknown as Promise<T>;
 }
-export function post<T>(url: string, data?: unknown, config?: { timeout?: number }): Promise<T> {
+export function post<T>(url: string, data?: unknown, config?: { timeout?: number; manageInlineFailure?: boolean }): Promise<T> {
   return http.post(url, data ?? {}, config) as unknown as Promise<T>;
 }
 export function patch<T>(url: string, data?: unknown): Promise<T> {

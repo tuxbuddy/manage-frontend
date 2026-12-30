@@ -88,7 +88,8 @@
           <span>缺测 {{ coverage.no_data }} · 无节点 {{ coverage.no_agents }}</span>
         </div>
         <div v-if="activeTab === 'rules'" v-loading="ruleLoading">
-          <el-empty v-if="!ruleLoading && rules.length === 0" description="暂无告警规则"/>
+          <el-alert v-if="ruleLoadFailed" title="未能核对最新规则，请刷新列表后再创建。" type="warning" :closable="false"/>
+          <el-empty v-else-if="!ruleLoading && rules.length === 0" description="暂无告警规则"/>
           <MTable v-else row-key="id" hover stripe :data="rules" :columns="ruleColumns">
             <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
             <template #condition="{ row }">
@@ -113,7 +114,7 @@
           </MTable>
         </div>
         <el-pagination
-          v-if="ruleTotal > rulePageSize"
+          v-if="!ruleLoadFailed && ruleTotal > rulePageSize"
           v-model:current-page="rulePage"
           v-model:page-size="rulePageSize"
           :total="ruleTotal"
@@ -239,8 +240,9 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="ruleDialogVisible" :title="ruleForm.id ? '编辑告警规则' : '新建告警规则'"  width="640px" :close-on-click-modal="false">
-      <el-form :model="ruleForm" label-position="top" @submit.prevent="submitRule">
+    <el-dialog v-model="ruleDialogVisible" :title="ruleForm.id ? '编辑告警规则' : '新建告警规则'" width="min(640px, 94vw)"
+      :close-on-click-modal="false" :show-close="!ruleSaving" :close-on-press-escape="!ruleSaving">
+      <el-form :model="ruleForm" label-position="top" :disabled="ruleSaving" @submit.prevent="submitRule">
         <el-form-item label="规则名称" name="name" required-mark>
           <el-input v-model="ruleForm.name" :maxlength="128" placeholder="例如：CPU 使用率过高"/>
         </el-form-item>
@@ -341,10 +343,15 @@
         <el-form-item label="启用">
           <el-switch v-model="ruleForm.enabled"/>
         </el-form-item>
+        <el-alert v-if="ruleProblem === 'refused'" type="warning" :closable="false" show-icon
+          title="数据库繁忙，规则未创建。已保留填写内容，请等 1 秒再保存。"/>
+        <el-alert v-else-if="ruleProblem === 'unknown'" type="warning" :closable="false" show-icon
+          title="未能确认创建结果。请先核对规则列表，避免重复创建。"/>
         <div class="dialog-actions">
           <el-space :size="10">
             <el-button plain @click="ruleDialogVisible = false">取消</el-button>
-            <el-button type="primary" native-type="submit" :loading="ruleSaving">保存</el-button>
+            <el-button v-if="ruleProblem === 'unknown'" type="primary" @click="checkLatestRules">核对规则列表</el-button>
+            <el-button v-else type="primary" native-type="submit" :loading="ruleSaving" :disabled="ruleRetryWait">保存</el-button>
           </el-space>
         </div>
       </el-form>
@@ -494,7 +501,7 @@ import {
 import {
   containerMetric, diagnosisText, evaluationText, severityLabel, severityTheme, stateLabel, stateTheme, targetLabels, targetText,
 } from '@/pages/manage/utils/alert-signal';
-import ruleToInput from '@/pages/manage/utils/alert-rule-input';
+import ruleToInput, { ruleCreationProblem } from '@/pages/manage/utils/alert-rule-input';
 import { BPF_EVENT_KINDS } from '@/pages/manage/utils/kernel-events';
 
 defineOptions({ name: 'ManageAlerts' });
@@ -771,6 +778,7 @@ async function submitClose() {
 
 // ==================== 告警规则 ====================
 const ruleLoading = ref(false);
+const ruleLoadFailed = ref(false);
 const rules = ref<AlertRule[]>([]);
 const ruleTotal = ref(0);
 const rulePage = ref(1);
@@ -862,11 +870,16 @@ async function loadRules() {
       page_size: rulePageSize.value,
     });
     if (!current()) return;
+    ruleLoadFailed.value = false;
     rules.value = data.list || [];
     coverage.value = data.coverage;
     ruleTotal.value = data.total || 0;
   } catch (error: any) {
-    if (current()) notifyError(error, '加载告警规则失败');
+    if (current()) {
+      ruleLoadFailed.value = true;
+      coverage.value = undefined;
+      notifyError(error, '加载告警规则失败');
+    }
   } finally {
     if (current()) ruleLoading.value = false;
   }
@@ -874,6 +887,29 @@ async function loadRules() {
 
 const ruleDialogVisible = ref(false);
 const ruleSaving = ref(false);
+const ruleProblem = ref<ReturnType<typeof ruleCreationProblem>>(null);
+const ruleRetryWait = ref(false);
+let ruleDraftRevision = 0;
+let ruleRetryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function invalidateRuleEditor() {
+  ruleDraftRevision += 1;
+  clearTimeout(ruleRetryTimer);
+  ruleRetryWait.value = false;
+  ruleProblem.value = null;
+  ruleSaving.value = false;
+}
+
+function checkLatestRules() {
+  ruleDialogVisible.value = false;
+  rulePage.value = 1;
+  loadRules();
+}
+
+watch(ruleDialogVisible, (visible) => {
+  if (!visible) invalidateRuleEditor();
+}, { flush: 'sync' });
+
 const ruleForm = reactive({
   id: 0,
   name: '',
@@ -897,6 +933,7 @@ const ruleForm = reactive({
 });
 
 function resetRuleForm() {
+  invalidateRuleEditor();
   ruleForm.id = 0;
   ruleForm.name = '';
   ruleForm.source = 'metric';
@@ -915,6 +952,18 @@ function resetRuleForm() {
   ruleForm.enabled = true;
 }
 
+watch(projectId, () => {
+  ruleDialogVisible.value = false;
+  resetRuleForm();
+  rules.value = [];
+  ruleTotal.value = 0;
+  rulePage.value = 1;
+  ruleLoading.value = false;
+  ruleLoadFailed.value = false;
+  if (ready && projectId.value && route.name === 'ManageAlerts' && !invalidShare()) loadRules();
+});
+onUnmounted(invalidateRuleEditor);
+
 function openCreateRule(preset?: AlertRulePreset) {
   resetRuleForm();
   if (preset) {
@@ -930,6 +979,7 @@ function openCreateRule(preset?: AlertRulePreset) {
 }
 
 function openEditRule(row: AlertRule) {
+  if (row.project_id !== projectId.value) return;
   resetRuleForm();
   ruleForm.id = row.id;
   ruleForm.name = row.name;
@@ -958,7 +1008,10 @@ function applyPreset() {
 }
 
 async function submitRule() {
-  if (!projectId.value) return;
+  const project = projectId.value;
+  if (!project || !ruleDialogVisible.value || ruleSaving.value || ruleRetryWait.value || ruleProblem.value === 'unknown') return;
+  const revision = ruleDraftRevision;
+  const current = () => ruleDraftRevision === revision && project === projectId.value && ruleDialogVisible.value;
   if (!ruleForm.name.trim() || !ruleForm.kind.trim()) {
     MessagePlugin.warning('请填写规则名称与指标名/事件 kind');
     return;
@@ -1001,21 +1054,27 @@ async function submitRule() {
   // 联动模板与采样时长：表单即权威（编辑时显式清空 = 提交空值清掉，服务端全量字段语义）。
   if (template) input.template = template;
   input.diagnosis_duration_sec = Number(ruleForm.diagnosis_duration_sec) || 0;
+  const { id } = ruleForm;
+  ruleProblem.value = null;
   ruleSaving.value = true;
   try {
-    if (ruleForm.id) {
-      await alertApi.updateRule(ruleForm.id, input);
-      MessagePlugin.success('规则已更新');
-    } else {
-      await alertApi.createRule(projectId.value, input);
-      MessagePlugin.success('规则已创建');
-    }
+    if (id) await alertApi.updateRule(id, input);
+    else await alertApi.createRule(project, input);
+    if (!current()) return;
+    MessagePlugin.success(id ? '规则已更新' : '规则已创建');
+    if (!id) rulePage.value = 1;
     ruleDialogVisible.value = false;
     loadRules();
-  } catch (error: any) {
-    notifyError(error, '保存告警规则失败');
+  } catch (error) {
+    if (!current()) return;
+    ruleProblem.value = id ? null : ruleCreationProblem(error);
+    if (ruleProblem.value === 'refused') {
+      ruleRetryWait.value = true;
+      ruleRetryTimer = setTimeout(() => { ruleRetryWait.value = false; }, 1000);
+    }
+    if (!ruleProblem.value) notifyError(error, '保存告警规则失败');
   } finally {
-    ruleSaving.value = false;
+    if (current()) ruleSaving.value = false;
   }
 }
 

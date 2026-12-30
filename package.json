@@ -28,7 +28,7 @@
     "lint:repository:quality": "eslint src/pages/repository src/service/repository.ts --max-warnings 0 && node scripts/check-repository-comments.mjs && node --test scripts/repository-code-metrics.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:duty": "E2E_DUTY=1 ALERT_EVAL_INTERVAL_SEC=10 VERIFY_WORKER_INTERVAL_SEC=5 playwright test e2e/incident-duty.spec.ts e2e/duty-mobile.spec.ts e2e/metric-snapshot.spec.ts e2e/rollup-worker.spec.ts",
-    "test:e2e:alerts": "E2E_ALERT_TRUST=1 ALERT_EVAL_INTERVAL_SEC=10 ALERT_AUTO_RESOLVE=true ALERT_AUTODIAG_ENABLED=true VERIFY_WORKER_INTERVAL_SEC=5 playwright test e2e/alerts-trust.spec.ts",
+    "test:e2e:alerts": "E2E_ALERT_TRUST=1 ALERT_EVAL_INTERVAL_SEC=10 ALERT_AUTO_RESOLVE=true ALERT_AUTODIAG_ENABLED=true VERIFY_WORKER_INTERVAL_SEC=5 playwright test e2e/alerts-trust.spec.ts e2e/alert-rule-creation.spec.ts",
     "test:release": "node --test scripts/e2e/release.mjs scripts/first-diagnosis/*.test.mjs",
     "smoke": "node scripts/e2e/smoke.mjs",
     "test:e2e:report": "playwright show-report",

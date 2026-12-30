@@ -9,6 +9,15 @@
  */
 import type { AlertRule, AlertRuleInput } from '@/manage/api';
 
+// Only this endpoint's explicit non-commit response allows a manual retry.
+// A timeout or a generic 5xx may follow a successful commit.
+export function ruleCreationProblem(error: unknown): 'refused' | 'unknown' | null {
+  const { status, bizCode } = (error ?? {}) as { status?: number; bizCode?: number };
+  if (status === 503 && bizCode === 1012) return 'refused';
+  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 499) return null;
+  return 'unknown';
+}
+
 /** 规则行 → 全量更新载荷：包含 row 的全部可编辑字段（含三个高级联动字段）。 */
 export default function ruleToInput(row: AlertRule): AlertRuleInput {
   const input: AlertRuleInput = {
