@@ -30,6 +30,14 @@ describe('aiApi history details', () => {
     await expect(aiApi.getSession('missing')).rejects.toMatchObject({ status: 404, message: 'SESSION_NOT_FOUND' });
   });
 
+  it('limits operator readings to an explicitly selected project', async () => {
+    fetchMock.mockResolvedValue(okResponse({ history: [] }));
+    await aiApi.getSession('a+b', undefined, 3);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v2/ai/sessions/detail?session_id=a%2Bb&project_id=3');
+    await aiApi.getSession('a+b', undefined, 0);
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v2/ai/sessions/detail?session_id=a%2Bb');
+  });
+
   it('passes the selection abort signal through fetch without serializing it', async () => {
     fetchMock.mockResolvedValueOnce(okResponse({ history: [] }));
     const controller = new AbortController();

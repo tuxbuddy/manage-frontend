@@ -48,6 +48,8 @@ export interface IncidentListItem extends Incident {
 }
 export interface IncidentEvent {
   id: number;
+  project_id?: number;
+  incident_id?: number;
   action: string;
   actor_id: number;
   actor_name: string;
@@ -124,7 +126,162 @@ export interface Duty {
   default_channels: number;
   escalation_channels: number;
 }
+export interface AgentTrafficTiming {
+  wait_finished_total: number;
+  wait_ge_500ms_total: number;
+  wait_max_ms: number;
+  handler_finished_total: number;
+  handler_ge_500ms_total: number;
+  handler_max_ms: number;
+  deadline_after_acquire_total: number;
+}
+export interface AgentTrafficLane {
+  timing?: AgentTrafficTiming;
+  limit: number;
+  queue_limit: number;
+  active: number;
+  waiting: number;
+  queued_total: number;
+  resumed_total: number;
+  timeouts_total: number;
+  full_total: number;
+  canceled_total: number;
+  last_refusal?: string;
+}
+export interface AgentTraffic {
+  open_limit: number;
+  in_use: number;
+  open: number;
+  pool_waits_total: number;
+  pool_wait_ms_total: number;
+  queue_timeout_ms: number;
+  upload: AgentTrafficLane;
+  heartbeat: AgentTrafficLane;
+  task_pull: AgentTrafficLane;
+}
+export interface RollupWorkerStatus {
+  mode: 'starting' | 'lease' | 'per_replica' | 'clickhouse' | 'stopped';
+  active: boolean;
+  running: boolean;
+  completed_total: number;
+  failed_total: number;
+  interrupted_total: number;
+  last?: {
+    ended_at: string;
+    duration_ms: number;
+    outcome: 'completed' | 'failed' | 'interrupted';
+    failed_stages?: string[];
+  };
+}
+
+export interface EventScan {
+  completed_total: number;
+  failed_total: number;
+  consecutive_failures: number;
+  last_completed_at?: string;
+  last_failure_at?: string;
+  last_failure_stage?: 'subscriptions' | 'enqueue' | 'scan';
+}
+
+export interface EventWatch {
+  presence: EventScan;
+  tasks: EventScan;
+  task_recovery?: {
+    overlap_seconds: number;
+    missing_matches_total: number;
+    older_matches_total: number;
+    older_pages_total: number;
+    last_missing_at?: string;
+    last_sweep_through?: string;
+  };
+}
+
+export type EventReceiptState = 'pending' | 'delivered' | 'dead';
+export interface EventReceipt {
+  id: number;
+  project_id: number;
+  subscription_id: number;
+  event_type: string;
+  status: EventReceiptState;
+  attempts: number;
+  last_status: number;
+  updated_at: string;
+  delivered_at?: string;
+}
+export interface EventReceiptPage {
+  items: EventReceipt[];
+  next_before?: number;
+}
+
+export interface OpsPullStatus {
+  no_pending_total: number;
+  pending_empty_total: number;
+  with_tasks_total: number;
+  targets_total: number;
+}
+
+export interface AuditWriteStatus {
+  submitted_total: number;
+  confirmed_total: number;
+  pending: number;
+  queue_depth: number;
+  queue_capacity: number;
+  http_dropped_total: number;
+  write_errors_total: number;
+  deferred_total: number;
+  retry_pending: number;
+  recovered_total: number;
+  unconfirmed_total: number;
+  retry_overflow_total: number;
+  last_error_kind?: 'canceled' | 'timeout' | 'internal' | 'data' | 'database';
+  last_error_at?: string;
+  last_unconfirmed_at?: string;
+  last_drop_at?: string;
+}
+
 export interface TelemetryStatus {
+  audit_writes?: AuditWriteStatus;
+  event_watch?: EventWatch;
+  ops_pull?: OpsPullStatus;
+  rollup_worker?: RollupWorkerStatus;
+  histogram_writes?: {
+    rollups_enabled: boolean;
+    accepted_total: number;
+    duplicate_total: number;
+    failed_total: number;
+    last_failure?: string;
+  };
+  agent_traffic?: AgentTraffic;
+  host_replay?: {
+    checked_batches_total: number;
+    replayed_batches_total: number;
+    deduplicated_samples_total: number;
+    last_replay?: string;
+    receipt_limit: number;
+    receipt_hours: number;
+    archive_buckets?: number;
+    archive_per_bucket?: number;
+    archive_hits_total?: number;
+    archive_evictions_total?: number;
+  };
+  sqlite_writes?: {
+    waiting: number;
+    queued_total: number;
+    queue_timeouts_total: number;
+    retries_total: number;
+    recovered_total: number;
+    refused_total: number;
+    last_refusal?: string;
+  };
+  ingest?: {
+    limit_bytes: number;
+    go_limit_bytes?: number;
+    active_bytes?: number;
+    reserved_bytes: number;
+    refused: number;
+    last_refused?: string;
+    busy: boolean;
+  };
   export: {
     configured: boolean;
     state: string;
@@ -202,7 +359,9 @@ export const dutyApi = {
     get<{ items: Delivery[] }>(`${project(id)}/alert-deliveries`, options),
   policy: (id: number) => get<Duty>(`${project(id)}/alert-duty`),
   update: (id: number, body: DutyPolicy) => put<DutyPolicy>(`${project(id)}/alert-duty`, body),
-  mute: (id: number, body: MuteInput) => post<Silence>(`${project(id)}/alert-silences`, body),
+  mute: (id: number, body: MuteInput & { confirm_all: boolean }) => post<Silence>(`${project(id)}/alert-silences`, body),
   unmute: (id: number, silence: number) => del(`${project(id)}/alert-silences/${silence}`),
+  eventReceipts: (id: number, options: { before?: number; status?: EventReceiptState }) =>
+    get<EventReceiptPage>(`${project(id)}/event-delivery-receipts`, options),
   telemetry: (id: number) => get<TelemetryStatus>(`${project(id)}/telemetry-status`),
 };

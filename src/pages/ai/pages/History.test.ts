@@ -87,6 +87,21 @@ describe('history keyword debounce lifecycle', () => {
     wrapper.unmount();
   });
 
+  it('discards cancelled placeholders without dropping real history on project change', async () => {
+    mocks.getSessionsList.mockResolvedValueOnce({ sessions: [{ session_id: 'saved' }] });
+    const wrapper = mountHistory();
+    await flushPromises();
+    const history = wrapper.vm as unknown as { addPlaceholderSession(key: string): void; discardPending(): void };
+    history.addPlaceholderSession('pending-one');
+    history.addPlaceholderSession('pending-two');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('.history-item')).toHaveLength(3);
+    history.discardPending();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('.history-item')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it('keeps pending conversations created before the first history response', async () => {
     const initial = Promise.withResolvers<unknown>();
     mocks.getSessionsList.mockReturnValueOnce(initial.promise);

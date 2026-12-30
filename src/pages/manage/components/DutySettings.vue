@@ -71,7 +71,10 @@
         <el-form-item label="维护原因">
           <el-input v-model="mute.reason" maxlength="512" placeholder="填写变更内容或工单号" aria-label="维护原因"/>
         </el-form-item>
-        <el-checkbox v-if="broadMute" v-model="confirmed">确认对本项目全部告警静默</el-checkbox>
+        <template v-if="broadMute">
+          <el-checkbox v-model="confirmed">确认对本项目全部告警静默</el-checkbox>
+          <p>修改范围、时间或维护原因后，请重新确认。</p>
+        </template>
         <div class="actions">
           <el-button type="primary" native-type="submit" :loading="saving" :disabled="!mute.reason.trim() || broadMute && !confirmed">创建静默</el-button>
           <el-button @click="editing = false">取消</el-button>
@@ -117,7 +120,13 @@ const end = ref(new Date());
 const severities: Record<string, string> = { info: '提示', warning: '警告', critical: '严重' };
 function blank() { return { reason: '', group_name: '', kind: '', severity: '', agent_id: undefined as number | undefined }; }
 const mute = ref(blank());
-const broadMute = computed(() => !mute.value.agent_id && !mute.value.kind.trim() && !mute.value.group_name && !mute.value.severity);
+const broadMute = computed(() => !mute.value.agent_id && !mute.value.kind.trim()
+  && !mute.value.group_name?.trim() && !mute.value.severity);
+// Consent belongs to the exact edit. Clearing a filter may broaden a
+// previously scoped action even if the resulting fields match an old form.
+watch([mute, start, end, () => props.project], () => {
+  confirmed.value = false;
+}, { deep: true, flush: 'sync' });
 let generation = 0;
 let active = true;
 async function refresh() {
@@ -169,13 +178,16 @@ function save() {
   submit(() => dutyApi.update(props.project, next), '值班策略已保存');
 }
 function create() {
-  if (broadMute.value && !confirmed.value) return;
-  if (!start.value || !end.value || end.value <= start.value || end.value.getTime() <= Date.now()) {
-    ElMessage.warning('请选择有效的维护时间');
+  if (!editing.value || !mute.value.reason.trim() || (broadMute.value && !confirmed.value)) return;
+  if (!Number.isFinite(start.value?.getTime()) || !Number.isFinite(end.value?.getTime())
+    || end.value <= start.value || end.value.getTime() <= Date.now()
+    || end.value.getTime() - start.value.getTime() > 90 * 86_400_000) {
+    ElMessage.warning('请选择有效的维护时间，最长 90 天');
     return;
   }
   const input: MuteInput = { ...mute.value, starts_at: start.value.toISOString(), ends_at: end.value.toISOString() };
-  submit(() => dutyApi.mute(props.project, input), '维护静默已创建');
+  const request = { ...input, confirm_all: broadMute.value && confirmed.value };
+  submit(() => dutyApi.mute(props.project, request), '维护静默已创建');
 }
 function cancel(id: number) {
   submit(() => dutyApi.unmute(props.project, id), '已结束维护静默');
@@ -199,4 +211,39 @@ p, article { color: var(--el-text-color-regular); font-size: 13px; line-height: 
 article { border-top: 1px solid var(--el-border-color-lighter); padding: 12px 0; }
 article p { margin: 3px 0; }
 .actions { margin-top: 10px; }
+@media (max-width: 660px) {
+  .duty-settings {
+    padding-inline: 0;
+    overflow-wrap: anywhere;
+  }
+  .head, article, .actions {
+    flex-wrap: wrap;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+  .actions .el-button { margin-left: 0; }
+  form { padding: 12px; }
+  form p { margin: 8px 0; }
+  .duty-settings :deep(.el-button) { min-height: 40px; }
+  .duty-settings :deep(.el-alert--warning .el-alert__title) {
+    color: color-mix(in srgb, var(--el-color-warning) 45%, var(--el-text-color-primary));
+  }
+  form :deep(.el-checkbox), form :deep(.el-switch) {
+    height: auto;
+    min-height: 40px;
+    max-width: 100%;
+    white-space: normal;
+  }
+  form :deep(.el-switch__label), form :deep(.el-checkbox__label) {
+    height: auto;
+    min-width: 0;
+    line-height: 1.5;
+    white-space: normal;
+  }
+  form :deep(.el-input-number), form :deep(.el-date-editor.el-input) {
+    width: 100%;
+  }
+}
 </style>

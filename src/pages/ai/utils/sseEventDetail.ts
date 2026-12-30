@@ -9,6 +9,8 @@ export interface SseEventDetailOpenOptions {
   /** 面板正文 */
   content: string;
   format?: SseEventDetailFormat;
+  /** 后台到达的进度不应占据窄屏上的整个会话。 */
+  automatic?: boolean;
 }
 
 export type SseEventDetailOpener = (options: SseEventDetailOpenOptions) => void;

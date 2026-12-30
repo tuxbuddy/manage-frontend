@@ -7,10 +7,26 @@ vi.mock('./client', () => ({ get: vi.fn(), post: vi.fn(), del: vi.fn(), put: vi.
 beforeEach(() => vi.clearAllMocks());
 
 describe('项目值班接口', () => {
+  it.each([true, false])('静默明确发送全项目确认标记 %s', (all) => {
+    const input = {
+      reason: '维护验证', severity: '', kind: all ? '' : 'cpu_usage', group_name: '', confirm_all: all,
+      starts_at: '2026-01-01T10:00:00Z', ends_at: '2026-01-01T11:00:00Z',
+    };
+    dutyApi.mute(12, input);
+    expect(post).toHaveBeenCalledWith('/api/v1/projects/12/alert-silences', input);
+  });
   it('队列读取本项目指定分页，候选摘要随列表返回', () => {
     dutyApi.list(24, 'mine', 3);
     expect(get).toHaveBeenCalledOnce();
     expect(get).toHaveBeenCalledWith('/api/v1/projects/24/incidents', { status: 'mine', page: 3, page_size: 20 });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('按原项目、任务、轮次和证据核对样本，切换时可以取消', () => {
+    const { signal } = new AbortController();
+    verifyApi.compareSamples(9, 84, 3, 'ev-84-3', signal);
+    expect(get).toHaveBeenCalledWith('/api/v1/projects/9/verification-tasks/84/sample-comparison',
+      { attempt_id: 3, evidence_id: 'ev-84-3' }, signal);
     expect(post).not.toHaveBeenCalled();
   });
 

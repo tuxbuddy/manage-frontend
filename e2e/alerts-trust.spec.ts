@@ -180,8 +180,28 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   await expect(lastSample).not.toHaveText(initialSample);
   await expect(panel).toContainText(`#${created.id}`);
   await panel.scrollIntoViewIfNeeded();
-  const tableBody = panel.locator('.el-table__body-wrapper .el-scrollbar__wrap');
-  expect(await tableBody.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  const results = panel.getByTestId('verification-results');
+  const viewport = page.viewportSize()!;
+  async function checkResults(width: number) {
+    await page.setViewportSize({ width, height: viewport.height });
+    await expect(results).toContainText('改善幅度');
+    await expect(results).toContainText('下降 ≥20%');
+    const decision = results.getByText('未达标', { exact: true });
+    await decision.scrollIntoViewIfNeeded();
+    await expect(decision).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(() => results.evaluate(el => {
+      const cells = [...el.querySelectorAll('tbody th, tbody td')];
+      return cells.length === 6 && cells.every(cell => {
+        const box = cell.getBoundingClientRect();
+        return box.width > 0 && box.left >= -1 && box.right <= window.innerWidth + 1
+          && cell.scrollWidth <= cell.clientWidth + 1;
+      });
+    })).toBeTruthy();
+  }
+  await checkResults(viewport.width);
+  await checkResults(390);
+  await checkResults(320);
+  await page.setViewportSize(viewport);
   await shot('unchanged-A');
   await dismiss();
   await page.reload();
@@ -189,6 +209,38 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   await expect(drawer).toContainText('窗口内缺测');
   await expect(panel).toContainText('证据不足');
   await shot('missing-C');
+
+  // A later sample in the original window can change the displayed
+  // statistics. It must not change or replace the missing-data verdict.
+  const saved = await task(missing.id);
+  const windowStart = Date.parse(saved.evidence!.verify_window.from);
+  const windowEnd = Date.parse(saved.evidence!.verify_window.to);
+  // The current attempt and its collapsed history both have a comparison.
+  const current = panel.locator(':scope > div').filter({ has: page.getByTestId('verification-results') });
+  const comparison = current.getByTestId('sample-comparison');
+  await expect(comparison).toHaveCount(1);
+  const history = panel.getByTestId('attempt').filter({ hasText: `#${missing.id} · 第 ${saved.attempt_id} 轮` });
+  const historyComparison = history.getByTestId('sample-comparison');
+  await expect(historyComparison).toHaveCount(1);
+  await expect(historyComparison).toBeHidden();
+  await comparison.getByTestId('compare-samples').click();
+  await expect(comparison).toContainText('两次查询的统计值一致');
+  await postSamples([sample('ctr-C', 60, Math.floor((windowStart + windowEnd) / 2000))]);
+  await comparison.getByTestId('compare-samples').click();
+  await expect(comparison.locator('[data-window="after"]')).toContainText('样本数 0 → 1');
+  await expect(comparison).toContainText('原判定保留');
+  expect((await task(missing.id)).evidence).toEqual(saved.evidence);
+  expect((await task(missing.id)).status).toBe('inconclusive');
+  await comparison.scrollIntoViewIfNeeded();
+  await shot('late-C');
+  await history.locator(':scope > summary').click();
+  await expect(historyComparison).toBeVisible();
+  await expect(historyComparison.locator('[data-window="after"]')).toHaveCount(0);
+  await historyComparison.getByTestId('compare-samples').click();
+  await expect(historyComparison.locator('[data-window="after"]')).toContainText('样本数 0 → 1');
+  await expect(historyComparison).toContainText('原判定保留');
+  expect((await task(missing.id)).evidence).toEqual(saved.evidence);
+  expect((await task(missing.id)).status).toBe('inconclusive');
   await dismiss();
   await open('ctr-A');
   await drawer.getByRole('button', { name: '关闭告警' }).click();

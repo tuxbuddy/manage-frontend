@@ -7,8 +7,10 @@
           'sse-event__head',
           'sse-event__head--unified',
           headInteractive ? 'sse-event__head--clickable' : '',
+          review ? 'sse-event__head--review' : '',
         ]"
         :role="headInteractive ? 'button' : undefined"
+        :aria-label="review && toolMergedDetailOpenable ? '查看详情' : undefined"
         :tabindex="headInteractive ? 0 : undefined"
         @click.stop="onHeadClick"
         @keydown.enter.prevent="onHeadKeyActivate"
@@ -16,7 +18,7 @@
       >
         <span class="sse-event__title-group">
           <component
-            v-if="typeIcon"
+            v-if="typeIcon && !review"
             :is="typeIcon"
             class="sse-event__type-icon"
             :class="typeIconClass"
@@ -26,7 +28,11 @@
           }}</span>
         </span>
         <!-- 右侧：调用状态 + 展开箭头 / 打开详情箭头 -->
-        <template v-if="rightStatus">
+        <span
+          v-if="review"
+          :class="['sse-event__review-label', { 'is-warning': review.warning }]"
+        >{{ review.label }}</span>
+        <template v-else-if="rightStatus">
           <div
             v-if="rightStatus.type === 'badge'"
             class="sse-event__result-badge"
@@ -66,24 +72,31 @@
         <chevron-right-icon
           v-if="collapsible"
           class="sse-event__expand-arrow"
-          :class="{ 'is-expanded': content.expanded === true }"
+          :class="{ 'is-expanded': !review && content.expanded === true }"
         />
         <!-- 详情入口：工具卡折叠后卡头只做折叠，详情必须单独可点，
              否则「打开右侧进展」再也点不到。
              注意：事件挂原生 span，不挂 tdesign 图标组件（图标不透传原生监听）。 -->
         <span
-          v-if="toolMergedDetailOpenable && collapsible && content.expanded === true"
+          v-if="!review && toolMergedDetailOpenable && collapsible && content.expanded === true"
           class="sse-event__detail-entry"
           role="button"
           aria-label="查看详情"
           tabindex="0"
           @click.stop="onOpenDetail"
           @keydown.enter.prevent.stop="onOpenDetail"
+          @keydown.space.prevent.stop="onOpenDetail"
         >
           <chevron-right-icon class="sse-event__expand-arrow sse-event__detail-arrow" />
         </span>
 
       </div>
+
+      <p
+        v-if="review"
+        :class="['sse-event__review-note', { 'is-warning': review.warning }]"
+      >{{ review.message }}</p>
+      <diagnosis-readings v-if="review?.citations" :view="review.citations" />
 
       <!-- 下方具体内容：按类型渲染 -->
       <div
@@ -133,7 +146,7 @@
           </div>
           <pre
             v-if="
-              !toolCallDetailOpenable &&
+              !review && !toolCallDetailOpenable &&
               content.data?.result?.result &&
               typeof content.data.result.result === 'string' &&
               content.data.result.result.length < 300
@@ -146,7 +159,7 @@
         <!-- tool_result -->
         <template v-else-if="type === 'tool_result'">
           <pre
-            v-if="content.data?.result && content.data.result.length < 300"
+            v-if="!review && content.data?.result && content.data.result.length < 300"
             class="sse-event__pre"
             >{{ content.data.result }}</pre
           >
@@ -425,7 +438,9 @@
 
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
+import DiagnosisReadings from './DiagnosisReadings.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY } from '@/pages/ai/utils/sseEventDetail';
+import { eventReview } from '@/pages/ai/utils/diagnosisReview';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
 import { normalizeToolOutcome, toolErrorText } from '@/pages/ai/utils/toolResult';
 import {
@@ -583,7 +598,7 @@ const toolResultDetailOpenable = computed(() => {
   if (props.type !== 'tool_result') return false;
   if (!openEventDetail) return false;
   const d = props.content?.data || {};
-  if (d.result != null) return true;
+  if (d.result != null || d.content != null) return true;
   if (toolErrorText(d) !== '') return true;
   if (d.success === false) return true;
   return false;
@@ -611,7 +626,10 @@ const headInteractive = computed(
     toolCallDetailOpenable.value,
 );
 
+const review = computed(() => eventReview(props.type, props.content?.data));
+
 const title = computed(() => {
+  if (review.value) return 'AI 诊断';
   const t = props.type;
   const d = props.content?.data || {};
   // 本地知识库与网页检索共用 retrieval 事件，标题按 source 区分。
@@ -699,7 +717,7 @@ function openToolResultDetailPanel() {
   const { name } = d;
   const displayName = typeof name === 'string' && name ? name : '结果';
   openEventDetail?.({
-    title: `工具调用 / ${displayName}`,
+    title: review.value ? '诊断复核' : `工具调用 / ${displayName}`,
     content: buildToolResultDetailContent(d),
     format: 'plaintext',
   });
@@ -712,14 +730,10 @@ function openToolCallMergedDetailPanel() {
   const merged = d.result;
   if (merged == null || typeof merged !== 'object') return;
   const mr = merged as Record<string, unknown>;
-  const flat: Record<string, unknown> = {
-    success: mr.success,
-    error: mr.error,
-    result: mr.result,
-  };
+  const flat = { name, ...normalizeToolOutcome(mr) };
   const displayName = typeof name === 'string' && name ? name : 'execute_cmd';
   openEventDetail?.({
-    title: `工具调用 / ${displayName}`,
+    title: review.value ? '诊断复核' : `工具调用 / ${displayName}`,
     content: buildToolResultDetailContent(flat),
     format: 'plaintext',
   });
@@ -738,6 +752,10 @@ function onOpenDetail() {
 
 function onHeadClick() {
   if (!headInteractive.value) return;
+  if (review.value && toolMergedDetailOpenable.value) {
+    onOpenDetail();
+    return;
+  }
   // 工具卡优先展开/收起；已展开后再点才打开右侧详情。
   if (collapsible.value) {
     onToggleExpand();
@@ -940,6 +958,44 @@ function onHeadKeyActivate() {
 .sse-event__process {
   margin-top: 8px;
   color: var(--td-text-color-secondary);
+}
+
+.sse-event__head--review {
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 30px;
+
+  .sse-event__title-group {
+    flex: 1 0 auto;
+  }
+}
+
+.sse-event__review-label {
+  flex-shrink: 0;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--td-brand-color-light, #ebf3ff);
+  color: var(--td-brand-color-active, #003cab);
+
+  &.is-warning {
+    color: var(--td-warning-color-active, #8b4300);
+    background: var(--td-warning-color-light, #fff1de);
+  }
+}
+
+.sse-event__review-note {
+  margin: 6px 0 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--td-brand-color, #0052d9);
+  color: var(--td-text-color-primary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+
+  &.is-warning {
+    border-color: var(--td-warning-color, #ed7b2f);
+  }
 }
 
 .sse-event__result-badge {
