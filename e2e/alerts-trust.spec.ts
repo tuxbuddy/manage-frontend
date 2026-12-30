@@ -215,7 +215,14 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   const saved = await task(missing.id);
   const windowStart = Date.parse(saved.evidence!.verify_window.from);
   const windowEnd = Date.parse(saved.evidence!.verify_window.to);
-  const comparison = panel.getByTestId('sample-comparison');
+  // The current attempt and its collapsed history both have a comparison.
+  const current = panel.locator(':scope > div').filter({ has: page.getByTestId('verification-results') });
+  const comparison = current.getByTestId('sample-comparison');
+  await expect(comparison).toHaveCount(1);
+  const history = panel.getByTestId('attempt').filter({ hasText: `#${missing.id} · 第 ${saved.attempt_id} 轮` });
+  const historyComparison = history.getByTestId('sample-comparison');
+  await expect(historyComparison).toHaveCount(1);
+  await expect(historyComparison).toBeHidden();
   await comparison.getByTestId('compare-samples').click();
   await expect(comparison).toContainText('两次查询的统计值一致');
   await postSamples([sample('ctr-C', 60, Math.floor((windowStart + windowEnd) / 2000))]);
@@ -226,6 +233,14 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   expect((await task(missing.id)).status).toBe('inconclusive');
   await comparison.scrollIntoViewIfNeeded();
   await shot('late-C');
+  await history.locator(':scope > summary').click();
+  await expect(historyComparison).toBeVisible();
+  await expect(historyComparison.locator('[data-window="after"]')).toHaveCount(0);
+  await historyComparison.getByTestId('compare-samples').click();
+  await expect(historyComparison.locator('[data-window="after"]')).toContainText('样本数 0 → 1');
+  await expect(historyComparison).toContainText('原判定保留');
+  expect((await task(missing.id)).evidence).toEqual(saved.evidence);
+  expect((await task(missing.id)).status).toBe('inconclusive');
   await dismiss();
   await open('ctr-A');
   await drawer.getByRole('button', { name: '关闭告警' }).click();
