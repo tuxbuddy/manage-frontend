@@ -176,6 +176,14 @@ export interface EventScan {
 export interface EventWatch {
   presence: EventScan;
   tasks: EventScan;
+  task_recovery?: {
+    overlap_seconds: number;
+    missing_matches_total: number;
+    older_matches_total: number;
+    older_pages_total: number;
+    last_missing_at?: string;
+    last_sweep_through?: string;
+  };
 }
 
 export type EventReceiptState = 'pending' | 'delivered' | 'dead';

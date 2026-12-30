@@ -36,6 +36,49 @@ describe('平台事件订阅', () => {
     eventReceipts.mockReset();
   });
 
+  const repair = {
+    overlap_seconds: 120, missing_matches_total: 1003, older_matches_total: 2, older_pages_total: 7,
+    last_missing_at: '2026-12-30T02:17:00Z', last_sweep_through: at,
+  };
+  const renderRecovery = (task_recovery: unknown) => render({ ...base, event_watch: { ...admin.event_watch, task_recovery } });
+  const recovery = '[data-testid="task-recovery"]';
+
+  it('已补查的时间、较早的匹配和 HTTP 确认分开展示', async () => {
+    const wrapper = await renderRecovery(repair);
+    const detail = wrapper.get(recovery);
+    expect(detail.text()).toContain('回看最近 120 秒');
+    expect(detail.text()).toContain('发现 1003 条缺失的投递记录');
+    expect(detail.text()).toContain('其中 2 条来自更早的任务');
+    expect(detail.text()).toContain('同一条记录可能被多个副本发现');
+    expect(detail.text()).toContain('核对接收端确认');
+    expect(detail.findAll('time').map((t) => t.attributes('datetime'))).toEqual([repair.last_missing_at, at]);
+    expect(eventReceipts).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('尚未完成首轮时不声称已经覆盖，兼容没有补查字段的服务', async () => {
+    const prior = await render();
+    expect(prior.find(recovery).exists()).toBe(false);
+    prior.unmount();
+    const wrapper = await renderRecovery({ overlap_seconds: 120, missing_matches_total: 0, older_matches_total: 0, older_pages_total: 2 });
+    expect(wrapper.get(recovery).text()).toContain('首轮补查尚未完成');
+    expect(wrapper.get(recovery).findAll('time')).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it.each([
+    { overlap_seconds: 0 }, { missing_matches_total: -1 }, { older_matches_total: 1200 },
+    { older_pages_total: 0 }, { last_missing_at: undefined }, { last_sweep_through: 'invalid' },
+    { missing_matches_total: 0, older_matches_total: 0 }, { older_matches_total: 0.5 },
+  ])('无效的补查字段不能显示为完整覆盖 %o', async (override) => {
+    const wrapper = await renderRecovery({ ...repair, ...override });
+    const detail = wrapper.get(recovery);
+    expect(detail.text()).toContain('无法核实补查进度');
+    expect(detail.find('time').exists()).toBe(false);
+    expect(wrapper.find(button).exists()).toBe(true);
+    wrapper.unmount();
+  });
+
   it('此前失败、随后完成和连续失败分别展示，巡检完成不证明 Webhook 已确认', async () => {
     const wrapper = await render();
     const summary = wrapper.get(panel);

@@ -26,6 +26,27 @@
         <p v-else class="warn" role="status">无法核实巡检状态，请刷新。</p>
       </section>
     </div>
+    <section v-if="status.task_recovery !== undefined" class="recovery" data-testid="task-recovery" aria-label="任务补查">
+      <template v-if="recovery">
+        <h4>任务补查</h4>
+        <p>每轮回看最近 {{ recovery.overlap_seconds }} 秒，更早的任务从本次启动时间起分批核对。</p>
+        <p v-if="recovery.last_missing_at">
+          发现 {{ recovery.missing_matches_total }} 条缺失的投递记录，其中 {{ recovery.older_matches_total }} 条来自更早的任务。
+          最近发现 <time :datetime="recovery.last_missing_at">{{ formatTime(recovery.last_missing_at) }}</time>
+        </p>
+        <p v-else>本副本尚未发现缺失的投递记录。</p>
+        <p>
+          已核对 {{ recovery.older_pages_total }} 页。
+          <template v-if="recovery.last_sweep_through">
+            上一轮补查的截止时间为
+            <time :datetime="recovery.last_sweep_through">{{ formatTime(recovery.last_sweep_through) }}</time>。
+          </template>
+          <template v-else>首轮补查尚未完成。</template>
+        </p>
+        <p>同一条记录可能被多个副本发现。请按项目查看回执，核对接收端确认。</p>
+      </template>
+      <p v-else role="status" class="warn">无法核实补查进度，请刷新后重试。</p>
+    </section>
     <p>巡检只负责发现变化和生成待投递记录。接收端返回 2xx 才算确认，人员是否已处理需另行核对。</p>
     <button type="button" class="link" data-testid="open-event-receipts" :aria-expanded="open" @click="toggle">
       {{ open ? '收起本项目回执' : '查看本项目 Webhook 回执' }}
@@ -103,6 +124,17 @@ function validScan(s: EventScan) {
   return time(s.last_failure_at) && typeof s.last_failure_stage === 'string'
     && Object.prototype.hasOwnProperty.call(stages, s.last_failure_stage);
 }
+const recovery = computed(() => {
+  const current = props.status.task_recovery;
+  if (!current || !positive(current.overlap_seconds)
+    || ![current.missing_matches_total, current.older_matches_total, current.older_pages_total].every(natural)
+    || current.older_matches_total > current.missing_matches_total
+    || (current.older_matches_total && !current.older_pages_total)) return undefined;
+  if (current.missing_matches_total ? !time(current.last_missing_at) : current.last_missing_at !== undefined) return undefined;
+  if (current.last_sweep_through !== undefined
+    && (current.older_pages_total < 4 || !time(current.last_sweep_through))) return undefined;
+  return current;
+});
 const scans = computed(() => [
   { label: '节点上下线', value: props.status.presence, valid: validScan(props.status.presence) },
   { label: '任务终态', value: props.status.tasks, valid: validScan(props.status.tasks) },
@@ -209,6 +241,8 @@ onBeforeUnmount(reset);
   strong, b, h4 { color: var(--el-text-color-primary); }
 
   p, h4, ol { margin: 0; }
+
+  .recovery { margin-bottom: 8px; }
 
   .scans {
     display: grid;
