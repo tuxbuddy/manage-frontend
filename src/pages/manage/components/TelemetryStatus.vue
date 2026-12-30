@@ -16,6 +16,7 @@
           <span v-if="ingest.last_refused"> · 最近拒收 {{ formatTime(ingest.last_refused) }}</span>
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
+      <plugin-upload-panel v-if="result.plugin_uploads" :counts="result.plugin_uploads" />
       <incomplete-writes-panel v-if="result.incomplete_writes" :counts="result.incomplete_writes" />
       <audit-write-panel v-if="result.audit_writes" :counts="result.audit_writes" />
       <agent-traffic-panel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
@@ -116,6 +117,7 @@ import EventWatchPanel from './EventWatchPanel.vue';
 import HeartbeatStoragePanel from './HeartbeatStoragePanel.vue';
 import IncompleteWritesPanel from './IncompleteWritesPanel.vue';
 import OpsPullPanel from './OpsPullPanel.vue';
+import PluginUploadPanel from './PluginUploadPanel.vue';
 import RollupWorkerPanel from './RollupWorkerPanel.vue';
 
 const props = defineProps<{ project: number }>();
