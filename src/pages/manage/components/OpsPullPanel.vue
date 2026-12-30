@@ -39,11 +39,15 @@ const valid = computed(() => {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 12px;
+
+  @media (max-width: 480px) {
+    padding-inline: 6px;
+  }
   line-height: 1.65;
   padding: 10px 12px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
-  color: var(--el-text-color-secondary);
+  color: var(--el-text-color-regular);
 
   p {
     margin: 0;

@@ -164,6 +164,37 @@ export interface RollupWorkerStatus {
   };
 }
 
+export interface EventScan {
+  completed_total: number;
+  failed_total: number;
+  consecutive_failures: number;
+  last_completed_at?: string;
+  last_failure_at?: string;
+  last_failure_stage?: 'subscriptions' | 'enqueue' | 'scan';
+}
+
+export interface EventWatch {
+  presence: EventScan;
+  tasks: EventScan;
+}
+
+export type EventReceiptState = 'pending' | 'delivered' | 'dead';
+export interface EventReceipt {
+  id: number;
+  project_id: number;
+  subscription_id: number;
+  event_type: string;
+  status: EventReceiptState;
+  attempts: number;
+  last_status: number;
+  updated_at: string;
+  delivered_at?: string;
+}
+export interface EventReceiptPage {
+  items: EventReceipt[];
+  next_before?: number;
+}
+
 export interface OpsPullStatus {
   no_pending_total: number;
   pending_empty_total: number;
@@ -172,6 +203,7 @@ export interface OpsPullStatus {
 }
 
 export interface TelemetryStatus {
+  event_watch?: EventWatch;
   ops_pull?: OpsPullStatus;
   rollup_worker?: RollupWorkerStatus;
   histogram_writes?: {
@@ -291,5 +323,7 @@ export const dutyApi = {
   update: (id: number, body: DutyPolicy) => put<DutyPolicy>(`${project(id)}/alert-duty`, body),
   mute: (id: number, body: MuteInput) => post<Silence>(`${project(id)}/alert-silences`, body),
   unmute: (id: number, silence: number) => del(`${project(id)}/alert-silences/${silence}`),
+  eventReceipts: (id: number, options: { before?: number; status?: EventReceiptState }) =>
+    get<EventReceiptPage>(`${project(id)}/event-delivery-receipts`, options),
   telemetry: (id: number) => get<TelemetryStatus>(`${project(id)}/telemetry-status`),
 };
