@@ -24,10 +24,21 @@
           <span>含重复样本 <b>{{ replay.replayed_batches_total }}</b> 批</span>
           <span>避免重复写入 <b>{{ replay.deduplicated_samples_total }}</b> 条</span>
         </div>
+        <p v-if="archive && replay.archive_hits_total != null">
+          其中 <b>{{ replay.archive_hits_total }}</b> 批由早期整批回执识别
+        </p>
+        <p v-if="archive && replay.archive_evictions_total" class="pressure" role="status">
+          因容量限制已提前淘汰 {{ replay.archive_evictions_total }} 条回执。重放前请对照原始采样时间核对已有数据。
+        </p>
         <p v-if="replay.last_replay">最近匹配 <time :datetime="replay.last_replay">{{ formatTime(replay.last_replay) }}</time></p>
         <details>
           <summary>核对范围与限制</summary>
-          <p>只核对有来源和采样时间的主机采集批次。每个节点最多保留最近 {{ replay.receipt_limit }} 批的摘要，有效期 {{ replay.receipt_hours }} 小时。</p>
+          <p>只核对有来源和采样时间的主机采集批次，回执有效期 {{ replay.receipt_hours }} 小时。</p>
+          <template v-if="archive">
+            <p>最近 {{ replay.receipt_limit }} 批支持在原批次后追加新样本。更早的批次须整批重放，保持顺序、标签、时间和值一致。</p>
+            <p>每个节点的早期回执分 {{ replay.archive_buckets }} 组，每组最多 {{ replay.archive_per_bucket }} 批。回执过期或提前淘汰后可能重复写入。</p>
+          </template>
+          <p v-else>每个节点最多保留最近 {{ replay.receipt_limit }} 批的摘要。重放更早的批次可能重复写入。</p>
           <p>发现已提交的整批数据时只写入新增部分。仍需核对缺测时段，重复样本数无法说明缺口已补齐。</p>
           <p v-if="result.store.storage === 'clickhouse'">ClickHouse 和回执库分开提交。若写入结果未知，请同时核对两边记录。</p>
         </details>
@@ -101,6 +112,7 @@ const failed = ref(false);
 const revision = ref(0);
 const ingest = computed(() => result.value?.ingest);
 const replay = computed(() => result.value?.host_replay);
+const archive = computed(() => (replay.value?.archive_buckets ?? 0) > 0 && (replay.value?.archive_per_bucket ?? 0) > 0);
 const histograms = computed(() => result.value?.histogram_writes);
 const writes = computed(() => result.value?.store.storage === 'sqlite' ? result.value.sqlite_writes : undefined);
 function mib(bytes: number | undefined) {

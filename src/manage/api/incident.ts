@@ -165,6 +165,10 @@ export interface TelemetryStatus {
     last_replay?: string;
     receipt_limit: number;
     receipt_hours: number;
+    archive_buckets?: number;
+    archive_per_bucket?: number;
+    archive_hits_total?: number;
+    archive_evictions_total?: number;
   };
   sqlite_writes?: {
     waiting: number;

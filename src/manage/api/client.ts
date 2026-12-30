@@ -88,6 +88,7 @@ http.interceptors.response.use(
     return body as never;
   },
   (error) => {
+    if (error?.code === 'ERR_CANCELED') return Promise.reject(error);
     const status = error?.response?.status;
     const message = error?.response?.data?.message || error?.message || '网络错误';
     const url = String(error?.config?.url || '');
@@ -120,8 +121,8 @@ http.interceptors.response.use(
 );
 
 // 响应拦截器已把 data 解包出来，这里收窄类型。
-export function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-  return http.get(url, { params }) as unknown as Promise<T>;
+export function get<T>(url: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  return http.get(url, { params, signal }) as unknown as Promise<T>;
 }
 export function post<T>(url: string, data?: unknown, config?: { timeout?: number }): Promise<T> {
   return http.post(url, data ?? {}, config) as unknown as Promise<T>;

@@ -36,6 +36,7 @@
                 <div v-if="m.reason">{{ reasonText(m.reason) }}</div>
               </template>
             </div>
+            <verification-comparison :task="item" @access-denied="loseAccess"/>
           </template>
           <details v-if="item.evidence || item.baseline">
             <summary>展开窗口、阈值与原始证据</summary>
@@ -58,6 +59,7 @@ import { formatTime } from '@/manage/format';
 import { selectorKey, targetText } from '../utils/alert-signal';
 import { readAccessDenied, relatesToAlert, verifyLabels } from '../utils/incident';
 import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
+import VerificationComparison from './VerificationComparison.vue';
 import { deltaText, evidenceWarning, metricLabel, quantileForRow, reasonText, reportedScope, sampleText, summaryVerdict, thresholdText } from '../utils/verification-evidence';
 
 const props = defineProps<{
@@ -78,6 +80,14 @@ const total = ref(0);
 const busy = ref(false);
 const error = ref(false);
 let request = 0;
+function loseAccess() {
+  request += 1;
+  rows.value = [];
+  total.value = 0;
+  busy.value = false;
+  error.value = true;
+  emit('access-denied');
+}
 function statusText(row: VerificationTask) {
   if (props.mismatch(row)) return '目标待核对';
   if (evidenceWarning(row)) return '待复核';

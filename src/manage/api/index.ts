@@ -139,6 +139,8 @@ export type {
   VerifyThreshold,
   VerifyWindow,
   VerifySummary,
+  VerifySampleComparison,
+  VerifySampleDifference,
   VerifyMetricEvidence,
   VerifyEvidence,
   VerificationTask,

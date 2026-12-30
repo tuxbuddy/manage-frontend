@@ -143,6 +143,36 @@ describe('历史清理的汇总保护', () => {
     wrapper.unmount();
   });
 
+  it('区分近期追加和早期整批回执，刷新到旧副本时清掉额外提示', async () => {
+    const recent = {
+      checked_batches_total: 38, replayed_batches_total: 18, deduplicated_samples_total: 378,
+      receipt_limit: 16, receipt_hours: 24,
+    };
+    const extended = {
+      ...recent, archive_buckets: 256, archive_per_bucket: 384, archive_hits_total: 2, archive_evictions_total: 1,
+    };
+    telemetry.mockResolvedValueOnce({ ...sample(), host_replay: extended })
+      .mockResolvedValueOnce({ ...sample(), host_replay: { ...extended, archive_hits_total: 0, archive_evictions_total: 0 } })
+      .mockResolvedValueOnce({ ...sample(), host_replay: recent });
+    const wrapper = render();
+    await flushPromises();
+    const panel = () => wrapper.get('[data-testid="host-replay"]');
+    expect(panel().text()).toContain('其中 2 批由早期整批回执识别');
+    expect(panel().text()).toContain('最近 16 批支持在原批次后追加新样本');
+    expect(panel().text()).toContain('更早的批次须整批重放');
+    expect(panel().text()).toContain('分 256 组，每组最多 384 批');
+    expect(panel().get('[role="status"]').text()).toContain('提前淘汰 1 条回执');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(panel().text()).toContain('其中 0 批');
+    expect(panel().find('[role="status"]').exists()).toBe(false);
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(panel().text()).not.toContain('早期整批');
+    expect(panel().text()).toContain('最多保留最近 16 批');
+    wrapper.unmount();
+  });
+
   it('ClickHouse 分开提交的边界可见，无重复时不填入最近匹配时间', async () => {
     const report = sample();
     report.store.storage = 'clickhouse';

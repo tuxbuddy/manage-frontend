@@ -14,6 +14,14 @@ describe('项目值班接口', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('按原项目、任务、轮次和证据核对样本，切换时可以取消', () => {
+    const { signal } = new AbortController();
+    verifyApi.compareSamples(9, 84, 3, 'ev-84-3', signal);
+    expect(get).toHaveBeenCalledWith('/api/v1/projects/9/verification-tasks/84/sample-comparison',
+      { attempt_id: 3, evidence_id: 'ev-84-3' }, signal);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('刷新和复访只读，保留游标与告警编号', () => {
     dutyApi.detail(12, 9, 7, 65);
     dutyApi.investigate(7, 'trigger');

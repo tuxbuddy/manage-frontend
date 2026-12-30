@@ -209,6 +209,23 @@ test('告警实测 · 全量评估、诊断独立、容器复测与人工关闭'
   await expect(drawer).toContainText('窗口内缺测');
   await expect(panel).toContainText('证据不足');
   await shot('missing-C');
+
+  // A later sample in the original window can change the displayed
+  // statistics. It must not change or replace the missing-data verdict.
+  const saved = await task(missing.id);
+  const windowStart = Date.parse(saved.evidence!.verify_window.from);
+  const windowEnd = Date.parse(saved.evidence!.verify_window.to);
+  const comparison = panel.getByTestId('sample-comparison');
+  await comparison.getByTestId('compare-samples').click();
+  await expect(comparison).toContainText('两次查询的统计值一致');
+  await postSamples([sample('ctr-C', 60, Math.floor((windowStart + windowEnd) / 2000))]);
+  await comparison.getByTestId('compare-samples').click();
+  await expect(comparison.locator('[data-window="after"]')).toContainText('样本数 0 → 1');
+  await expect(comparison).toContainText('原判定保留');
+  expect((await task(missing.id)).evidence).toEqual(saved.evidence);
+  expect((await task(missing.id)).status).toBe('inconclusive');
+  await comparison.scrollIntoViewIfNeeded();
+  await shot('late-C');
   await dismiss();
   await open('ctr-A');
   await drawer.getByRole('button', { name: '关闭告警' }).click();

@@ -121,6 +121,7 @@
           </div>
           <verification-evidence-time :at="task.evidence.generated_at"/>
           <verification-results :task="task" :metrics="task.evidence.metrics || []" :selector-text="selectorText" :review="!!review"/>
+          <verification-comparison :task="task" @access-denied="loseAccess"/>
           <p class="alert-verify__note">
             验证仅说明所选范围内的指标变化，不能证明故障已恢复或改善由某次操作造成。验证不会自动关闭告警或触发修复命令。
             窗口：基线 [{{ shortTime(task.evidence.baseline_window.from) }}, {{ shortTime(task.evidence.baseline_window.to) }})<template v-if="task.verify_at">、
@@ -171,6 +172,7 @@ import { containerMetric, selectorKey, targetText } from '@/pages/manage/utils/a
 
 import VerificationHistory from './VerificationHistory.vue';
 import VerificationResults from './VerificationResults.vue';
+import VerificationComparison from './VerificationComparison.vue';
 import { evidenceWarning, reasonText, reportedScope, summaryVerdict } from '../utils/verification-evidence';
 import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
 import { verifyLabels } from '../utils/incident';

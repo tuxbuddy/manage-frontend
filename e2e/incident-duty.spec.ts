@@ -1,5 +1,6 @@
 // Run only against a disposable local server. Both users and all evidence
 // are created through the public HTTP contract. No intercepted responses.
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { AlertInstance } from '../src/manage/api';
 
@@ -160,6 +161,32 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await expect(panel.getByTestId('incident-timeline')).toContainText('已核对配额变更窗口');
   await expect(panel).toContainText('候选关联');
   await shot(page, 'incident-handoff');
+
+  // Send enough complete, time-stamped packets to displace the first one.
+  // Keep the normal collector pace so the replay exercises the ledger.
+  const hostPacket = (index: number) => ['cpu_count', 'agent_goroutines', 'agent_uptime_seconds'].map((name, i) => ({
+    metric: name, ts: now - 3600 + index * 15, tags: { node: 'checkout-01', boot_id: suffix }, value: i + 1,
+  }));
+  const upload = async (index: number) => {
+    await delay(260);
+    return api(`agents/${agentId}/metrics`, { samples: hostPacket(index) }, headers);
+  };
+  for (let index = 0; index < 17; index += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const receipt = await upload(index);
+    expect(receipt).toMatchObject({ inserted: 3, deduplicated: 0, replay_protected: true });
+  }
+  expect(await upload(0)).toMatchObject({ inserted: 0, deduplicated: 3, replay_protected: true });
+  const telemetry = page.getByTestId('telemetry-status');
+  await telemetry.getByRole('button', { name: '刷新', exact: true }).click();
+  const replay = telemetry.getByTestId('host-replay');
+  await expect(replay).toContainText('其中 1 批由早期整批回执识别');
+  await replay.locator('summary').click();
+  await expect(replay).toContainText('更早的批次须整批重放');
+  await expect(replay).toContainText('每组最多 384 批');
+  await replay.scrollIntoViewIfNeeded();
+  await shot(page, 'incident-replay');
+  await replay.locator('summary').click();
   const verify = page.locator('.alert-verify');
   await verify.getByLabel('本轮处置动作').fill('调整配额');
   await verify.getByRole('button', { name: '创建验证', exact: true }).click();
@@ -184,6 +211,9 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await archived.locator(':scope > summary').click();
   await expect(archived).toContainText('已归档');
   await expect(archived).toContainText('记录调整前的窗口');
+  await expect(archived.getByTestId('compare-samples')).toHaveCount(0);
+  await expect(next.getByTestId('telemetry-status')).toContainText('OTel');
+  await expect(next.getByTestId('host-replay')).toHaveCount(0);
   await archived.scrollIntoViewIfNeeded();
   await shot(next, 'incident-revisit');
   expect((await api(history)).total).toBe(2);

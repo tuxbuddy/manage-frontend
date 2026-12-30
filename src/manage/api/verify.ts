@@ -115,6 +115,30 @@ export interface VerificationTask {
   finished_at?: string;
 }
 
+export interface VerifySampleDifference {
+  saved: VerifySummary;
+  current: VerifySummary;
+  changed: boolean;
+  fields: (keyof VerifySummary)[];
+}
+
+export interface VerifySampleComparison {
+  project_id: number;
+  task_id: number;
+  attempt_id: number;
+  evidence_id: string;
+  archived: boolean;
+  checked_at: string;
+  changed: boolean;
+  baseline_window: VerifyWindow;
+  verify_window: VerifyWindow;
+  metrics: {
+    selector: string;
+    before: VerifySampleDifference;
+    after: VerifySampleDifference;
+  }[];
+}
+
 export interface CreateVerificationInput {
   action?: string;
   agent_id: number;
@@ -139,6 +163,11 @@ export const verifyApi = {
   create: (projectId: number, input: CreateVerificationInput) =>
     post<{ task: VerificationTask }>(`/api/v1/projects/${projectId}/verification-tasks`, input),
   get: (taskId: number) => get<{ task: VerificationTask }>(`/api/v1/verification-tasks/${taskId}`),
+  compareSamples: (project: number, task: number, attempt: number, evidence: string, signal: AbortSignal) =>
+    get<{ comparison: VerifySampleComparison }>(
+      `/api/v1/projects/${project}/verification-tasks/${task}/sample-comparison`,
+      { attempt_id: attempt, evidence_id: evidence }, signal,
+    ),
   history: (alert: number, page: number) =>
     get<PageData<VerificationTask>>(`/api/v1/alerts/${alert}/verifications`, { page, page_size: 10 }),
   cancel: (taskId: number, attempt?: number, message?: string) =>
