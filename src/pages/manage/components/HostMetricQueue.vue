@@ -35,18 +35,18 @@
             </span>
           </div>
         </div>
-        <p v-if="snapshot.upload" class="last-upload" data-testid="host-last-upload">
-          {{ snapshot.offline ? '上次快照 · ' : '' }}最近一次上报 · {{ formatTime(snapshot.upload.at) }} · {{ snapshot.upload.samples }} 条
-          <template v-if="snapshot.upload.outcome === 'acknowledged'">
-            <strong>已确认</strong><span v-if="queue.used_entries">，仍有 {{ queue.used_entries }} 条待确认。</span>
-          </template>
-          <template v-else-if="snapshot.upload.outcome === 'refused'">
-            <strong class="notice">明确拒收</strong>。本次请求未写入。此前请求是否写入，需按采样时间核对。
-          </template>
-          <template v-else>
-            <strong class="notice">结果未知</strong>。未收到有效确认，请按采样时间核对服务端实收记录。
-          </template>
-        </p>
+        <div v-if="snapshot.upload" class="last-upload" data-testid="host-last-upload">
+          <div class="upload-summary">
+            <span>{{ snapshot.offline ? '上次快照 · ' : '' }}最近一次上报</span>
+            <strong :class="{ notice: snapshot.upload.outcome !== 'acknowledged' }">
+              {{ uploadLabels[snapshot.upload.outcome] }}
+            </strong>
+            <span class="upload-time">{{ formatTime(snapshot.upload.at) }} · {{ snapshot.upload.samples }} 条</span>
+          </div>
+          <p v-if="snapshot.upload.outcome === 'refused'">本次请求未写入。此前请求是否写入，需按采样时间核对。</p>
+          <p v-else-if="snapshot.upload.outcome === 'unknown'">未收到有效确认，请按采样时间核对服务端实收记录。</p>
+          <p v-else-if="queue.used_entries">仍有 {{ queue.used_entries }} 条待确认。</p>
+        </div>
         <p v-else-if="snapshot.invalidUpload" class="notice" data-testid="host-upload-invalid">
           无法核实最近一次上报的结果，请按采样时间核对。队列数量来自心跳快照。
         </p>
@@ -68,6 +68,7 @@ import { formatBytes, formatDuration, formatTime } from '@/manage/format';
 import { readHostQueue, type HostQueueSnapshot } from '../utils/host-metric-queue';
 
 const props = defineProps<{ projectId: number; agentId: number; revision: number }>();
+const uploadLabels = { acknowledged: '已确认', refused: '明确拒收', unknown: '结果未知' };
 const refresh = ref(0);
 const loading = ref(false);
 const failed = ref(false);
@@ -151,11 +152,26 @@ watch(() => [props.projectId, props.agentId, props.revision, refresh.value], asy
     border-top: 1px solid var(--el-border-color-lighter);
   }
 
-  .last-upload strong {
-    display: inline-block;
-    margin-left: 6px;
+  .upload-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    align-items: baseline;
+  }
+
+  .upload-summary strong {
     font-weight: 600;
     white-space: nowrap;
+  }
+
+  .upload-time {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .last-upload p {
+    margin: 3px 0 0;
   }
 
   .notice {
