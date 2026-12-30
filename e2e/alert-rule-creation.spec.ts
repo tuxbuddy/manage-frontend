@@ -99,7 +99,10 @@ test('告警规则 · 未写入、回执丢失与切换项目', async ({ page, r
   await expect(dialog).toBeHidden();
   await expect(page.locator('.el-table__row', { hasText: '短时繁忙' })).toHaveCount(1);
 
+  await expect(page.getByRole('status', { name: '规则保存结果' })).toContainText('已创建规则「短时繁忙」');
   await draft('回执丢失');
+  await expect(page.getByRole('status', { name: '规则保存结果' })).toHaveCount(0);
+  await expect(page.locator('.el-message--success')).toHaveCount(0);
   await save.click();
   await expect(dialog).toContainText('未能确认创建结果');
   await expect(save).toHaveCount(0);
@@ -107,6 +110,26 @@ test('告警规则 · 未写入、回执丢失与切换项目', async ({ page, r
   await ruleName.press('Enter');
   await expect(dialog).toContainText('未能确认创建结果');
   await shot('uncertain');
+  const viewport = page.viewportSize()!;
+  const checkFooter = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    const check = dialog.getByRole('button', { name: '核对规则列表' });
+    await expect(check).toBeVisible();
+    await expect.poll(() => dialog.evaluate((root) => {
+      const blocks = Array.from(root.querySelectorAll('.el-alert, .dialog-actions, .dialog-actions button'));
+      const form = root.querySelector('form')!;
+      return blocks.length >= 4 && form.scrollWidth <= form.clientWidth + 1 && blocks.every((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= window.innerWidth + 1
+          && rect.top >= 0 && rect.bottom <= window.innerHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+      });
+    })).toBeTruthy();
+    await shot(`uncertain-${width}`);
+  };
+  await checkFooter(320, 640);
+  await checkFooter(375, 812);
+  await checkFooter(667, 375);
+  await page.setViewportSize(viewport);
   expect((await list(a)).total).toBe(2);
   dropRead = true;
   await dialog.getByRole('button', { name: '核对规则列表' }).click();
@@ -135,6 +158,7 @@ test('告警规则 · 未写入、回执丢失与切换项目', async ({ page, r
   expect((await late).ok()).toBe(true);
   await expect(ruleName).toHaveValue('新项目草稿');
   await expect(save).toBeEnabled();
+  await expect(page.getByRole('status', { name: '规则保存结果' })).toHaveCount(0);
   await shot('new-project');
   expect(calls).toEqual(['短时繁忙', '短时繁忙', '回执丢失', '回执延迟']);
   expect((await list(a)).list.map((r: { name: string }) => r.name)).toEqual(['回执延迟', '回执丢失', '短时繁忙']);
