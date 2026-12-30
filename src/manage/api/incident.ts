@@ -126,6 +126,22 @@ export interface Duty {
   default_channels: number;
   escalation_channels: number;
 }
+/** Super-admin counters for raw MetricsData messages on the answering replica. */
+export interface PluginUploads {
+  stored_batches_total: number;
+  replayed_batches_total: number;
+  deduplicated_rows_total: number;
+  conflicts_total: number;
+  unmarked_batches_total: number;
+  evictions_total: number;
+  external_unconfirmed_total: number;
+  external_reconciled_total: number;
+  external_unavailable_total: number;
+  projection_failures_total: number;
+  receipt_limit: number;
+  receipt_seconds: number;
+}
+
 export interface IncompleteWrites {
   total: number;
   metric_batches_total: number;
@@ -277,6 +293,7 @@ export interface TelemetryStatus {
   agent_traffic?: AgentTraffic;
   heartbeat_storage?: HeartbeatStorage;
   incomplete_writes?: IncompleteWrites;
+  plugin_uploads?: PluginUploads;
   host_replay?: {
     checked_batches_total: number;
     replayed_batches_total: number;
