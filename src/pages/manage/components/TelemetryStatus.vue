@@ -17,6 +17,7 @@
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
       <agent-traffic-panel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
+      <ops-pull-panel v-if="result.ops_pull" :counts="result.ops_pull" />
       <div v-if="replay" class="ingest" data-testid="host-replay">
         <p class="write-header"><strong>主机指标补传</strong><span>本副本启动以来</span></p>
         <div class="write-statistics">
@@ -106,6 +107,7 @@ import { computed, ref, watch } from 'vue';
 import { dutyApi, type TelemetryStatus } from '@/manage/api/incident';
 import { formatTime } from '@/manage/format';
 import AgentTrafficPanel from './AgentTrafficPanel.vue';
+import OpsPullPanel from './OpsPullPanel.vue';
 import RollupWorkerPanel from './RollupWorkerPanel.vue';
 
 const props = defineProps<{ project: number }>();

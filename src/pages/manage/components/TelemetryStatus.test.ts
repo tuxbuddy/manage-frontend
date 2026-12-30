@@ -429,3 +429,64 @@ describe('指标汇总的本副本巡检', () => {
     expect(w.text()).not.toContain('17 ms');
   });
 });
+
+describe('运维任务拉取统计', () => {
+  beforeEach(() => telemetry.mockReset());
+  const counts = { no_pending_total: 57, pending_empty_total: 1, with_tasks_total: 2, targets_total: 3 };
+  const panel = '[data-testid="ops-pull-counts"]';
+
+  it('区分未发现待办、返回非空列表与查到待办后返回空列表', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), ops_pull: counts });
+    const wrapper = render();
+    await flushPromises();
+    const section = wrapper.get(panel);
+    expect(section.text()).toContain('本副本启动以来 · 全部项目');
+    expect(section.text()).toContain('没有待办 57 次');
+    expect(section.text()).toContain('返回任务 2 次');
+    expect(section.text()).toContain('共返回 3 个目标');
+    expect(section.get('[data-testid="ops-pull-changed"]').text()).toContain('1 次返回空列表');
+    expect(section.text()).toContain('任务回执');
+    wrapper.unmount();
+  });
+
+  it('新进程计数均可为零，刷新后不残留前一副本的提示', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), ops_pull: counts })
+      .mockResolvedValueOnce({ ...sample(), ops_pull: { no_pending_total: 0, pending_empty_total: 0, with_tasks_total: 0, targets_total: 0 } });
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.get(panel).text()).toContain('57');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.get(panel).text()).toContain('没有待办 0 次');
+    expect(wrapper.get(panel).text()).not.toContain('57');
+    expect(wrapper.find('[data-testid="ops-pull-changed"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('切项目、低权限和旧版响应都不能保留上一副本的全局计数', async () => {
+    telemetry.mockResolvedValueOnce({ ...sample(), ops_pull: counts }).mockResolvedValueOnce(sample());
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.get(panel).text()).toContain('57');
+    await wrapper.setProps({ project: 4 });
+    expect(wrapper.find(panel).exists()).toBe(false);
+    await flushPromises();
+    expect(wrapper.find(panel).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([
+    { pending_empty_total: -1 },
+    { with_tasks_total: 4 },
+    { with_tasks_total: 0 },
+    { no_pending_total: Number.MAX_SAFE_INTEGER + 1 },
+    { targets_total: undefined },
+  ])('不完整或矛盾的计数不能显示为正常 %j', async (bad) => {
+    telemetry.mockResolvedValueOnce({ ...sample(), ops_pull: { ...counts, ...bad } });
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.get(panel).get('[role="status"]').text()).toContain('无法核实');
+    expect(wrapper.get(panel).findAll('b')).toHaveLength(0);
+    wrapper.unmount();
+  });
+});

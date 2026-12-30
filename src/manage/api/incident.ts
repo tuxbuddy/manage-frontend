@@ -164,7 +164,15 @@ export interface RollupWorkerStatus {
   };
 }
 
+export interface OpsPullStatus {
+  no_pending_total: number;
+  pending_empty_total: number;
+  with_tasks_total: number;
+  targets_total: number;
+}
+
 export interface TelemetryStatus {
+  ops_pull?: OpsPullStatus;
   rollup_worker?: RollupWorkerStatus;
   histogram_writes?: {
     rollups_enabled: boolean;
