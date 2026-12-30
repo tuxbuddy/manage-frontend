@@ -126,7 +126,17 @@ export interface Duty {
   default_channels: number;
   escalation_channels: number;
 }
+export interface AgentTrafficTiming {
+  wait_finished_total: number;
+  wait_ge_500ms_total: number;
+  wait_max_ms: number;
+  handler_finished_total: number;
+  handler_ge_500ms_total: number;
+  handler_max_ms: number;
+  deadline_after_acquire_total: number;
+}
 export interface AgentTrafficLane {
+  timing?: AgentTrafficTiming;
   limit: number;
   queue_limit: number;
   active: number;
