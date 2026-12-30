@@ -210,7 +210,27 @@ export interface OpsPullStatus {
   targets_total: number;
 }
 
+export interface AuditWriteStatus {
+  submitted_total: number;
+  confirmed_total: number;
+  pending: number;
+  queue_depth: number;
+  queue_capacity: number;
+  http_dropped_total: number;
+  write_errors_total: number;
+  deferred_total: number;
+  retry_pending: number;
+  recovered_total: number;
+  unconfirmed_total: number;
+  retry_overflow_total: number;
+  last_error_kind?: 'canceled' | 'timeout' | 'internal' | 'data' | 'database';
+  last_error_at?: string;
+  last_unconfirmed_at?: string;
+  last_drop_at?: string;
+}
+
 export interface TelemetryStatus {
+  audit_writes?: AuditWriteStatus;
   event_watch?: EventWatch;
   ops_pull?: OpsPullStatus;
   rollup_worker?: RollupWorkerStatus;

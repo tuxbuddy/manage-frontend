@@ -16,6 +16,7 @@
           <span v-if="ingest.last_refused"> · 最近拒收 {{ formatTime(ingest.last_refused) }}</span>
           <span v-if="ingest.refused"> · 请核对采集端补传结果</span></p>
       </div>
+      <audit-write-panel v-if="result.audit_writes" :counts="result.audit_writes" />
       <agent-traffic-panel v-if="result.agent_traffic" :traffic="result.agent_traffic" />
       <event-watch-panel v-if="result.event_watch" :key="project" :project="project" :status="result.event_watch" />
       <ops-pull-panel v-if="result.ops_pull" :counts="result.ops_pull" />
@@ -108,6 +109,7 @@ import { computed, ref, watch } from 'vue';
 import { dutyApi, type TelemetryStatus } from '@/manage/api/incident';
 import { formatTime } from '@/manage/format';
 import AgentTrafficPanel from './AgentTrafficPanel.vue';
+import AuditWritePanel from './AuditWritePanel.vue';
 import EventWatchPanel from './EventWatchPanel.vue';
 import OpsPullPanel from './OpsPullPanel.vue';
 import RollupWorkerPanel from './RollupWorkerPanel.vue';

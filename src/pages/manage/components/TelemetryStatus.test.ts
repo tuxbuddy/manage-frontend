@@ -396,35 +396,40 @@ describe('指标汇总的本副本巡检', () => {
     expect(w.get('[data-testid="rollup-worker"]').text()).toContain(text);
   });
 
-  it('拒绝矛盾读数和未知文本，仅保留独立的存储状态', async () => {
-    for (const change of [
-      { mode: 'private' }, { completed_total: -1 }, { interrupted_total: 0.5 }, { active: false, running: true },
-      { last: null }, { last: { ...role.last, outcome: 'completed' } }, { failed_total: 0 },
-      { last: { ...role.last, ended_at: 'bad' } }, { last: { ...role.last, failed_stages: ['private'] } },
-      { last: { ...role.last, failed_stages: ['aggregate_300', 'aggregate_300'] } },
-    ]) {
-      telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: { ...role, ...change } });
-      const w = render();
-      await flushPromises();
-      const box = w.get('[data-testid="rollup-worker"]');
-      expect(box.text()).toContain('无法核实');
-      expect(box.text()).not.toContain('private');
-      expect(box.text()).not.toContain('最近一次巡检');
-      expect(w.text()).toContain('原始样本保留目标');
-      w.unmount();
-    }
+  it.each([
+    { mode: 'private' }, { completed_total: -1 }, { interrupted_total: 0.5 }, { active: false, running: true },
+    { last: null }, { last: { ...role.last, outcome: 'completed' } }, { failed_total: 0 },
+    { last: { ...role.last, ended_at: 'bad' } }, { last: { ...role.last, failed_stages: ['private'] } },
+    { last: { ...role.last, failed_stages: ['aggregate_300', 'aggregate_300'] } },
+  ])('拒绝矛盾读数和未知文本，仅保留独立的存储状态 %j', async (change) => {
+    telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: { ...role, ...change } });
+    const w = render();
+    await flushPromises();
+    const box = w.get('[data-testid="rollup-worker"]');
+    expect(box.text()).toContain('无法核实');
+    expect(box.text()).not.toContain('private');
+    expect(box.text()).not.toContain('最近一次巡检');
+    expect(w.text()).toContain('原始样本保留目标');
+    w.unmount();
   });
 
   it('没有超管块、旧服务或撤权后清除上一条巡检结果', async () => {
     telemetry.mockResolvedValueOnce({ ...sample(), rollup_worker: role }).mockResolvedValueOnce(sample())
       .mockResolvedValueOnce({ ...sample(), rollup_worker: role }).mockRejectedValueOnce(new Error('403'));
     const w = render();
-    for (const shown of [true, false, true, false]) {
+    const verify = async (shown: boolean) => {
       await flushPromises();
       expect(w.find('[data-testid="rollup-worker"]').exists()).toBe(shown);
-      if (!shown && w.text().includes('状态获取失败')) break;
+    };
+    const refresh = async (shown: boolean) => {
       await w.get('button').trigger('click');
-    }
+      await verify(shown);
+    };
+    await verify(true);
+    await refresh(false);
+    await refresh(true);
+    await refresh(false);
+    expect(telemetry).toHaveBeenCalledTimes(4);
     expect(w.text()).toContain('状态获取失败');
     expect(w.text()).not.toContain('17 ms');
   });
@@ -495,7 +500,7 @@ const auditCounts = {
   submitted_total: 20, confirmed_total: 16, pending: 4,
   queue_depth: 1, queue_capacity: 8192, http_dropped_total: 0,
   write_errors_total: 1, deferred_total: 3, retry_pending: 3, recovered_total: 0,
-  unconfirmed_total: 0, retry_overflow_total: 0, last_error_at: at,
+  unconfirmed_total: 0, retry_overflow_total: 0, last_error_at: at, last_error_kind: 'timeout',
 };
 
 describe('本副本审计写入', () => {
@@ -505,7 +510,7 @@ describe('本副本审计写入', () => {
     telemetry.mockResolvedValueOnce({ ...sample(), audit_writes: auditCounts })
       .mockResolvedValueOnce({ ...sample(), audit_writes: {
         ...auditCounts, retry_pending: 0, recovered_total: 3, confirmed_total: 19,
-        pending: 1, write_errors_total: 2,
+        pending: 1, write_errors_total: 2, last_error_kind: 'unknown-sensitive-reason',
       } });
     const wrapper = render();
     await flushPromises();
@@ -515,6 +520,7 @@ describe('本副本审计写入', () => {
     expect(panel.text()).toContain('待确认 4 条');
     expect(panel.get('[role="status"]').text()).toContain('重试中 3 条');
     expect(panel.text()).toContain('队列 1 / 8192');
+    expect(panel.text()).toContain('写入超时');
     expect(panel.text()).not.toContain('需要核对');
     await wrapper.get('button').trigger('click');
     await flushPromises();
@@ -522,6 +528,7 @@ describe('本副本审计写入', () => {
     expect(fresh.text()).toContain('已补回 3 条');
     expect(fresh.text()).toContain('写入失败 2 次');
     expect(fresh.text()).toContain('待确认 1 条');
+    expect(fresh.text()).not.toContain('unknown-sensitive-reason');
     expect(fresh.text()).not.toContain('重试中');
     expect(fresh.find('[role="status"]').exists()).toBe(false);
     wrapper.unmount();
