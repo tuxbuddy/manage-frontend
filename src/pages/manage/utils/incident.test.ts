@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AlertInstance } from '@/manage/api/alerts';
 import type { VerificationTask } from '@/manage/api/verify';
-import type { Plot } from '@/manage/api/incident';
-import { positiveId, caseQuery, drawPlot, relatesToAlert } from './incident';
+import type { IncidentDetail, Plot } from '@/manage/api/incident';
+import { positiveId, caseQuery, drawPlot, relatesToAlert, incidentCandidates, matchesMergeSource } from './incident';
 
 describe('故障交接与证据范围', () => {
   const alert = { id: 2, project_id: 4, agent_id: 16, resource_id: 'uuid-1', incident_id: 35 } as AlertInstance;
@@ -14,6 +14,34 @@ describe('故障交接与证据范围', () => {
     });
     expect(caseQuery(alert)).toEqual({ project_id: 4, alert_id: 2, incident_id: 35 });
     expect(caseQuery({ ...alert, incident_id: 0 }).incident_id).toBeUndefined();
+  });
+
+  it('每个故障保留服务端给出的首条匹配告警，忽略重复、无效和不同范围的候选', () => {
+    const row = { ...alert, id: 10, incident_id: 36 };
+    const other = { ...row, id: 11, incident_id: 37 };
+    const detail = {
+      incident: { id: 35, project_id: 4, status: 'open' }, alerts: [alert],
+      candidates: [alert, { ...row, project_id: 2 }, { ...row, agent_id: 18 }, { ...row, resource_id: 'different' },
+        { ...row, incident_id: 0 }, { ...row, id: 0 }, { ...row, incident_id: 2 ** 54 },
+        row, other, { ...row, id: 15 }],
+    } as IncidentDetail;
+    expect(incidentCandidates(detail)).toEqual([row, other]);
+    expect(incidentCandidates(detail, 2)).toEqual([row, other]);
+    expect(incidentCandidates(detail, 999)).toEqual([]);
+    expect(incidentCandidates({ ...detail, alerts: [] })).toEqual([]);
+    expect(incidentCandidates({ ...detail, incident: { ...detail.incident, status: 'closed' } })).toEqual([]);
+    expect(incidentCandidates(undefined)).toEqual([]);
+  });
+
+  it('合并前重新核对项目、开放状态、故障版本、成员归属及原资源', () => {
+    const incident = { id: 35, project_id: 4, status: 'open', version: 2 };
+    const source = { incident, alerts: [alert] } as IncidentDetail;
+    expect(matchesMergeSource(alert, source)).toBe(true);
+    [{ project_id: 5 }, { id: 36 }, { version: 0 }, { status: 'closed' as const }, { status: 'merged' as const }]
+      .forEach(change => expect(matchesMergeSource(alert, { ...source, incident: { ...source.incident, ...change } })).toBe(false));
+    [{ project_id: 5 }, { incident_id: 36 }, { id: 3 }, { resource_id: 'new' }, { agent_id: 77 }]
+      .forEach(change => expect(matchesMergeSource(alert, { ...source, alerts: [{ ...alert, ...change }] })).toBe(false));
+    expect(matchesMergeSource(alert, { ...source, alerts: [] })).toBe(false);
   });
 
   it('同一节点上的另一条告警、迁移前的对象及跨项目任务不可复用', () => {

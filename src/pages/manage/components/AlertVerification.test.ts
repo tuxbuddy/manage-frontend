@@ -11,6 +11,7 @@ import AlertVerification from './AlertVerification.vue';
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   getTask: vi.fn(),
+  history: vi.fn(),
   cancelTask: vi.fn(),
   retryTask: vi.fn(),
   metricNames: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@/manage/api', () => ({
   verifyApi: {
     create: mocks.create,
     get: mocks.getTask,
+    history: mocks.history,
     cancel: mocks.cancelTask,
     retry: mocks.retryTask,
   },
@@ -80,6 +82,7 @@ function succeededTask() {
 describe('alert verification panel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.history.mockResolvedValue({ list: [], total: 0 });
     mocks.getTask.mockResolvedValue(succeededTask());
     mocks.create.mockResolvedValue(succeededTask());
     mocks.cancelTask.mockResolvedValue(succeededTask());
@@ -93,6 +96,42 @@ describe('alert verification panel', () => {
     vi.restoreAllMocks();
   });
 
+  it('旧版负基线只展示原始样本，不把旧判定和改善幅度当成交接建议', async () => {
+    const data = succeededTask();
+    Object.assign(data.task.evidence.metrics[0], {
+      before: { count: 8, avg: -10 }, after: { count: 6, avg: -3 }, delta_pct: 70,
+    });
+    mocks.getTask.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.get('[data-testid="verification-warning"]').text()).toContain('负基线');
+    const results = wrapper.get('[data-testid="verification-results"]');
+    expect(results.text()).toContain('待复核');
+    expect(results.text()).toContain('-10.00');
+    expect(results.text()).toContain('-3.00');
+    expect(results.text()).not.toContain('+70.0%');
+    expect(wrapper.text()).not.toContain('已改善');
+    expect(wrapper.text()).toContain('新建独立验证');
+    expect(mocks.create).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('新版带符号基线展示绝对值口径、方向和实际判定', async () => {
+    const data = succeededTask();
+    Object.assign(data.task.evidence.metrics[0], {
+      before: { count: 8, avg: -10 }, after: { count: 6, avg: -17 }, delta_pct: 70, delta_basis: 'absolute_baseline',
+    });
+    mocks.getTask.mockResolvedValue(data);
+    const wrapper = mountWith(baseAlert({ verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('负基线按绝对值计算');
+    expect(wrapper.text()).toContain('已改善');
+    expect(wrapper.text()).toContain('+70.0%');
+    expect(wrapper.text()).toContain('下降 ≥20%');
+    expect(wrapper.text()).not.toContain('待复核');
+    wrapper.unmount();
+  });
+
   it('仅浏览详情零写入：不创建、不请求（指标目录候选为只读 GET）', async () => {
     const wrapper = mountWith(baseAlert({ id: 1 }));
     await flushPromises();
@@ -100,6 +139,53 @@ describe('alert verification panel', () => {
     expect(mocks.getTask).not.toHaveBeenCalled();
     expect(mocks.metricNames).toHaveBeenCalledWith(1); // 候选目录只读拉取
     expect(wrapper.text()).toContain('创建验证');
+  });
+
+  it('回访已有任务只请求一次历史，切换到新建表单不会重载', async () => {
+    const wrapper = mountWith(baseAlert({ id: 521, verification_task_id: 77 }));
+    await flushPromises();
+    expect(mocks.getTask).toHaveBeenCalledTimes(1);
+    expect(mocks.history.mock.calls).toEqual([[521, 1]]);
+    await wrapper.findAll('button').find(b => b.text().includes('新建独立验证'))!.trigger('click');
+    await flushPromises();
+    expect(mocks.history.mock.calls).toEqual([[521, 1]]);
+    wrapper.unmount();
+  });
+
+  it('会话失去项目访问权即清空当前任务并通知抽屉', async () => {
+    const wrapper = mountWith(baseAlert({ id: 522, verification_task_id: 77 }));
+    await flushPromises();
+    expect(wrapper.text()).toContain('ev_1');
+    mocks.history.mockRejectedValueOnce(Object.assign(new Error('denied'), { status: 403 }));
+    await wrapper.get('[data-testid="verification-history"] button').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('access-denied')).toHaveLength(1);
+    expect(wrapper.text()).not.toContain('ev_1');
+    wrapper.unmount();
+  });
+
+  it('轮询同一状态不产生多余历史读取，转入终态后拉取新证据', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let wrapper: VueWrapper | undefined;
+    try {
+      const running = succeededTask();
+      delete (running.task as Record<string, unknown>).evidence;
+      running.task.status = 'running';
+      running.task.evidence_id = '';
+      mocks.getTask.mockResolvedValueOnce(running).mockResolvedValueOnce(running).mockResolvedValueOnce(succeededTask());
+      wrapper = mountWith(baseAlert({ id: 523, verification_task_id: 77 }));
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(mocks.history.mock.calls).toEqual([[523, 1]]);
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(mocks.history.mock.calls).toEqual([[523, 1], [523, 1]]);
+      expect(wrapper.text()).toContain('ev_1');
+    } finally {
+      wrapper?.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it('表单无效（指标名为空）时创建按钮禁用', async () => {
@@ -124,6 +210,8 @@ describe('alert verification panel', () => {
     const text = wrapper.text();
     expect(text).toContain('已改善'); // 总判定
     expect(text).toContain('ev_1'); // 证据编号
+    expect(wrapper.get('[data-testid="verification-snapshot-time"] time').attributes('datetime')).toBe('2026-12-25T10:20:00Z');
+    expect(text).toContain('补传可能改变同一窗口的统计值');
     expect(text).toContain('60 样本'); // 样本量
     expect(text).toContain('+42.5%'); // 变化幅度
     expect(text).toContain('≥20%'); // 阈值
@@ -312,6 +400,41 @@ describe('alert verification panel', () => {
     expect(wrapper.text()).toContain('范围不一致');
     expect(wrapper.text()).not.toContain('已改善');
     wrapper.unmount();
+  });
+
+  it('分段 P99 的均值下降时，创建和复访都限定结论，并保留最高值', async () => {
+    const target = { target_label: 'name', target_value: 'ledger' };
+    const key = 'metric:db_write_p99_ms:name=ledger:avg';
+    const selector = { source: 'metric', name: 'db_write_p99_ms', agg: 'avg', ...target };
+    const data = succeededTask();
+    data.task.selectors = [selector];
+    data.task.thresholds[0].selector = key;
+    const row = data.task.evidence.metrics[0];
+    Object.assign(row, target, { selector: key, delta_pct: 56.92559 });
+    Object.assign(row.before, { count: 15, avg: 107.10531, max: 209.6345 });
+    Object.assign(row.after, { count: 15, avg: 46.13498, max: 278.4455 });
+    Object.assign(data.task, { reported_quantiles: { [key]: 'p99' } });
+    mocks.create.mockResolvedValue(data);
+    mocks.getTask.mockResolvedValue(data);
+    const alert = baseAlert({ id: 8001, source: 'metric', kind: selector.name, ...target });
+    const wrapper = mountWith(alert);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="reported-quantile"]').text()).toContain('分段 P99');
+    expect(mocks.create).not.toHaveBeenCalled();
+    await wrapper.findAll('button').find(b => b.text().includes('创建验证'))!.trigger('click');
+    await flushPromises();
+    expect(mocks.create).toHaveBeenCalledWith(1, expect.objectContaining({ selectors: [selector] }));
+    const resumed = mountWith({ ...alert, verification_task_id: 77 });
+    await flushPromises();
+    [wrapper, resumed].forEach((panel) => {
+      const table = panel.get('[data-testid="verification-results"]');
+      expect(table.text()).toContain('15 个分段 P99 · 均值 107.11 · 最高 209.63');
+      expect(table.text()).toContain('15 个分段 P99 · 均值 46.13 · 最高 278.45');
+      expect(panel.text()).toContain('采样统计达标');
+      expect(panel.text()).not.toContain('已改善');
+      expect(panel.text()).toContain('整窗 P99 需用同一对象的原始观测');
+      panel.unmount();
+    });
   });
 
   it('按实际阈值聚合展示分位数，不能把均值当作 P99', async () => {

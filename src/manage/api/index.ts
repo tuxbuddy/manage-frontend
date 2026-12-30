@@ -50,6 +50,7 @@ export type { Project, ProjectMember } from './account';
 export { instanceApi, instanceStatsApi } from './instances';
 export type {
   Agent,
+  AgentRuntimeStatus,
   Cluster,
   ProjectOverview,
   InventoryPackage,
@@ -138,6 +139,8 @@ export type {
   VerifyThreshold,
   VerifyWindow,
   VerifySummary,
+  VerifySampleComparison,
+  VerifySampleDifference,
   VerifyMetricEvidence,
   VerifyEvidence,
   VerificationTask,

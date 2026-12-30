@@ -61,7 +61,6 @@
                   :chunks="chunk.innerChunks"
                   :message-index="realMessageIndex(item)"
                   :message-role="item.role"
-                  :get-event-status="getEventStatus"
                   :format-file-size="formatFileSize"
                   @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, realMessageIndex(item), ci)"
                   @toggle-sse-expand="toggleSseExpanded"
@@ -78,7 +77,6 @@
               :chunks="[chunk]"
               :message-index="realMessageIndex(item)"
               :message-role="item.role"
-              :get-event-status="getEventStatus"
               :format-file-size="formatFileSize"
               @thinking-collapsed="(e, ci) => handleThinkingCollapsedEvent(e, realMessageIndex(item), ci)"
               @toggle-sse-expand="toggleSseExpanded"
@@ -319,6 +317,7 @@ import TChatSender from '@/pages/ai/components/AiChatSender.vue';
 import { SSE_EVENT_DETAIL_OPENER_KEY, type SseEventDetailOpener } from '@/pages/ai/utils/sseEventDetail';
 import { buildToolResultDetailContent } from '@/pages/ai/utils/toolProgressDetail';
 import { normalizeToolOutcome } from '@/pages/ai/utils/toolResult';
+import { eventReview } from '@/pages/ai/utils/diagnosisReview';
 import { createStreamWriter } from '@/pages/ai/utils/streamBlocks';
 import readTextStream from '@/utils/readTextStream';
 import {
@@ -326,6 +325,7 @@ import {
   mergeToolMessagesIntoAssistant,
   type SessionHistoryPart,
 } from '@/pages/ai/utils/historyParts';
+import { useChatDraft } from '@/pages/ai/utils/chatDraft';
 import { diagnosticAsset } from '@/manage/api/assetContext';
 import { chatPageContext } from '@/manage/pageContext';
 import '@/pages/ai/style/highlight.css';
@@ -338,9 +338,10 @@ defineOptions({ name: 'AiChatPage' });
 // setup 期取路由：事件回调里再调 useRoute() 没有活动实例。
 // 单测/非路由上下文下 useRoute() 可能返回 undefined，取值统一走这个 helper。
 const route = useRoute();
-/** 事件处理阶段直接读取已捕获的路由，避免在组件初始化之后调用路由钩子。 */
-function currentProjectIdFromQuery(): number {
-  return Number(route?.query?.project_id || 0);
+const props = defineProps<{ projectId?: number }>();
+/** 会话请求与历史详情使用同一个可见部门。独立挂载时沿用路由参数。 */
+function currentProjectId(): number {
+  return props.projectId ?? Number(route?.query?.project_id || 0);
 }
 const emit = defineEmits<{
   'session-placeholder': [{ clientKey: string }];
@@ -423,7 +424,7 @@ function clearStreamingKeysForCurrentView() {
   if (pk) next.delete(pk);
   streamingSessionKeys.value = next;
 }
-const query = ref('');
+const query = useChatDraft(currentProjectId);
 /** 点击 suggestion 后为 true，用于阻止紧接着的回车触发发送 */
 const suggestionJustFilled = ref(false);
 const chatRef = ref<any>(null);
@@ -1346,15 +1347,28 @@ function notifyPreparedAnalysisFailure(streamSessionId: string, message: string)
 /** 进展侧栏详情：流式 tool_result 等自动推送「应出现在进展里」的最新内容；纯 text 不写入进展面板 */
 const openProgressDetail = inject<SseEventDetailOpener | null>(SSE_EVENT_DETAIL_OPENER_KEY, null);
 
-// 组件卸载时清理事件监听器
-onBeforeUnmount(() => {
-  isUnmounted = true;
+/** 关闭当前页面持有的全部流，避免离开部门后收到过期的工具结果。 */
+function releaseStreams() {
   activeStreamHandles.forEach((handle) => {
     handle.controller.abort();
     handle.reader?.cancel().catch(() => undefined);
   });
   activeStreamHandles.clear();
   sessionLiveChatMap.clear();
+  streamingSessionKeys.value = new Set();
+  loading.value = false;
+}
+
+/** 部门切换时撤销全部读数和流，草稿由当前部门单独管理。 */
+function resetForProject() {
+  releaseStreams();
+  clearConfirm();
+}
+
+// 组件卸载时清理事件监听器
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  releaseStreams();
   if (scrollVisibilityRaf) {
     cancelAnimationFrame(scrollVisibilityRaf);
     scrollVisibilityRaf = 0;
@@ -1575,54 +1589,6 @@ function getMessageRenderChunks(item: {
   return chunks;
 }
 
-/** 根据事件数据推断状态：loading | success | error */
-function getEventStatus(content: { type: string; data?: any; status?: string }): 'loading' | 'success' | 'error' {
-  const d = content.data || {};
-  switch (content.type) {
-  case 'thinking': {
-    const st = content.status;
-    if (st === 'pending') return 'loading';
-    if (st === 'error' || st === 'stop') return 'error';
-    return 'success';
-  }
-  case 'retrieval': {
-    if (d.status === 'searching') return 'loading';
-    if (d.status === 'found') return 'success';
-    return 'error';
-  }
-  case 'tool_call':
-    if (d.result != null) return d.result.success ? 'success' : 'error';
-    return 'loading';
-  case 'tool_result':
-    return d.success ? 'success' : 'error';
-  case 'plan': {
-    const steps = d.steps || [];
-    if (steps.some((s: any) => s.status === 'failed' || s.status === 'cancelled')) return 'error';
-    const hasRunning = steps.some((s: any) => s.status === 'running');
-    const hasCompleted = steps.some((s: any) => s.status === 'completed');
-    if (steps.length && steps.every((s: any) => s.status === 'completed')) return 'success';
-    if (hasRunning) return 'loading';
-    if (hasCompleted) return 'success';
-    return 'loading';
-  }
-  case 'todo_update': {
-    const todos = d.todos || [];
-    if (todos.some((t: any) => t.status === 'in_progress')) return 'loading';
-    if (todos.every((t: any) => t.status === 'completed')) return 'success';
-    return 'loading';
-  }
-  case 'sse_error':
-    return 'error';
-    // markdown / citation / user_confirm / tool_confirm 以及未知类型一律视为 success
-  case 'markdown':
-  case 'citation':
-  case 'user_confirm':
-  case 'tool_confirm':
-  default:
-    return 'success';
-  }
-}
-
 /** 格式化文件大小显示 */
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -1758,7 +1724,7 @@ const handleData = async (
       requestParams.session_id = sessionId.value;
     }
     // 带上控制台当前项目：ai-service 的工具（如主机统计）默认按项目作用域查询。
-    const projectId = currentProjectIdFromQuery();
+    const projectId = currentProjectId();
     if (projectId > 0) {
       requestParams.project_id = String(projectId);
     }
@@ -1768,7 +1734,7 @@ const handleData = async (
     const assetResource = String(route?.query?.asset_resource || '');
     if (assetAgent && assetResource && projectId > 0) {
       const asset = await diagnosticAsset(projectId, assetAgent, assetResource);
-      if (asset && currentProjectIdFromQuery() === projectId && Number(route.query.asset_agent) === assetAgent
+      if (asset && currentProjectId() === projectId && Number(route.query.asset_agent) === assetAgent
         && route.query.asset_resource === assetResource) {
         requestParams.page_name = '主机业务归属';
         requestParams.page_data = JSON.stringify({ asset, alert_id: Number(route.query.alert_id) || undefined });
@@ -1787,6 +1753,7 @@ const handleData = async (
       requestParams.enabled_mcp_tools = enabledMcpTools.value;
     }
 
+    if (controller.signal.aborted || isUnmounted) return;
     const response = await fetch(AI_CHAT_STREAM_URL, {
       method: 'POST',
       headers: {
@@ -1870,9 +1837,11 @@ const handleData = async (
         if (changed && currentEventType === 'tool_result' && openProgressDetail &&
             !progressAutoOpened && isViewingThisStream()) {
           progressAutoOpened = true;
+          const toolName = typeof data.name === 'string' && data.name.trim() ? data.name : '工具结果';
           openProgressDetail({
-            title: typeof data.name === 'string' && data.name.trim() ? data.name : '工具结果',
-            content: buildToolResultDetailContent({ ...normalizeToolOutcome(data) }),
+            automatic: true,
+            title: eventReview(currentEventType, data) ? '诊断复核' : toolName,
+            content: buildToolResultDetailContent({ name: data.name, ...normalizeToolOutcome(data) }),
             format: 'plaintext',
           });
         }
@@ -2134,7 +2103,8 @@ async function handleUserConfirmSelect(payload: {
   };
   chatList.value = [...chatList.value];
 
-  if (!hasModel.value) return;
+  if (!hasModel.value || sessionId.value !== sid) return;
+  if (chatList.value[messageIndex]?.content?.[contentIndex] !== block) return;
   // 批准：把选择回灌给模型继续同一轮；拒绝：明确告知不要重试。
   const userMsg = denied
     ? `我拒绝了这次操作，请停止执行，也不要重试。${note ? `补充说明：${note}` : ''}`
@@ -2163,6 +2133,7 @@ async function startPreparedAnalysis(preparedSessionId: string, prompt: string, 
 
 defineExpose({
   doNewChat: clearConfirm,
+  resetForProject,
   getVisibleSessionId,
   forgetSession,
   resumeSession,

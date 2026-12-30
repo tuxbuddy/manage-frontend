@@ -54,16 +54,24 @@
     </div>
 
     <div v-if="sessionReady" class="console-body">
-      <aside v-if="showSidebar" class="console-sidebar">
+      <component
+        :is="phone ? ElDrawer : 'aside'" v-if="showSidebar"
+        v-bind="phone ? {
+          modelValue: menuVisible, title: '控制台导航', direction: 'ltr',
+          size: 'min(300px, 90vw)', appendToBody: true, destroyOnClose: true,
+        } : { class: 'console-sidebar' }"
+        @update:model-value="menuVisible = $event"
+      >
         <!-- 侧栏按 nav.ts 的观测域结构渲染（issue #10 + epic TuxBuddy#17 验收①）：
              观测域分组居前（含 §十 四层观测导航），管理域（含软件仓库）收敛进
              「系统管理」；分组/标题/超管过滤的唯一数据源在 nav.ts。 -->
         <el-menu
           ref="menuRef"
           class="console-menu"
+          :class="{ 'phone-menu': phone }"
           :default-active="activeMenu"
           :default-openeds="defaultOpeneds"
-          :collapse="collapsed"
+          :collapse="collapsed && !phone"
           unique-opened
           :collapse-transition="false"
           @select="go"
@@ -86,17 +94,25 @@
               </template>
             </el-sub-menu>
           </template>
-          <div class="console-menu__foot">
-            <button type="button" class="console-menu__collapse" @click="toggleCollapsed">
+          <div v-if="!phone" class="console-menu__foot">
+            <button type="button" class="console-menu__collapse" :aria-label="collapsed ? '展开侧栏' : '折叠侧栏'"
+              @click="toggleCollapsed">
               <MIcon name="view-list" />
             </button>
           </div>
         </el-menu>
-      </aside>
+      </component>
 
       <main class="console-content" :class="{ 'no-sidebar': !showSidebar }">
         <div class="console-content__inner">
-          <console-breadcrumb />
+          <div class="console-path">
+            <button v-if="phone && showSidebar" type="button" class="open-navigation"
+              data-testid="open-navigation" aria-haspopup="dialog" :aria-expanded="menuVisible"
+              @click="menuVisible = true">
+              <MIcon name="view-list" />菜单
+            </button>
+            <console-breadcrumb />
+          </div>
           <department-access v-if="showDepartmentAccess" :username="username" :failed="scopeFailed"
             :loading="scopeLoading" @refresh="loadScope" />
           <router-view v-else :key="`${route.path}-${projectId}`" />
@@ -126,9 +142,10 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue';
+import { provideChatDrafts } from '@/pages/ai/utils/chatDraft';
 import { notifyError } from '@/manage/notify';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage as MessagePlugin } from 'element-plus';
+import { ElDrawer, ElMessage as MessagePlugin } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { manageApi, manageSession, restoreSession } from '@/manage/api';
 import { resetProjectScope, useProjectScope } from '@/manage/projectScope';
@@ -155,8 +172,16 @@ provide('reportOwnershipStatus', (id: number, enabled: boolean) => {
 });
 watch(projectId, () => { ownershipEnabled.value = true; });
 const collapsed = ref(false);
+const phone = ref(false);
+const menuVisible = ref(false);
+function closeNavigation() {
+  menuVisible.value = false;
+}
+watch(() => route.fullPath, closeNavigation);
 // cookie 模式会话恢复异步完成：恢复前不挂载子页面，避免页面 setup 把用户判成未登录。
 const sessionReady = ref(false);
+watch(sessionReady, closeNavigation);
+provideChatDrafts(() => route.path, () => user.value?.id, sessionReady, () => projects.value.map(({ id }) => id));
 const oidcEnabled = ref(false);
 const logoutPending = ref(false);
 const unified = ref(false);
@@ -217,19 +242,22 @@ watch(
     if (!group) return;
     if (defaultOpeneds.value.length === 0) defaultOpeneds.value = [group];
     // 折叠态（窄视口）分组靠 hover 弹出：menu.open() 会把弹出层永久钉住不收起
-    if (collapsed.value) return;
+    if (collapsed.value && !phone.value) return;
     if (menuRef.value?.open) menuRef.value.open(group);
   },
   { immediate: true },
 );
-watch([menuRef, collapsed], ([menu, isCollapsed]) => {
-  if (isCollapsed || !menu) return;
+watch([menuRef, collapsed, phone], ([menu, isCollapsed, isPhone]) => {
+  if ((isCollapsed && !isPhone) || !menu) return;
   const group = groupValueOfMenuPath(activeMenu.value);
   if (group) menu.open(group);
 });
 
 const MIN_POINT = 991;
 function autoCollapse() {
+  const small = window.innerWidth <= 660;
+  if (phone.value !== small) closeNavigation();
+  phone.value = small;
   collapsed.value = window.innerWidth <= MIN_POINT;
 }
 let sessionTimer: number | undefined;
@@ -301,6 +329,7 @@ function toggleCollapsed() {
 
 // 跳转保留当前部门：AI/主机/仓库共用 project_id，丢掉 query 会落到"默认部门"。
 function go(path: string) {
+  closeNavigation();
   const query = projectId.value ? { project_id: projectId.value } : {};
   if (route.path === '/manage/instances' && (path === '/manage/ownership' || path === '/manage/instances')) {
     router.push({ path: route.path, query: { ...route.query, ...query, view: path === '/manage/ownership' ? 'ownership' : undefined } });
@@ -662,7 +691,43 @@ provide('unifiedLogout', unified);
     .user-info { margin-right: 0; }
     .user-name { display: none; }
   }
-  .console-content__inner { padding: 14px 12px 30px; }
+  .console-content__inner { padding: 8px 12px 30px; }
+
+  .console-path {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  .console-path :deep(.console-breadcrumb) {
+    min-width: 0;
+    margin: 0;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-menu {
+    border-right: 0;
+    :deep(.el-menu-item), :deep(.el-sub-menu__title) { gap: 8px; }
+    :deep(.el-menu-item > span), :deep(.el-sub-menu__title > span) { min-width: 0; }
+  }
+
+  .open-navigation {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 10px;
+    min-height: 44px;
+    border-radius: 6px;
+    border: 1px solid var(--el-border-color);
+    background: var(--el-bg-color);
+    color: var(--el-text-color-primary);
+    font-size: 14px;
+    cursor: pointer;
+  }
 }
 .nav-section {
   padding: 12px 12px 4px 42px;

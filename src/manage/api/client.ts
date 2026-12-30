@@ -88,6 +88,7 @@ http.interceptors.response.use(
     return body as never;
   },
   (error) => {
+    if (error?.code === 'ERR_CANCELED') return Promise.reject(error);
     const status = error?.response?.status;
     const message = error?.response?.data?.message || error?.message || '网络错误';
     const url = String(error?.config?.url || '');
@@ -98,8 +99,13 @@ http.interceptors.response.use(
         redirectToLogin();
       }
     }
-    const rejected = new Error(message) as Error & { notified?: boolean };
-    if (!isLogin && status !== 401) {
+    // Let read-only views distinguish revoked access from a transient failure
+    // without passing Axios request headers or response bodies to the UI.
+    const rejected = new Error(message) as Error & { notified?: boolean; status?: number; bizCode?: number };
+    if (typeof status === 'number') rejected.status = status;
+    const code = error?.response?.data?.code;
+    if (Number.isSafeInteger(code)) rejected.bizCode = code;
+    if (!isLogin && status !== 401 && error?.config?.manageInlineFailure !== true) {
       // 列表页原来把 5xx 吞成"暂无数据"，用户分不清"没有"和"加载失败"。
       // 这里统一提示一次，并给 Error 打标记，页面 catch 里的提示会自动让位。
       if (status >= 500) {
@@ -117,10 +123,10 @@ http.interceptors.response.use(
 );
 
 // 响应拦截器已把 data 解包出来，这里收窄类型。
-export function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-  return http.get(url, { params }) as unknown as Promise<T>;
+export function get<T>(url: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  return http.get(url, { params, signal }) as unknown as Promise<T>;
 }
-export function post<T>(url: string, data?: unknown, config?: { timeout?: number }): Promise<T> {
+export function post<T>(url: string, data?: unknown, config?: { timeout?: number; manageInlineFailure?: boolean }): Promise<T> {
   return http.post(url, data ?? {}, config) as unknown as Promise<T>;
 }
 export function patch<T>(url: string, data?: unknown): Promise<T> {

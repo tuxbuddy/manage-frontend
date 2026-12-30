@@ -889,4 +889,26 @@ onMounted(async () => {
   gap: 0 16px;
   margin-bottom: 8px;
 }
+
+@media (max-width: 800px) {
+  .detail-page {
+    padding: 8px;
+  }
+
+  .detail-header,
+  .detail-header__left {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+    overflow-wrap: anywhere;
+  }
+
+  .detail-header__left {
+    flex: 1;
+  }
+
+  .detail-host {
+    font-size: 14px;
+  }
+}
 </style>

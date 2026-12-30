@@ -32,7 +32,7 @@
               <small>触发于 {{ formatTime(item.preview.fired_at) }}</small>
             </div>
             <div v-if="item.preview.peers?.length" class="related" data-testid="nearby-cases">
-              <span>同一节点前后 10 分钟内的候选关联</span>
+              <span>同一节点和资源前后 10 分钟内的候选关联（仅未结束故障）</span>
               <button v-for="peer in item.preview.peers" :key="peer.incident_id" type="button"
                 @click="$emit('view', peer.alert_id)">
                 #{{ peer.incident_id }} {{ peer.rule_name || peer.kind }}

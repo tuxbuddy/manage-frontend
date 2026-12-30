@@ -1,5 +1,5 @@
 <template>
-  <template v-for="(chunk, chunkIdx) in chunks" :key="chunkIdx">
+  <template v-for="(chunk, chunkIdx) in displayChunks" :key="chunkIdx">
     <div v-if="chunk.kind === 'timeline'" class="sse-event-group">
       <div
         v-for="(row, ri) in chunk.rows"
@@ -14,12 +14,20 @@
       >
         <span class="sse-event-row__status">
           <loading-icon
-            v-if="getEventStatus(row.content) === 'loading'"
+            v-if="row.eventStatus === 'loading'"
             class="sse-event-row__status-icon sse-event-row__status-icon--loading"
           />
           <close-icon
-            v-else-if="getEventStatus(row.content) === 'error'"
+            v-else-if="row.eventStatus === 'error'"
             class="sse-event-row__status-icon sse-event-row__status-icon--error"
+          />
+          <error-circle-filled-icon
+            v-else-if="row.eventStatus === 'warning'"
+            class="sse-event-row__status-icon sse-event-row__status-icon--warning"
+          />
+          <time-icon
+            v-else-if="row.eventStatus === 'review'"
+            class="sse-event-row__status-icon sse-event-row__status-icon--review"
           />
           <check-circle-filled-icon
             v-else
@@ -158,9 +166,13 @@
 <script setup lang="ts">
 import {
   CheckCircleFilledIcon,
+  ErrorCircleFilledIcon,
+  TimeIcon,
   CloseIcon,
   LoadingIcon,
 } from 'tdesign-icons-vue-next';
+import { computed } from 'vue';
+import timelineStatus from '@/pages/ai/utils/timelineStatus';
 import MarkdownRenderer from '@/pages/ai/components/MarkdownRenderer.vue';
 import TChatThinking from '@/pages/ai/components/AiThinking.vue';
 import SseEventCard from '@/pages/ai/components/SseEventCard.vue';
@@ -172,17 +184,21 @@ type TimelineOrSingleChunk =
     }
   | { kind: 'single'; content: any; contentIndex: number };
 
-defineProps<{
+const props = defineProps<{
   chunks: TimelineOrSingleChunk[];
   messageIndex: number;
   messageRole: string;
-  getEventStatus: (content: {
-    type: string;
-    data?: any;
-    status?: string;
-  }) => 'loading' | 'success' | 'error';
   formatFileSize: (bytes: number) => string;
 }>();
+
+// 诊断工具可能携带较长的报告，每行只解析一次状态。
+const displayChunks = computed(() => props.chunks.map((chunk) => {
+  if (chunk.kind !== 'timeline') return chunk;
+  return {
+    ...chunk,
+    rows: chunk.rows.map(row => ({ ...row, eventStatus: timelineStatus(row.content) })),
+  };
+}));
 
 const emit = defineEmits<{
   thinkingCollapsed: [e: unknown, contentIndex: number];
@@ -308,6 +324,14 @@ function onSseToggleExpand(mi: number, ci: number) {
 
 .sse-event-row__status-icon--error {
   color: var(--td-error-color);
+}
+
+.sse-event-row__status-icon--warning {
+  color: var(--td-warning-color);
+}
+
+.sse-event-row__status-icon--review {
+  color: var(--td-brand-color);
 }
 
 .sse-event-row__status-icon--success {

@@ -212,6 +212,22 @@ describe('cookie 模式请求形状（真实 axios 实例 + 内存 adapter）', 
     expect(requests[2].headers['x-csrf-token']).toBe('csrf-456');
   });
 
+  it('读取 403 保留 HTTP 状态供页面清除原数据，不把请求配置传给页面', async () => {
+    const { client } = await loadModules('cookie');
+    client.http.defaults.adapter = async (config) => {
+      throw Object.assign(new Error('forbidden'), {
+        config,
+        response: { status: 403, data: { message: '当前成员已移除' } },
+      });
+    };
+    const failure = await client.get('/api/v1/alerts/7/verifications').catch(error => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).toMatchObject({ message: '当前成员已移除', status: 403 });
+    expect(failure).not.toHaveProperty('config');
+    expect(failure).not.toHaveProperty('response');
+    expect(window.location.hash).toBe('#/manage/dashboard');
+  });
+
   it('HTTP 401（会话失效）：清内存用户并跳转登录页，不弹网络错误提示', async () => {
     const { account, auth } = await loadModules('cookie');
     responseStatus = 401;

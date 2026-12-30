@@ -6,7 +6,7 @@
     </div>
     <div v-else-if="!detail || !record" class="row">
       <span>{{ failed ? '暂时无法读取故障记录' : '读取故障记录中' }}</span>
-      <el-button v-if="failed" link type="primary" @click="load">重试</el-button>
+      <el-button v-if="failed" link type="primary" @click="load()">重试</el-button>
     </div>
     <template v-else>
       <header class="row">
@@ -18,7 +18,7 @@
         <el-button v-if="record.status === 'open' && !record.owner_id" size="small" type="primary"
           :loading="saving" :disabled="busy" @click="submit({ action: 'claim', version: record.version })">认领故障</el-button>
         <el-button link type="primary" @click="copy">复制交接链接</el-button>
-        <el-button link type="primary" :loading="busy" :disabled="saving" @click="load">刷新记录</el-button>
+        <el-button link type="primary" :loading="busy" :disabled="saving" @click="load()">刷新记录</el-button>
       </header>
       <div v-if="manualLink" class="row">
         <el-input :model-value="manualLink" readonly aria-label="交接链接" @focus="selectLink"/>
@@ -31,7 +31,7 @@
       <el-alert v-if="failed" type="warning" :closable="false" title="以下为上次读取的记录，请刷新。"/>
       <button type="button" class="expand" :aria-expanded="expanded" @click="expanded = !expanded">
         {{ expanded ? '收起处置面板' : '展开处置与交接' }} · {{ detail.alerts.length }} 条告警
-        · {{ detail.candidates.length }} 条候选关联 · {{ dutySource[record.assignment_source] }}
+        · {{ candidates.length }} 个候选关联故障 · {{ dutySource[record.assignment_source] }}
       </button>
       <div v-if="expanded" class="workspace">
         <div v-if="record.status === 'open'" class="actions">
@@ -48,14 +48,29 @@
           size="small" @click="begin('reopen')">重开故障</el-button>
         <el-form v-if="form" class="editor" label-position="top" :disabled="saving || busy"
           @submit.prevent="submit(form)">
-          <strong>{{ dutyVerbs[form.action] }}</strong>
+          <strong data-testid="incident-edit-target">{{ dutyVerbs[form.action] }} · 故障 #{{ record.id }}</strong>
+          <div v-if="conflict" role="status" class="draft-notice" data-testid="handoff-conflict">
+            <strong>故障记录已变更，草稿尚未提交。</strong>
+            <template v-if="canContinue">
+              <template v-if="form.action === 'handoff'">
+                <p><b>最新影响范围</b> {{ record.impact || '未填写' }}</p>
+                <p><b>草稿影响范围</b> {{ form.impact || '未填写' }}</p>
+                <p><b>最新下一步</b> {{ record.next_step || '未填写' }}</p>
+                <p><b>草稿下一步</b> {{ form.next_step || '未填写' }}</p>
+              </template>
+              <p>请先核对第 {{ record.version }} 版，再决定是否沿用草稿。沿用后仍需确认提交。</p>
+              <el-button size="small" :disabled="failed" @click="continueEditing">已核对，沿用草稿</el-button>
+            </template>
+            <p v-else>当前状态或权限不允许直接提交，请保留所需内容并重新选择操作。</p>
+          </div>
           <template v-if="form.action === 'handoff'">
             <el-form-item label="影响范围">
-              <el-input v-model="form.impact" aria-label="影响范围" :maxlength="512" placeholder="已确认与待核实的范围"/>
+              <el-input v-model="form.impact" aria-label="影响范围" placeholder="已确认与待核实的范围"/>
             </el-form-item>
             <el-form-item label="下一步">
-              <el-input v-model="form.next_step" aria-label="下一步" :maxlength="512" placeholder="下一位值班人应核对什么"/>
+              <el-input v-model="form.next_step" aria-label="下一步" placeholder="下一位值班人应核对什么"/>
             </el-form-item>
+            <span v-if="handoffLimit" role="status" class="field-error" data-testid="handoff-limit">{{ handoffLimit }}</span>
           </template>
           <template v-else>
             <el-select v-if="form.action === 'assign'" v-model="form.owner_id" placeholder="选择项目成员" filterable>
@@ -68,8 +83,11 @@
             <p v-if="form.action === 'merge'">将 #{{ form.related_id }} 的全部 {{ mergeCount }} 条告警合入本记录。请先核实资源关系。</p>
             <p v-if="form.action === 'split'">告警 #{{ form.alert_id }} 将保留原始证据并建立新故障。</p>
             <p v-if="form.action === 'close' || form.action === 'reopen'">只改变故障处理状态，告警信号和复测结论保持原样。</p>
-            <el-input v-model="form.note" type="textarea" :maxlength="1024" aria-label="处置说明"
+            <el-input v-model="form.note" type="textarea" aria-label="处置说明"
               :placeholder="['assign', 'transfer'].includes(form.action) ? '交接说明（可选）' : '请填写依据或处置动作'"/>
+            <span v-if="noteLength > 1024" role="status" class="field-error" data-testid="note-limit">
+              处置说明不超过 1024 字，当前 {{ noteLength }} 字。请缩短后再提交。
+            </span>
           </template>
           <div class="actions">
             <el-button native-type="submit" size="small" type="primary" :disabled="!valid" :loading="saving">
@@ -85,19 +103,24 @@
           <el-button v-if="detail.can_manage && detail.alerts.length > 1 && record.status === 'open'" link type="primary"
             @click="begin('split', a)">拆分</el-button>
         </div>
-        <template v-if="detail.candidates?.length">
+        <template v-if="candidates.length">
           <h4>候选关联</h4>
-          <p>同项目、同一节点与资源，触发时间相差不超过 10 分钟。最多展示 30 条，需要核实共同原因。</p>
-          <div v-for="a in detail.candidates" :key="a.id" class="row sub">
-            <span class="owner">#{{ a.id }} · {{ a.rule_name || a.kind }} · {{ a.target_value || a.resource_id }}
-              <small>{{ formatTime(a.fired_at) }}</small></span>
-            <el-button link type="primary" @click="$emit('view', a.id)">核对告警</el-button>
-            <el-button v-if="a.incident_id && detail.can_manage" link type="primary"
-              :disabled="busy || saving" @click="begin('merge', a)">合并故障 #{{ a.incident_id }}</el-button>
+          <p>同项目、同节点、同资源，触发时间前后 10 分钟。每个未结束故障展示最近触发的匹配告警，最多 30 个故障。合并前请核实共同原因。</p>
+          <div v-for="a in candidates" :key="a.incident_id" class="row sub" data-testid="candidate-incident">
+            <span class="owner">
+              <b class="peer-title">故障 #{{ a.incident_id }} · 告警 #{{ a.id }}</b>
+              {{ a.rule_name || a.kind }} · {{ a.target_value || a.resource_id }}
+              <small>触发于 {{ formatTime(a.fired_at) }}</small>
+            </span>
+            <div class="actions peer-actions">
+              <el-button link type="primary" @click="$emit('view', a.id)">核对告警</el-button>
+              <el-button v-if="a.incident_id && detail.can_manage" link type="primary"
+                :disabled="busy || saving || failed" @click="begin('merge', a)">合并故障 #{{ a.incident_id }}</el-button>
+            </div>
           </div>
         </template>
         <h4>处置时间线</h4>
-        <incident-timeline :detail="detail"/>
+        <incident-timeline :detail="detail" @access-denied="loseAccess"/>
         <delivery-log v-if="alert" :project="project" :alert="alert.id" :revision="record.version"/>
       </div>
     </template>
@@ -112,7 +135,7 @@ import { formatTime } from '@/manage/format';
 import { manageApi, type AlertInstance, type ProjectMember } from '@/manage/api';
 import { dutyApi, type DutyAction, type IncidentDetail } from '@/manage/api/incident';
 import { notifyError } from '@/manage/notify';
-import { dutySource, dutyVerbs } from '../utils/incident';
+import { dutySource, dutyVerbs, incidentCandidates, matchesMergeSource, readAccessDenied } from '../utils/incident';
 import { stateLabel } from '../utils/alert-signal';
 import DeliveryLog from './DeliveryLog.vue';
 import IncidentTimeline from './IncidentTimeline.vue';
@@ -122,10 +145,12 @@ const emit = defineEmits<{
   (event: 'changed', alert?: number): void;
   (event: 'view', id: number): void;
   (event: 'follow', id: number): void;
+  (event: 'access-denied'): void;
 }>();
 const router = useRouter();
 const detail = ref<IncidentDetail>();
 const record = computed(() => detail.value?.incident);
+const candidates = computed(() => incidentCandidates(detail.value, props.alert?.id));
 const expanded = ref(!!props.open);
 const manualLink = ref('');
 const busy = ref(false);
@@ -138,43 +163,101 @@ const mergeCount = ref(0);
 let request = 0;
 let editing = 0;
 let alive = true;
+const permitted = computed(() => {
+  const current = record.value;
+  const action = form.value?.action;
+  if (!current || !action) return false;
+  if (action === 'reopen') return current.status === 'closed' && (detail.value?.can_manage || !current.owner_id);
+  return current.status === 'open' && (action === 'note' || detail.value?.can_manage);
+});
+const conflict = computed(() => !!form.value && (!permitted.value || form.value.version !== record.value?.version));
+const canContinue = computed(() => permitted.value && (form.value?.action === 'handoff' || form.value?.action === 'note'));
+function continueEditing() {
+  if (!form.value || !record.value || !canContinue.value || failed.value || busy.value || saving.value) return;
+  form.value.version = record.value.version;
+}
+// Match the service's strings.TrimSpace and rune counts. HTML maxlength
+// counts UTF-16 units and silently truncates pasted text before validation.
+function dutyText(text?: string) {
+  if (!text) return '';
+  let start = 0;
+  let end = text.length;
+  const space = /\p{White_Space}/u;
+  while (start < end && space.test(text[start])) start += 1;
+  while (end > start && space.test(text[end - 1])) end -= 1;
+  return text.slice(start, end);
+}
+const noteLength = computed(() => Array.from(dutyText(form.value?.note)).length);
+const impactText = computed(() => dutyText(form.value?.impact));
+const nextText = computed(() => dutyText(form.value?.next_step));
+const handoffLimit = computed(() => {
+  if (form.value?.action !== 'handoff') return '';
+  const control = /\p{Cc}/u;
+  if (control.test(impactText.value) || control.test(nextText.value)) return '请删除交接内容中的制表符等控制字符。';
+  const impact = Array.from(impactText.value).length;
+  const next = Array.from(nextText.value).length;
+  if (impact > 512 || next > 512) return '影响范围和下一步各不超过 512 字。';
+  // The service stores both trimmed values with " → " in the 1024-character event.
+  if (impact + next > 1021) return '两项合计不超过 1021 字，请缩短后再提交。';
+  return '';
+});
 const valid = computed(() => {
   const action = form.value;
-  if (!action || action.version !== record.value?.version || failed.value) return false;
+  if (!action || !record.value || conflict.value || failed.value || noteLength.value > 1024) return false;
   switch (action.action) {
   case 'assign': return !!action.owner_id;
   case 'transfer': return !!action.group_name && action.group_name !== record.value.group_name;
-  case 'handoff': return !!action.next_step?.trim() && !!action.impact?.trim();
-  case 'merge': return !!action.related_version && !!action.note?.trim();
-  default: return !!action.note?.trim();
+  case 'handoff': return !!nextText.value && !!impactText.value && !handoffLimit.value;
+  case 'merge': return !!action.related_version && noteLength.value > 0;
+  default: return noteLength.value > 0;
   }
 });
 function reset() {
   editing += 1;
   form.value = undefined;
 }
-async function load() {
+function loseAccess() {
+  request += 1;
+  detail.value = undefined;
+  busy.value = false;
+  failed.value = true;
+  manualLink.value = '';
+  reset();
+  emit('access-denied');
+}
+async function load(background = false) {
+  if (background && (busy.value || saving.value)) return;
   request += 1;
   const token = request;
   if (!props.incidentId) return;
-  busy.value = true;
+  busy.value = !background;
   try {
     const v = await dutyApi.detail(props.project, props.incidentId, props.alert?.id);
-    if (token !== request || v.incident.id !== props.incidentId || v.incident.project_id !== props.project) return;
-    if (form.value && form.value.version !== v.incident.version) {
-      reset();
-      ElMessage.warning('记录已被更新，请核对最新内容');
+    if (token !== request) return;
+    if (v.incident.id !== props.incidentId || v.incident.project_id !== props.project) {
+      failed.value = true;
+      return;
     }
     detail.value = v;
     failed.value = false;
-  } catch {
-    if (token === request) failed.value = true;
+  } catch (error) {
+    if (token !== request) return;
+    failed.value = true;
+    if (readAccessDenied(error)) loseAccess();
   } finally {
     if (token === request) busy.value = false;
   }
 }
-watch(() => [props.project, props.incidentId, props.alert?.id], () => {
+watch(() => [props.project, props.incidentId, props.alert?.id], (current, previous) => {
+  // A refreshed alert object can refer to the same incident. Keep the editor
+  // mounted and let the version check protect writes across concurrent reads.
+  if (previous && current.every((id, i) => id === previous[i])) {
+    load(true);
+    return;
+  }
   detail.value = undefined;
+  failed.value = false;
+  busy.value = false;
   manualLink.value = '';
   reset();
   load();
@@ -204,8 +287,13 @@ async function begin(action: DutyAction['action'], alert?: AlertInstance) {
     if (action === 'merge' && alert?.incident_id) {
       const source = await dutyApi.detail(props.project, alert.incident_id, alert.id);
       if (token !== editing) return;
-      if (source.incident.status !== 'open' || !source.alerts.some(a => a.id === alert.id)) {
-        ElMessage.warning('候选故障已结束或告警归属已变化，请核对原记录');
+      if (!matchesMergeSource(alert, source)) {
+        ElMessage.warning('候选故障已结束或告警归属已变化，正在刷新候选关联');
+        await load();
+        return;
+      }
+      if (source.incident.owner_id && !source.can_manage) {
+        ElMessage.warning('候选故障已有其他负责人，请联系对方核实');
         return;
       }
       input.related_id = source.incident.id;
@@ -221,6 +309,7 @@ async function submit(input: DutyAction) {
   if (saving.value || busy.value || !record.value) return;
   if (input.action !== 'claim' && !valid.value) return;
   const id = props.incidentId;
+  request += 1;
   saving.value = true;
   try {
     const result = await dutyApi.act(props.project, id, input);
@@ -284,4 +373,20 @@ p, small { color: var(--el-text-color-secondary); margin: 6px 0; }
 small { display: block; }
 .editor { background: var(--el-fill-color-lighter); padding: 14px; border-radius: 8px; display: grid; gap: 10px; margin-top: 12px; }
 .editor .el-form-item { margin-bottom: 0; }
+.field-error { color: var(--el-color-danger-dark-2); }
+.draft-notice {
+  border-inline-start: 3px solid var(--el-color-warning);
+  padding: 6px 10px;
+  background: var(--el-bg-color);
+  min-width: 0;
+}
+.draft-notice p { color: var(--el-text-color-regular); white-space: pre-wrap; }
+.draft-notice b { margin-inline-end: 6px; }
+.peer-title { display: block; color: var(--el-text-color-primary); margin-bottom: 2px; }
+@media (max-width: 540px) {
+  .sub { gap: 0 12px; padding-block: 10px; }
+  .sub .owner { flex-basis: 100%; min-width: 0; }
+  .peer-actions { gap: 6px 18px; }
+  .peer-actions .el-button { min-height: 32px; white-space: normal; }
+}
 </style>

@@ -17,6 +17,7 @@
           <strong>验证范围</strong> · 节点 #{{ alert.agent_id }} · {{ targetText(scopeLabel, scopeValue) }}
           <p v-if="scopeLabel">仅比较同一对象。基线窗与验证窗的前后两半都需有样本，替换实例或数据不足时无法判定。</p>
           <p v-else>按节点汇总所选指标，结论仅适用于节点范围。</p>
+          <p v-if="reportedScope(form)" data-testid="reported-quantile">{{ reportedScope(form) }}</p>
         </div>
         <el-input v-if="manualTarget && !unidentified" v-model="form.target_value" size="small"
           aria-label="容器 ID" placeholder="准确的容器 ID" :maxlength="192"/>
@@ -80,8 +81,10 @@
       <template v-else-if="task">
         <div v-for="s in task.selectors" :key="selectorKey(s)" class="alert-verify__scope" data-testid="verification-scope">
           <strong>验证范围</strong> · 节点 #{{ task.agent_id }} · {{ targetText(s.target_label, s.target_value) }}
+          <p v-if="reportedScope(s, task)" data-testid="reported-quantile">{{ s.name }} · {{ reportedScope(s, task) }}</p>
         </div>
-        <el-descriptions :column="2" border size="small">
+        <p v-if="review" role="status" class="alert-verify__warning" data-testid="verification-warning">{{ review }}</p>
+        <el-descriptions class="alert-verify__details" :column="2" border size="small">
           <el-descriptions-item label="本轮处置" :span="2">{{ task.action || '未填写' }}</el-descriptions-item>
           <el-descriptions-item label="操作者">{{ task.operator_name || '未记录' }}</el-descriptions-item>
           <el-descriptions-item label="轮次">{{ task.attempt_id }}</el-descriptions-item>
@@ -116,31 +119,9 @@
             <span>证据 <code class="alert-verify__code">{{ task.evidence.evidence_id }}</code></span>
             <el-tag :type="overallTheme" light size="small">{{ overallLabel }}</el-tag>
           </div>
-          <el-table :data="task.evidence.metrics" size="small" border>
-            <el-table-column prop="selector" label="指标" min-width="150">
-              <template #default="{ row }"><code class="alert-verify__code">{{ selectorText(row.selector) }}</code></template>
-            </el-table-column>
-            <el-table-column label="处理前" width="120">
-              <template #default="{ row }">{{ summaryText(row.before, row.selector) }}</template>
-            </el-table-column>
-            <el-table-column label="处理后" width="120">
-              <template #default="{ row }">{{ summaryText(row.after, row.selector) }}</template>
-            </el-table-column>
-            <el-table-column label="变化幅度" width="90">
-              <template #default="{ row }">
-                <span :class="row.verdict === 'pass' ? 'alert-verify__pass' : ''">{{ formatDelta(row) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="阈值" width="90">
-              <template #default="{ row }">≥{{ row.threshold }}% {{ row.direction === 'decrease' ? '↓' : '↑' }}</template>
-            </el-table-column>
-            <el-table-column label="判定" width="138">
-              <template #default="{ row }">
-                <el-tag :type="metricTheme(row.verdict)" light size="small">{{ metricLabel(row.verdict) }}</el-tag>
-                <span v-if="row.reason" class="alert-verify__reason" :title="row.reason">{{ reasonText(row.reason) }}</span>
-              </template>
-            </el-table-column>
-          </el-table>
+          <verification-evidence-time :at="task.evidence.generated_at"/>
+          <verification-results :task="task" :metrics="task.evidence.metrics || []" :selector-text="selectorText" :review="!!review"/>
+          <verification-comparison :task="task" @access-denied="loseAccess"/>
           <p class="alert-verify__note">
             验证仅说明所选范围内的指标变化，不能证明故障已恢复或改善由某次操作造成。验证不会自动关闭告警或触发修复命令。
             窗口：基线 [{{ shortTime(task.evidence.baseline_window.from) }}, {{ shortTime(task.evidence.baseline_window.to) }})<template v-if="task.verify_at">、
@@ -162,7 +143,8 @@
       </template>
       <el-button v-if="scopeMismatch || loadError" size="small" @click="newTask">新建独立验证</el-button>
     </div>
-    <verification-history :alert="alert" :mismatch="mismatch" :revision="historyRevision" @resume="resume"/>
+    <verification-history :alert="alert" :mismatch="mismatch" :revision="historyRevision"
+      @resume="resume" @access-denied="loseAccess"/>
   </div>
 </template>
 
@@ -179,7 +161,6 @@ import {
   type AlertInstance,
   type VerificationTask,
   type VerifySelector,
-  type VerifySummary,
 } from '@/manage/api';
 import {
   forgetVerificationTask,
@@ -190,6 +171,10 @@ import {
 import { containerMetric, selectorKey, targetText } from '@/pages/manage/utils/alert-signal';
 
 import VerificationHistory from './VerificationHistory.vue';
+import VerificationResults from './VerificationResults.vue';
+import VerificationComparison from './VerificationComparison.vue';
+import { evidenceWarning, reasonText, reportedScope, summaryVerdict } from '../utils/verification-evidence';
+import VerificationEvidenceTime from './VerificationEvidenceTime.vue';
 import { verifyLabels } from '../utils/incident';
 
 let alive = true;
@@ -199,6 +184,7 @@ const pendingChange = ref(false);
 
 
 const props = defineProps<{ alert: AlertInstance }>();
+const emit = defineEmits<{ (event: 'access-denied'): void }>();
 
 // ---- 显式创建表单（预填一组通用默认；创建即开始采基线） ----
 const form = reactive({
@@ -253,7 +239,9 @@ function onSourceChange() {
 }
 
 const task = ref<VerificationTask | null>(null);
-const historyRevision = computed(() => task.value ? [task.value.id, task.value.attempt_id, task.value.status].join('-') : '');
+// Browsing an existing task leaves the shared history unchanged. Refresh it
+// on writes and when polling discovers a new attempt, status or evidence.
+const historyRevision = ref(0);
 function mismatch(current: VerificationTask) {
   if (Number(current.project_id) !== Number(props.alert.project_id) || Number(current.agent_id) !== Number(props.alert.agent_id)) return true;
   if (current.resource_id && props.alert.resource_id && current.resource_id !== props.alert.resource_id) return true;
@@ -278,8 +266,13 @@ const loadError = ref('');
 
 const isTerminal = computed(() => !!task.value && VERIFY_TERMINAL_STATUSES.has(task.value.status));
 
-const statusLabel = computed(() => task.value && (verifyLabels[task.value.status] || task.value.status));
+const review = computed(() => task.value ? evidenceWarning(task.value) : '');
+const statusLabel = computed(() => {
+  if (review.value) return '待复核';
+  return task.value && (summaryVerdict(task.value) || verifyLabels[task.value.status] || task.value.status);
+});
 const statusTheme = computed(() => {
+  if (review.value) return 'warning';
   switch (task.value?.status) {
   case 'succeeded': return 'success';
   case 'failed': return 'danger';
@@ -289,6 +282,9 @@ const statusTheme = computed(() => {
   }
 });
 const overallLabel = computed(() => {
+  if (review.value) return '判定：待复核';
+  const label = task.value?.evidence && summaryVerdict(task.value, task.value.evidence.verdict);
+  if (label) return label;
   switch (task.value?.evidence?.verdict) {
   case 'succeeded': return '判定：已改善';
   case 'failed': return '判定：未改善';
@@ -296,6 +292,7 @@ const overallLabel = computed(() => {
   }
 });
 const overallTheme = computed(() => {
+  if (review.value) return 'warning';
   if (task.value?.evidence?.verdict === 'succeeded') return 'success';
   return task.value?.evidence?.verdict === 'failed' ? 'danger' : 'warning';
 });
@@ -309,45 +306,9 @@ const etaText = computed(() => {
   return sec > 90 ? `约 ${Math.round(sec / 60)} 分钟后出结果` : `约 ${sec} 秒后出结果`;
 });
 
-function metricLabel(v: string) {
-  if (v === 'pass') return '达标';
-  return v === 'fail' ? '未达标' : '证据不足';
-}
-function metricTheme(v: string) {
-  if (v === 'pass') return 'success';
-  return v === 'fail' ? 'danger' : 'warning';
-}
-function reasonText(reason: string) {
-  const explanations: Record<string, string> = {
-    'no samples in baseline window': '基线窗内无样本',
-    'no samples in verify window': '验证窗内无样本',
-    'insufficient baseline samples for target': '原对象的基线样本不足',
-    'target samples do not cover both halves of the baseline window': '基线窗前后样本覆盖不足',
-    'target samples do not cover both halves of the verify window': '验证窗前后样本覆盖不足',
-    'baseline value is zero or agg unsupported': '基线为零或不支持该聚合方式',
-  };
-  if (reason.startsWith('improvement ')) return '改善幅度未达阈值';
-  return explanations[reason] || reason;
-}
-
 function selectorText(key: string) {
   const sel = task.value?.selectors.find(item => selectorKey(item) === key);
   return sel ? `${sel.name} · ${sel.agg}` : key;
-}
-function formatNum(n: number) {
-  return Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2);
-}
-
-function summaryText(s: VerifySummary, key: string) {
-  if (!s || s.count === 0) return '无样本';
-  const agg = key.slice(key.lastIndexOf(':') + 1);
-  const value = s[agg as keyof VerifySummary];
-  if (typeof value !== 'number') return '无可用值';
-  return `${s.count} 样本 · ${agg === 'avg' ? '均值' : agg} ${formatNum(value)}${s.incomplete ? '（覆盖不足）' : ''}`;
-}
-function formatDelta(row: { delta_pct: number; verdict: string }) {
-  if (row.verdict === 'inconclusive') return '-';
-  return `${row.delta_pct >= 0 ? '+' : ''}${row.delta_pct.toFixed(1)}%`;
 }
 function shortTime(t: string) {
   return formatTime(t);
@@ -360,6 +321,14 @@ function stopPolling() {
     clearTimeout(pollTimer);
     pollTimer = null;
   }
+}
+function loseAccess() {
+  generation += 1;
+  stopPolling();
+  forgetVerificationTask(props.alert);
+  task.value = null;
+  description.value = '';
+  emit('access-denied');
 }
 onUnmounted(() => {
   alive = false;
@@ -374,7 +343,12 @@ async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
     const data = await verifyApi.get(taskId);
     if (!alive || request !== generation) return;
     loadError.value = '';
+    const previous = task.value;
     task.value = data.task?.id === taskId ? data.task : null;
+    if (previous?.id === taskId && (previous.attempt_id !== task.value?.attempt_id
+      || previous.status !== task.value?.status || previous.evidence_id !== task.value?.evidence_id)) {
+      historyRevision.value += 1;
+    }
     if (!task.value) loadError.value = `验证任务 #${taskId} 详情为空`;
   } catch (e: any) {
     if (!alive || request !== generation) return;
@@ -383,6 +357,7 @@ async function fetchTask(taskId: number, opts: { silent?: boolean } = {}) {
       ? `验证任务 #${taskId} 不存在或已被清理`
       : `验证任务加载失败：${raw || '未知错误'}`;
     task.value = null;
+    historyRevision.value += 1;
     // 任务已被清理：同时清掉会话复访缓存，避免下次打开重复注定失败的查询。
     if (/not found/i.test(raw)) forgetVerificationTask(props.alert);
   } finally {
@@ -453,6 +428,7 @@ async function createVerification() {
     });
     if (!alive) return;
     task.value = data.task || null;
+    historyRevision.value += 1;
     description.value = '';
     if (task.value) rememberVerificationTask(props.alert, task.value.id);
     MessagePlugin.success(`验证任务 #${task.value?.id} 已创建，正在采集基线`);
@@ -476,6 +452,7 @@ async function cancelTask() {
     const data = await verifyApi.cancel(current.id, current.attempt_id, description.value.trim());
     if (!alive) return;
     task.value = data.task || current;
+    historyRevision.value += 1;
     description.value = '';
     stopPolling();
   } catch (e) {
@@ -496,6 +473,7 @@ async function retryTask() {
     const data = await verifyApi.retry(current.id, current.attempt_id, description.value.trim());
     if (!alive) return;
     task.value = data.task || current;
+    historyRevision.value += 1;
     description.value = '';
     loadError.value = '';
     schedulePoll();
@@ -512,7 +490,41 @@ async function retryTask() {
 
 <style lang="less" scoped>
 .alert-verify {
+  container-type: inline-size;
   margin-top: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+// Display one label/value pair per line on narrow drawers, including when
+// the desktop viewport is wide but the verification panel itself is not.
+@container (max-width: 540px) {
+  .alert-verify__details :deep(.el-descriptions__table) {
+    display: block;
+  }
+
+  .alert-verify__details :deep(tbody) {
+    display: block;
+    border-top: 1px solid var(--el-border-color-lighter);
+    border-left: 1px solid var(--el-border-color-lighter);
+  }
+
+  .alert-verify__details :deep(tr) {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr);
+  }
+
+  .alert-verify__details :deep(.el-descriptions__cell) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    border-top: none;
+    border-left: none;
+  }
+
+  .alert-verify__details :deep(.el-descriptions__label) {
+    white-space: nowrap;
+  }
 }
 
 .alert-verify__title {
@@ -547,6 +559,7 @@ async function retryTask() {
 
 .alert-verify__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 8px;
@@ -558,27 +571,29 @@ async function retryTask() {
 }
 
 .alert-verify__code {
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-family: monospace;
   font-size: 12px;
 }
 
 .alert-verify__evidence-head {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   margin: 10px 0 6px;
   font-size: 13px;
 }
 
-.alert-verify__reason {
-  margin-left: 6px;
-  color: var(--td-text-color-secondary);
-  font-size: 12px;
-}
-
-.alert-verify__pass {
-  color: var(--el-color-success, #67c23a);
-  font-weight: 600;
+.alert-verify__warning {
+  padding: 8px 10px;
+  border-left: 3px solid var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  line-height: 1.6;
+  font-size: 13px;
 }
 
 .alert-verify__note {

@@ -80,6 +80,7 @@ const handleBack = () => {
 
 <style lang="less" scoped>
 .progress-page {
+  container-type: inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -107,6 +108,8 @@ const handleBack = () => {
   padding: 12px 14px;
   line-height: 1.55;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
   word-break: break-word;
   color: var(--td-text-color-primary);
   background: var(--chat-history-bg);
@@ -126,6 +129,7 @@ const handleBack = () => {
 }
 
 .progress-header-back {
+  flex-shrink: 0;
   margin-left: 4px;
 }
 
@@ -136,5 +140,17 @@ const handleBack = () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container (max-width: 300px) {
+  .progress-body {
+    padding: 8px;
+  }
+
+  .progress-pre {
+    padding: 10px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
 }
 </style>

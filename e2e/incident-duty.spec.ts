@@ -1,5 +1,6 @@
 // Run only against a disposable local server. Both users and all evidence
 // are created through the public HTTP contract. No intercepted responses.
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { AlertInstance } from '../src/manage/api';
 
@@ -160,6 +161,32 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await expect(panel.getByTestId('incident-timeline')).toContainText('已核对配额变更窗口');
   await expect(panel).toContainText('候选关联');
   await shot(page, 'incident-handoff');
+
+  // Send enough complete, time-stamped packets to displace the first one.
+  // Keep the normal collector pace so the replay exercises the ledger.
+  const hostPacket = (index: number) => ['cpu_count', 'agent_goroutines', 'agent_uptime_seconds'].map((name, i) => ({
+    metric: name, ts: now - 3600 + index * 15, tags: { node: 'checkout-01', boot_id: suffix }, value: i + 1,
+  }));
+  const upload = async (index: number) => {
+    await delay(260);
+    return api(`agents/${agentId}/metrics`, { samples: hostPacket(index) }, headers);
+  };
+  for (let index = 0; index < 17; index += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const receipt = await upload(index);
+    expect(receipt).toMatchObject({ inserted: 3, deduplicated: 0, replay_protected: true });
+  }
+  expect(await upload(0)).toMatchObject({ inserted: 0, deduplicated: 3, replay_protected: true });
+  const telemetry = page.getByTestId('telemetry-status');
+  await telemetry.getByRole('button', { name: '刷新', exact: true }).click();
+  const replay = telemetry.getByTestId('host-replay');
+  await expect(replay).toContainText('其中 1 批由早期整批回执识别');
+  await replay.locator('summary').click();
+  await expect(replay).toContainText('更早的批次须整批重放');
+  await expect(replay).toContainText('每组最多 384 批');
+  await replay.scrollIntoViewIfNeeded();
+  await shot(page, 'incident-replay');
+  await replay.locator('summary').click();
   const verify = page.locator('.alert-verify');
   await verify.getByLabel('本轮处置动作').fill('调整配额');
   await verify.getByRole('button', { name: '创建验证', exact: true }).click();
@@ -184,6 +211,9 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await archived.locator(':scope > summary').click();
   await expect(archived).toContainText('已归档');
   await expect(archived).toContainText('记录调整前的窗口');
+  await expect(archived.getByTestId('compare-samples')).toHaveCount(0);
+  await expect(next.getByTestId('telemetry-status')).toContainText('OTel');
+  await expect(next.getByTestId('host-replay')).toHaveCount(0);
   await archived.scrollIntoViewIfNeeded();
   await shot(next, 'incident-revisit');
   expect((await api(history)).total).toBe(2);
@@ -201,6 +231,40 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
     await expect(panel.getByTestId('incident-timeline')).toContainText(note);
   };
   const sibling = (await list()).find(a => a.target_value === 'ctr-B')!;
+  // The other operator ends the source while the drawer is checking it.
+  // Delay only the outgoing GET. Both writes and the response are real.
+  const peers = panel.getByTestId('candidate-incident');
+  const sourcePath = `${project}/incidents/${sibling.incident_id}`;
+  const source = (await api(sourcePath)).incident;
+  const login = await api('auth/login', { username: operator, password: memberPass }, {});
+  const peerAuth = { Authorization: `Bearer ${login.token}` };
+  const claim = await api(`${sourcePath}/actions`, { action: 'claim', version: source.version }, peerAuth);
+  expect(claim.owner_id).toBe(member.id);
+  await expect(peers).toHaveCount(1);
+  await expect(peers).toContainText(`告警 #${sibling.id}`);
+  const sourceURL = new URL(url(sourcePath));
+  let closedVersion = 0;
+  await page.route(u => u.pathname === sourceURL.pathname, async route => {
+    try {
+      const closed = await api(`${sourcePath}/actions`, {
+        action: 'close', version: claim.version, note: '其他值班同事先结束了候选故障',
+      }, peerAuth);
+      closedVersion = closed.version;
+    } finally {
+      await route.continue();
+    }
+  }, { times: 1 });
+  const sourceCheck = page.waitForResponse(r => new URL(r.url()).pathname === sourceURL.pathname && r.ok());
+  await peers.getByRole('button', { name: `合并故障 #${sibling.incident_id}` }).click();
+  const snapshot = (await (await sourceCheck).json()).data.incident;
+  expect(snapshot.status).toBe('closed');
+  expect(snapshot.version).toBe(closedVersion);
+  await expect(peers).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: '确认合并' })).toHaveCount(0);
+  expect((await api(path)).alerts).toHaveLength(1);
+  await api(`${sourcePath}/actions`, { action: 'reopen', version: closedVersion, note: '复查关联证据' }, peerAuth);
+  await panel.getByRole('button', { name: '刷新记录' }).click();
+  await expect(peers).toHaveCount(1);
   await panel.getByRole('button', { name: `合并故障 #${sibling.incident_id}` }).click();
   await submit('合并', '同一节点，先合并调查');
   await expect(panel.getByTestId('member-alert')).toHaveCount(2);
@@ -237,6 +301,25 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   await shot(page, 'incident-queue');
   await neighbors.getByRole('button', { name: /ctr-B/ }).click();
   await expect(page.getByTestId('incident-panel')).toContainText(`故障 #${related.incident_id}`);
+  await expect(page).toHaveURL(new RegExp(`alert_id=${sibling.id}(&|$)`));
+  // Read the original signal's disposition across both the split and the
+  // earlier merge. Following the inverse edge must not open an endless loop.
+  const toggle = panel.getByRole('button', { name: /处置.*条告警/ });
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  const timeline = panel.getByTestId('incident-timeline');
+  const linkTo = (id?: number) => timeline.getByRole('button', { name: `故障 #${id} 的记录`, exact: true });
+  const reference = timeline.getByTestId('related-history');
+  await linkTo(selected.incident_id).click();
+  await expect(reference).toContainText('只读');
+  await expect(linkTo(related.incident_id)).toHaveCount(0);
+  await linkTo(sibling.incident_id).click();
+  await expect(timeline).toContainText('其他值班同事先结束了候选故障');
+  await expect(linkTo(selected.incident_id)).toHaveCount(0);
+  await reference.getByRole('button', { name: `返回故障 #${selected.incident_id}` }).click();
+  await expect(linkTo(sibling.incident_id)).toHaveCount(1);
+  await reference.getByRole('button', { name: '收起记录' }).click();
+  await expect(timeline).toContainText('不同发布批次，拆分跟进');
+  await expect(linkTo(selected.incident_id)).toHaveCount(1);
   await expect(page).toHaveURL(new RegExp(`alert_id=${sibling.id}(&|$)`));
   await page.locator('.el-drawer__close-btn').click();
   await page.getByRole('tab', { name: '值班策略' }).click();
@@ -280,5 +363,37 @@ test('两个值班人独立登录，共享同一故障和完整复测历史', as
   const updated = (await api('alert-channels')).list.filter((c: { name: string }) => c.name === '隔离演练接收组');
   expect(updated).toHaveLength(1);
   expect(updated[0]).toMatchObject({ project_id: pid, group_name: '应用值班', environment: '隔离环境', enabled: false });
+
+  // An invalid label must never broaden a query or leave stale evidence on screen.
+  await page.setViewportSize({ width: 320, height: 780 });
+  const waitForHistogram = (label: string | null) => page.waitForResponse(response => {
+    const target = new URL(response.url());
+    return target.pathname.endsWith(`/${project}/bpf/histograms`) &&
+      target.searchParams.get('label') === label && response.ok();
+  });
+  const firstHistogram = waitForHistogram(null);
+  await page.goto(`/#/manage/monitoring?project_id=${pid}`);
+  await firstHistogram;
+  const filter = page.getByTestId('histogram-filter');
+  const labelInput = filter.getByRole('textbox');
+  const applyLabels = filter.getByRole('button', { name: '筛选' });
+  const feedback = page.getByTestId('histogram-filter-notice');
+  await labelInput.fill('comm=orders,invalid');
+  await labelInput.press('Enter');
+  await expect(applyLabels).toBeDisabled();
+  await expect(feedback).toContainText('请填写键=值');
+  const filterBox = await filter.boundingBox();
+  expect(filterBox && filterBox.x >= 0 && filterBox.x + filterBox.width <= 321 && filterBox.width >= 180).toBeTruthy();
+  await labelInput.fill('comm=orders');
+  await expect(feedback).toContainText('条件已更改');
+  const narrowed = waitForHistogram('comm=orders');
+  await labelInput.press('Enter');
+  await narrowed;
+  await expect(feedback).toHaveCount(0);
+  await labelInput.clear();
+  const clearResponse = waitForHistogram(null);
+  await applyLabels.click();
+  await clearResponse;
+  await expect(feedback).toHaveCount(0);
   expect(failures).toEqual([]);
 });

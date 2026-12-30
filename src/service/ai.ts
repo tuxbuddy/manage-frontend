@@ -84,12 +84,12 @@ const aiApi = {
   },
 
   /** 会话详情 */
-  getSession(sessionId: string, signal?: AbortSignal) {
+  getSession(sessionId: string, signal?: AbortSignal, projectId?: number) {
     return call({
       url: `${AI_V2_PREFIX}/sessions/detail`,
       signal,
       method: 'get',
-      params: { session_id: sessionId },
+      params: { session_id: sessionId, project_id: projectId && projectId > 0 && Number.isSafeInteger(projectId) ? projectId : undefined },
     });
   },
 
