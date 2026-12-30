@@ -68,8 +68,8 @@
 
 
       <!-- ============ 告警规则 ============ -->
-      <el-tab-pane name="rules"  label="告警规则">
-        <div class="alert-toolbar">
+      <el-tab-pane name="rules" label="告警规则">
+        <div class="alert-toolbar rule-toolbar">
           <el-select v-model="presetKey" clearable placeholder="从模板创建（CPU/内存/磁盘/负载）" style="width: 300px">
             <el-option v-for="item in presets" :key="item.key" :value="item.key" :label="`${item.name}（${item.kind} > ${item.threshold}）`"/>
           </el-select>
@@ -79,6 +79,9 @@
             新建规则
           </el-button>
           <el-button plain @click="loadRules">刷新</el-button>
+        </div>
+        <div v-if="ruleSaved" role="status" aria-label="规则保存结果" class="rule-saved">
+          <el-alert :title="ruleSaved" type="success" show-icon @close="ruleSaved = ''"/>
         </div>
         <div v-if="coverage" class="coverage" data-testid="rule-coverage">
           <strong>近 {{ 2 * coverage.interval_sec }} 秒已尝试评估 {{ coverage.recent }} / {{ coverage.enabled }} 条启用规则</strong>
@@ -241,8 +244,9 @@
     </el-dialog>
 
     <el-dialog v-model="ruleDialogVisible" :title="ruleForm.id ? '编辑告警规则' : '新建告警规则'" width="min(640px, 94vw)"
-      :close-on-click-modal="false" :show-close="!ruleSaving" :close-on-press-escape="!ruleSaving">
-      <el-form :model="ruleForm" label-position="top" :disabled="ruleSaving" @submit.prevent="submitRule">
+      top="3vh" destroy-on-close :close-on-click-modal="false" :show-close="!ruleSaving" :close-on-press-escape="!ruleSaving">
+      <el-form id="alert-rule-form" class="rule-fields" :model="ruleForm" label-position="top" :disabled="ruleSaving"
+        @submit.prevent="submitRule">
         <el-form-item label="规则名称" name="name" required-mark>
           <el-input v-model="ruleForm.name" :maxlength="128" placeholder="例如：CPU 使用率过高"/>
         </el-form-item>
@@ -343,18 +347,21 @@
         <el-form-item label="启用">
           <el-switch v-model="ruleForm.enabled"/>
         </el-form-item>
+      </el-form>
+      <template #footer>
         <el-alert v-if="ruleProblem === 'refused'" type="warning" :closable="false" show-icon
           title="数据库繁忙，规则未创建。已保留填写内容，请等 1 秒再保存。"/>
         <el-alert v-else-if="ruleProblem === 'unknown'" type="warning" :closable="false" show-icon
           title="未能确认创建结果。请先核对规则列表，避免重复创建。"/>
         <div class="dialog-actions">
           <el-space :size="10">
-            <el-button plain @click="ruleDialogVisible = false">取消</el-button>
+            <el-button plain :disabled="ruleSaving" @click="ruleDialogVisible = false">取消</el-button>
             <el-button v-if="ruleProblem === 'unknown'" type="primary" @click="checkLatestRules">核对规则列表</el-button>
-            <el-button v-else type="primary" native-type="submit" :loading="ruleSaving" :disabled="ruleRetryWait">保存</el-button>
+            <el-button v-else type="primary" form="alert-rule-form" native-type="submit" :loading="ruleSaving"
+              :disabled="ruleRetryWait">保存</el-button>
           </el-space>
         </div>
-      </el-form>
+      </template>
     </el-dialog>
 
     <!-- 新建 / 编辑通知渠道 -->
@@ -779,6 +786,7 @@ async function submitClose() {
 // ==================== 告警规则 ====================
 const ruleLoading = ref(false);
 const ruleLoadFailed = ref(false);
+const ruleSaved = ref('');
 const rules = ref<AlertRule[]>([]);
 const ruleTotal = ref(0);
 const rulePage = ref(1);
@@ -863,6 +871,7 @@ async function loadRules() {
   const revision = ruleRevision;
   if (!id) return;
   const current = () => revision === ruleRevision && projectId.value === id;
+  ruleSaved.value = '';
   ruleLoading.value = true;
   try {
     const data = await alertApi.listRules(id, {
@@ -934,6 +943,7 @@ const ruleForm = reactive({
 
 function resetRuleForm() {
   invalidateRuleEditor();
+  ruleSaved.value = '';
   ruleForm.id = 0;
   ruleForm.name = '';
   ruleForm.source = 'metric';
@@ -1061,10 +1071,10 @@ async function submitRule() {
     if (id) await alertApi.updateRule(id, input);
     else await alertApi.createRule(project, input);
     if (!current()) return;
-    MessagePlugin.success(id ? '规则已更新' : '规则已创建');
     if (!id) rulePage.value = 1;
     ruleDialogVisible.value = false;
     loadRules();
+    ruleSaved.value = `${id ? '已更新' : '已创建'}规则「${input.name}」`;
   } catch (error) {
     if (!current()) return;
     ruleProblem.value = id ? null : ruleCreationProblem(error);
@@ -1459,6 +1469,35 @@ onMounted(async () => {
   gap: 12px;
   align-items: center;
   margin-bottom: 12px;
+}
+
+.rule-toolbar {
+  flex-wrap: wrap;
+
+  :deep(.el-select) {
+    max-width: 100%;
+  }
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
+.rule-saved {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+.rule-fields {
+  max-height: max(100px, 100vh - 260px);
+  max-height: max(100px, 100dvh - 260px);
+  padding: 2px 6px 0 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+
+  :deep(.el-form-item) {
+    min-width: 0;
+  }
 }
 
 .form-grid {
