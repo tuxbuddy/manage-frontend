@@ -348,6 +348,10 @@ async function save() {
   }
 }
 
+watch([evidence, outcome], () => {
+  if (!saving.value && !frozen.value) hint.value = '';
+}, { flush: 'sync' });
+
 watch(() => props.project, () => {
   cursors.value = [0];
   load();

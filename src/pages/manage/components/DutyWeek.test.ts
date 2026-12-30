@@ -74,6 +74,7 @@ describe('duty week', () => {
     expect(api.save).not.toHaveBeenCalled();
     expect(view.text()).toContain('触发');
     await view.get(testId('evidence')).setValue('2026-06-29 01:03:10.123456');
+    expect(view.get('form').find('[role="alert"]').exists()).toBe(false);
     await view.get(testId('outcome')).setValue('incorrect');
     await view.get('form').trigger('submit');
     await view.get('form').trigger('submit');
