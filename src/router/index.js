@@ -157,6 +157,14 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Terminal.vue'),
       },
       {
+        // 主机文件管理（只读）：经节点 agent 出站轮询执行 list/stat/read/download，
+        // 默认关闭，需 agent 开启 enable_file_manager。
+        path: 'files',
+        name: 'ManageFiles',
+        meta: { title: '文件管理' },
+        component: () => import('@/pages/manage/Files.vue'),
+      },
+      {
         path: 'operations',
         name: 'ManageOperations',
         meta: { title: '运维任务' },

@@ -30,6 +30,7 @@ const RUNTIME_SURFACE_BASELINE = [
   'diagnosisApi',
   'downloadFile',
   'favoriteApi',
+  'filesApi',
   'instanceApi',
   'instanceStatsApi',
   'manageApi',

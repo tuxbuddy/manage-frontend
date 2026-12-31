@@ -178,6 +178,22 @@ export type {
 export { terminalApi } from './terminal';
 export type { TerminalSession, TerminalOutputChunk, TerminalOutputData } from './terminal';
 
+// 主机文件管理（只读）
+export { filesApi } from './files';
+export type {
+  FileOp,
+  FileRequestStatus,
+  FileEntryType,
+  FileEntry,
+  FileListResult,
+  FileStatResult,
+  FileReadResult,
+  FileDownloadInfo,
+  FileRequest,
+  FileRequestResult,
+  FileCreateInput,
+} from './files';
+
 // 统一任务查询（Task Domain：command/ops/repository/diagnosis/verification 跨域）
 export { taskApi } from './task';
 export type { UnifiedTaskItem, TaskListParams } from './task';

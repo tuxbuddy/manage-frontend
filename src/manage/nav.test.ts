@@ -24,6 +24,7 @@ const LEGACY_MENU_PATHS = [
   '/manage/instances',
   '/manage/commands',
   '/manage/terminal',
+  '/manage/files',
   '/manage/operations',
   '/manage/monitoring',
   '/manage/ai',
