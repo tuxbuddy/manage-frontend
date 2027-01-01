@@ -1,7 +1,7 @@
 // A fresh local control plane and real sessions only. Do not intercept requests.
 import { expect, test, type Page } from '@playwright/test';
 
-const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
 const endpoint = (path: string) => `${origin}/api/v1/${path}`;
 
 test('小屏值班能完整确认静默范围，菜单保留项目和权限', async ({ browser, page, request }, info) => {

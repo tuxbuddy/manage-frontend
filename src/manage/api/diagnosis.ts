@@ -22,7 +22,7 @@
 //     download_path（走既有 /api/v1/artifacts/:id/download 权限通道）。
 //
 // 故障案例导出在 ai-service（#7）：POST /api/v1/diagnosis-tasks/:id/export-case，
-// 控制台经 Nginx /ai/ 反代（manage-console.conf location /ai/ → ai-service:18000/），
+// 控制台经 Nginx /ai/ 反代（manage-console.conf location /ai/ → ai-service:8080/），
 // JWT 与 manage-service 同密钥，信封为 { code, msg, data }（对齐上游 ai信封）。
 import { authFetchOptions } from '../auth';
 import { BASE_URL, get, post } from './client';

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const base = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+const base = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
 const tool = 'manage_get_diagnosis_session';
 
 [320, 390, 1360].forEach((width) => {

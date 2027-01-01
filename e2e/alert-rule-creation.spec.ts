@@ -3,7 +3,7 @@
 // refusal envelope. Lost and delayed acknowledgements always follow real commits.
 import { expect, test } from '@playwright/test';
 
-const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
 const lock = process.env.E2E_SQLITE_LOCK === '1';
 
 test('告警规则 · 未写入、回执丢失与切换项目', async ({ page, request }, info) => {

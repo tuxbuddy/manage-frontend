@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Route } from '@playwright/test';
 
-const API = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+const API = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
 const ADMIN_PASSWORD = process.env.ADMIN_INITIAL_PASSWORD || 'e2e-admin-pass';
 const AGENT_TOKEN = process.env.AGENT_REGISTER_TOKEN || 'e2e-agent-token';
 

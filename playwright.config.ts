@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const servicePort = process.env.E2E_SERVICE_PORT || '18080';
+const servicePort = process.env.E2E_SERVICE_PORT || '8080';
 const serviceURL = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${servicePort}`;
 const frontendPort = process.env.E2E_FRONTEND_PORT || '3070';
 
@@ -24,7 +24,7 @@ export default defineConfig({
     {
       command: 'bash scripts/e2e-service.sh',
       cwd: '../manage-service',
-      url: `${serviceURL}/ping`,
+      url: `${serviceURL}/healthz`,
       reuseExistingServer: false,
       timeout: 180_000,
       env: {

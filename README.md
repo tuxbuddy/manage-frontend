@@ -145,7 +145,7 @@ Dev-server proxies (override in `.env.development`):
 
 | Proxy | Default target | Env var |
 |---|---|---|
-| `/api/v1`（manage-service，经 `VITE_SERVICE_API` 直连） | `http://127.0.0.1:18080` | `VITE_SERVICE_API` |
+| `/api/v1`（manage-service，经 `VITE_SERVICE_API` 直连） | `http://127.0.0.1:8080` | `VITE_SERVICE_API` |
 | `/api/v2/ai`（ai-service，SSE） | `http://127.0.0.1:8000` | `VITE_AI_TARGET` |
 | `/trpc`（旧控制面 footstone） | `http://127.0.0.1:21000` | `VITE_FOOTSTONE_TARGET` |
 | `/trpc.旧系统.sysdiagnose` | `http://127.0.0.1:21006` | `VITE_SYSDIAGNOSE_TARGET` |

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('值班策略在窄屏完整显示本副本巡检时间、耗时和结果', async ({ request, page }) => {
   test.skip(process.env.E2E_DUTY !== '1', '仅限隔离的本地服务');
   test.setTimeout(300_000);
-  const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+  const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
   expect(origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/);
   const api = `${origin}/api/v1`;
   const login = await page.request.post(`${api}/auth/login`, {

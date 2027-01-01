@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { AlertInstance } from '../src/manage/api';
 
-const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
 const url = (path: string) => `${origin}/api/v1/${path}`;
 const metric = 'container_cpu_throttled';
 const cookie = process.env.E2E_COOKIE === '1';

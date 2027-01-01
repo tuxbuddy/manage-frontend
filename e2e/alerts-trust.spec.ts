@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import type { AlertInstance, AlertRule, VerificationTask } from '../src/manage/api';
 
-const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '18080'}`;
+const origin = process.env.E2E_SERVICE_URL || `http://127.0.0.1:${process.env.E2E_SERVICE_PORT || '8080'}`;
 const metric = 'container_cpu_throttled';
 const now = () => Math.floor(Date.now() / 1000);
 const options = { timeout: 40_000, intervals: [1000, 2000, 3000] };
