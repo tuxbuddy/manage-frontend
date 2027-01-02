@@ -223,6 +223,10 @@
                key 随告警切换重建，退出抽屉即卸载丢弃迟到响应。 -->
           <telemetry-status v-if="detailVisible && !detailLoading" :project="projectId"/>
           <alert-diagnosis v-if="detailVisible" :key="detail.id" :alert="detail"/>
+          <el-button v-if="detail.diagnosis_task_id && detail.diagnosis_status === 'succeeded'" plain type="primary"
+            @click="router.push({ path: '/manage/patches', query: { project_id: projectId, alert_id: detail.id } })">
+            查看关联主机的修复建议
+          </el-button>
           <!-- 处理效果验证（#29 点 2/3）：显式创建验证任务并查看前后对比，
                key 随告警切换重建，退出抽屉即卸载并停止轮询。 -->
           <alert-verification v-if="detailVisible && !detailLoading" :key="'verify-' + detail.id" :alert="detail"

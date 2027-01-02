@@ -37,6 +37,11 @@ const RUNTIME_SURFACE_BASELINE = [
   'metricApi',
   'metricMetaApi',
   'opsApi',
+  // 作业、补丁、处置和证据共用与现有客户端相同的会话。
+  'jobApi',
+  'patchApi',
+  'remediationApi',
+  'evidenceApi',
   'orgApi',
   // TuxBuddy#35 一期：安全基线发现面
   'baselineApi',

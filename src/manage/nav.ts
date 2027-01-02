@@ -62,6 +62,8 @@ export const NAV_ENTRIES: NavEntry[] = [
       { type: 'leaf', path: '/manage/security', title: '漏洞管理' },
       // 安全基线（TuxBuddy#35 一期）：主机安全防护——基线核查发现面。
       { type: 'leaf', path: '/manage/security-baseline', title: '安全基线' },
+      // 补丁管理（Patch Center）：补丁目录 / 基线 / 评估 / 治理计划。
+      { type: 'leaf', path: '/manage/patches', title: '补丁修复' },
     ],
   },
   {
@@ -73,6 +75,7 @@ export const NAV_ENTRIES: NavEntry[] = [
       { type: 'leaf', path: '/manage/commands', title: '命令助手' },
       { type: 'leaf', path: '/manage/terminal', title: '远程终端' },
       { type: 'leaf', path: '/manage/operations', title: '运维任务' },
+      { type: 'leaf', path: '/manage/jobs', title: '处置编排' },
     ],
   },
   {

@@ -25,6 +25,7 @@ const LEGACY_MENU_PATHS = [
   '/manage/commands',
   '/manage/terminal',
   '/manage/operations',
+  '/manage/jobs',
   '/manage/monitoring',
   '/manage/ai',
   '/manage/repositories',
@@ -68,7 +69,7 @@ const REPOSITORY_PATHS = [
 
 const OBSERVATION_LAYER_PATHS = ['/manage/monitoring/bottleneck', '/manage/monitoring/kernel-timeline', '/manage/alerts'];
 // 安全分组独立保留原入口。
-const OBSERVATION_LAYER_PATHS2 = ['/manage/security', '/manage/security-baseline'];
+const OBSERVATION_LAYER_PATHS2 = ['/manage/security', '/manage/security-baseline', '/manage/patches'];
 const ALL_MENU_PATHS = [...LEGACY_MENU_PATHS, ...OBSERVATION_LAYER_PATHS, ...OBSERVATION_LAYER_PATHS2];
 
 function groups(): NavGroup[] {
