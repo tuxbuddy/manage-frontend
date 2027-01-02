@@ -30,6 +30,8 @@
 | `/manage/alerts` | 告警、故障队列与交接、同步证据曲线、历史复测和投递回执。项目管理员另管责任组策略与静默，超级管理员绑定通知渠道及查看全局导出统计 |
 | `/manage/terminal` | 远程终端（会话式 shell，行级输入/输出轮询；不支持全屏交互程序） |
 | `/manage/operations` | 运维任务 |
+| `/manage/jobs` | 处置编排（脚本库 / 处置模板 / 执行记录 / 审批凭证 / 风险规则） |
+| `/manage/patches` | 补丁修复（待修复清单 / 补丁目录 / 基线 / 合规评估 / 修复计划） |
 | `/manage/artifacts` | 物料管理 |
 | `/manage/organization` | 组织架构 |
 | `/manage/audit` | 操作记录 |

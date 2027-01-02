@@ -150,6 +150,13 @@ const defaultRouterList = [
         component: () => import('@/pages/manage/Baseline.vue'),
       },
       {
+        // 补丁管理（Patch Center）：补丁目录 / 基线 / 评估 / 治理计划。
+        path: 'patches',
+        name: 'ManagePatch',
+        meta: { title: '补丁修复' },
+        component: () => import('@/pages/manage/Patch.vue'),
+      },
+      {
         // 远程终端：会话式 shell（行级输入/输出轮询）。
         path: 'terminal',
         name: 'ManageTerminal',
@@ -161,6 +168,13 @@ const defaultRouterList = [
         name: 'ManageOperations',
         meta: { title: '运维任务' },
         component: () => import('@/pages/manage/Operations.vue'),
+      },
+      {
+        // 作业中心（Job Center）：脚本库 / Playbook / 执行 / 审批 / 危险规则。
+        path: 'jobs',
+        name: 'ManageJobs',
+        meta: { title: '处置编排' },
+        component: () => import('@/pages/manage/Jobs.vue'),
       },
       {
         path: 'artifacts',

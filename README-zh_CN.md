@@ -28,6 +28,8 @@
 | `/manage/alerts` | 告警中心（告警实例/规则/通知渠道：Webhook/邮件/钉钉/企微/飞书，渠道仅超管） |
 | `/manage/terminal` | 远程终端（会话式 shell，行级输入/输出轮询；不支持全屏交互程序） |
 | `/manage/operations` | 运维任务 |
+| `/manage/jobs` | 处置编排（脚本库 / 处置模板 / 执行记录 / 审批凭证 / 风险规则） |
+| `/manage/patches` | 补丁修复（待修复清单 / 补丁目录 / 基线 / 合规评估 / 修复计划） |
 | `/manage/artifacts` | 物料管理 |
 | `/manage/organization` | 组织架构 |
 | `/manage/audit` | 操作记录 |

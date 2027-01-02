@@ -158,6 +158,14 @@ export type { VulnFinding, VulnScanRun, VulnSummary, VulnFixPlanItem, VulnFixPla
 export { baselineApi } from './baseline';
 export type { BaselineFinding, BaselineScanRun, BaselineSummary } from './baseline';
 
+// 作业中心（Job Center）：脚本 / Playbook / 执行 / 审批 / 危险规则
+export { jobApi } from './jobs';
+export type { JobScript, JobScriptView, JobPlaybook, JobExecution, JobExecutionView, JobExecutionTarget, JobDangerRule, JobCredential, JobExecutionInput } from './jobs';
+
+// 补丁管理（Patch Center）：目录 / 基线 / 评估 / 治理计划
+export { patchApi, remediationApi, evidenceApi } from './patch';
+export type { PatchCatalogEntry, PatchBaseline, PatchAssessmentRun, PatchAssessment, PatchPlan, PatchPlanTarget, PatchCredential } from './patch';
+
 // 告警中心（规则 / 告警实例 / 通知渠道 / 规则模板）
 export { alertApi } from './alerts';
 export type {
